@@ -1233,3 +1233,9 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .ob-choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ob-choice:active { transform: scale(.98); }
 .ob-google { font-size: 18px; font-weight: 700; background: conic-gradient(from -45deg, #ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+
+/* Panier réel */
+.cart-empty { display: grid; gap: 18px; justify-items: center; padding: 48px 0; text-align: center; color: var(--muted); }
+.cart-empty .button { max-width: 280px; }
+.cart-item img { cursor: pointer; }
+.checkout-error { color: #9c3b2e !important; font-weight: 600; }

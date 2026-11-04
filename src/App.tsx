@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "discovery" | "cart" | "checkout" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "discovery" | "cart" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -24,8 +24,14 @@ import {
   type JournalArticle,
   type JournalCategory,
 } from "./data/journal"
+import { useCart } from "./commerce/cart"
+import {
+  productByHandle,
+  useCatalogueVersion,
+  type CatalogueProduct,
+} from "./commerce/liveCatalogue"
+import { createCheckoutUrl, shopifyConfigured } from "./commerce/shopify"
 
-type CatalogueProduct = typeof catalogue.products[number]
 
 const photos = {
   hero: catalogue.hero ?? "/vanora/editorial/magistral-hero.jpg",
@@ -35,7 +41,6 @@ const photos = {
   stone: "/vanora/editorial/gift-marble.jpg",
 }
 
-const productByHandle = new Map(catalogue.products.map((p) => [p.handle, p]))
 
 // Ouvre la recherche depuis n'importe quel en-tête
 const SearchContext = createContext<() => void>(() => {})
@@ -95,9 +100,10 @@ function euro(value: number) {
   })
 }
 
-const newHandles = new Set(
-  catalogue.collections.find((c) => c.handle === "nouveautes")?.products,
-)
+const isNew = (handle: string) =>
+  catalogue.collections
+    .find((c) => c.handle === "nouveautes")
+    ?.products.includes(handle) ?? false
 
 function toCard(p: CatalogueProduct) {
   return {
@@ -106,7 +112,7 @@ function toCard(p: CatalogueProduct) {
     name: p.name,
     price: `${p.fromPrice ? "Dès " : ""}${euro(p.price)}`,
     image: p.images[0],
-    tag: !p.available ? "Épuisé" : newHandles.has(p.handle) ? "Nouveau" : "",
+    tag: !p.available ? "Épuisé" : isNew(p.handle) ? "Nouveau" : "",
   }
 }
 
@@ -117,10 +123,11 @@ const navItems: { screen: Screen, label: string, icon: IconName }[] = [
   { screen: "account", label: "Mon compte", icon: "user" },
 ]
 
-const products = productsIn("nouveautes")
-  .filter((p) => p.available)
-  .slice(0, 8)
-  .map(toCard)
+const featuredProducts = () =>
+  productsIn("nouveautes")
+    .filter((p) => p.available)
+    .slice(0, 8)
+    .map(toCard)
 
 const shopCategories = [
   { handle: "nouveautes", label: "Nouveautés" },
@@ -332,6 +339,7 @@ function Header({
   cart?: boolean
 }) {
   const openSearch = useContext(SearchContext)
+  const { count } = useCart()
   return (
     <header className="header">
       {onBack ? (
@@ -359,7 +367,7 @@ function Header({
             icon="bag"
             label="Panier"
             onClick={() => onNavigate("cart")}
-            badge="2"
+            badge={count > 0 ? String(count) : undefined}
           />
         )}
       </div>
@@ -397,7 +405,7 @@ function ProductCard({
   product,
   onClick,
 }: {
-  product: typeof products[number]
+  product: ReturnType<typeof toCard>
   onClick: () => void
 }) {
   return (
@@ -456,6 +464,7 @@ function BottomNav({
   current: Screen
   onNavigate: (s: Screen) => void
 }) {
+  const { count: cartCount } = useCart()
   const active =
     current === "product" || current === "discovery"
       ? "shop"
@@ -524,8 +533,11 @@ function BottomNav({
                   {navGlyphs[item.screen]}
                 </svg>
               )}
-              {item.screen === "shop" && (
-                <i className="nav-dot" aria-label="2 articles au panier" />
+              {item.screen === "shop" && cartCount > 0 && (
+                <i
+                  className="nav-dot"
+                  aria-label={`${cartCount} article${cartCount > 1 ? "s" : ""} au panier`}
+                />
               )}
             </span>
             <span className="nav-label">{item.label}</span>
@@ -738,6 +750,7 @@ function Home({
   openCollection: (handle: string) => void
   openArticle: (id: string) => void
 }) {
+  const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
   return (
     <>
@@ -764,7 +777,7 @@ function Home({
                 icon="bag"
                 label="Panier"
                 onClick={() => go("cart")}
-                badge="2"
+                badge={cartCount > 0 ? String(cartCount) : undefined}
               />
             </div>
           </header>
@@ -803,7 +816,7 @@ function Home({
             onAction={() => go("shop")}
           />
           <div className="horizontal-list">
-            {products.map((p) => (
+            {featuredProducts().map((p) => (
               <ProductCard
                 key={p.handle}
                 product={p}
@@ -2154,7 +2167,8 @@ function Product({
   const [variantIndex, setVariantIndex] = useState(Math.max(firstAvailable, 0))
   const [slide, setSlide] = useState(0)
   const [added, setAdded] = useState(false)
-  const variant = product.variants[variantIndex]
+  const cart = useCart()
+  const variant = product.variants[variantIndex] ?? product.variants[0]
   const facts = [
     product.perfumer && ["Parfumeur", product.perfumer],
     product.gender && ["Genre", product.gender],
@@ -2301,6 +2315,7 @@ function Product({
           <Button
             disabled={!variant.available}
             onClick={() => {
+              cart.add(product.handle, variant.label)
               setAdded(true)
               setTimeout(() => setAdded(false), 1600)
             }}
@@ -2324,7 +2339,7 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
     setSelected((s) =>
       s.includes(i) ? s.filter((x) => x !== i) : s.length < 5 ? [...s, i] : s,
     )
-  const samples = products
+  const samples = featuredProducts()
   return (
     <>
       <Header
@@ -2402,17 +2417,40 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
             <span>Coffret 5 × 1,5 ml*</span>
             <strong>25 €</strong>
           </div>
-          <Button disabled={selected.length !== 5} onClick={() => go("cart")}>
-            Vérifier ma sélection
-          </Button>
+          <Button disabled>Bientôt disponible</Button>
         </div>
       </main>
     </>
   )
 }
 
-function Cart({ go }: { go: (s: Screen) => void }) {
-  const [qty, setQty] = useState(1)
+function Cart({
+  go,
+  openProduct,
+}: {
+  go: (s: Screen) => void
+  openProduct: OpenProduct
+}) {
+  const cart = useCart()
+  const [paying, setPaying] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const pay = async () => {
+    setPaying(true)
+    setError(null)
+    try {
+      const url = await createCheckoutUrl(
+        cart.lines.map(({ handle, variant, quantity }) => ({
+          handle,
+          variant,
+          quantity,
+        })),
+      )
+      window.location.assign(url)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Le paiement n’a pas pu démarrer.")
+      setPaying(false)
+    }
+  }
   return (
     <>
       <Header
@@ -2424,193 +2462,95 @@ function Cart({ go }: { go: (s: Screen) => void }) {
       <main className="page cart-page">
         <div className="cart-heading">
           <h1>Votre sélection</h1>
-          <span>2 articles</span>
+          <span>
+            {cart.count} article{cart.count > 1 ? "s" : ""}
+          </span>
         </div>
-        <article className="cart-item">
-          <img src={photos.perfume} alt="" />
-          <div>
-            <span className="brand">MAISON VIOLET</span>
-            <h3>Un Air d’Apogée</h3>
-            <p>50 ml · Eau de parfum</p>
-            <div className="quantity">
-              <button onClick={() => setQty(Math.max(1, qty - 1))}>
-                <Icon name="minus" />
-              </button>
-              <span>{qty}</span>
-              <button onClick={() => setQty(qty + 1)}>
-                <Icon name="plus" />
-              </button>
-            </div>
+        {cart.lines.length === 0 ? (
+          <div className="cart-empty">
+            <p>Votre panier est vide.</p>
+            <Button onClick={() => go("shop")} icon="arrow">
+              Découvrir les parfums
+            </Button>
           </div>
-          <strong>{145 * qty} €</strong>
-        </article>
-        <article className="cart-item set-item">
-          <div className="mini-tray">
-            {[1, 2, 3, 4, 5].map((x) => (
-              <i key={x} />
+        ) : (
+          <>
+            {cart.lines.map((line) => (
+              <article className="cart-item" key={`${line.handle}/${line.variant}`}>
+                <img
+                  src={line.product.images[0]}
+                  alt=""
+                  onClick={() => openProduct(line.handle)}
+                />
+                <div>
+                  <span className="brand">{line.product.brand}</span>
+                  <h3>{line.product.name}</h3>
+                  <p>
+                    {[line.variant, line.product.type, !line.available && "Épuisé"]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  <div className="quantity">
+                    <button
+                      aria-label={line.quantity === 1 ? "Retirer du panier" : "Retirer un article"}
+                      onClick={() =>
+                        cart.setQuantity(line.handle, line.variant, line.quantity - 1)
+                      }
+                    >
+                      <Icon name="minus" />
+                    </button>
+                    <span>{line.quantity}</span>
+                    <button
+                      aria-label="Ajouter un article"
+                      onClick={() =>
+                        cart.setQuantity(line.handle, line.variant, line.quantity + 1)
+                      }
+                    >
+                      <Icon name="plus" />
+                    </button>
+                  </div>
+                </div>
+                <strong>{euro(line.total)}</strong>
+              </article>
             ))}
-          </div>
-          <div>
-            <span className="brand">VANORA</span>
-            <h3>Discovery Set</h3>
-            <p>5 × 1,5 ml · Composition complète</p>
-            <button className="underlined" onClick={() => go("discovery")}>
-              Voir la composition
-            </button>
-          </div>
-          <strong>25 €</strong>
-        </article>
-        <div className="cart-options">
-          <button>
-            <span>
-              <Icon name="gift" /> Code promotionnel
-            </span>
-            <Icon name="plus" />
-          </button>
-          <button>
-            <span>
-              <Icon name="gift" /> Utiliser une carte cadeau
-            </span>
-            <Icon name="plus" />
-          </button>
-          <button onClick={() => go("loyalty")}>
-            <span>
-              <Icon name="star" /> Appliquer une récompense
-            </span>
-            <span className="bronze">Disponible</span>
-          </button>
-        </div>
-        <div className="summary">
-          <div>
-            <span>Sous-total</span>
-            <b>{170 + (qty - 1) * 145} €</b>
-          </div>
-          <div>
-            <span>Livraison</span>
-            <span>Calculée à l’étape suivante</span>
-          </div>
-          <div className="total">
-            <span>Total TTC</span>
-            <strong>{170 + (qty - 1) * 145} €</strong>
-          </div>
-        </div>
-        <div className="checkout-actions">
-          <Button onClick={() => go("checkout")} icon="arrow">
-            Continuer vers le paiement
-          </Button>
-          <p>Paiement sécurisé · Vous pourrez continuer en invité.</p>
-        </div>
-      </main>
-    </>
-  )
-}
-
-function Checkout({ go }: { go: (s: Screen) => void }) {
-  const [step, setStep] = useState(1)
-  return (
-    <>
-      <Header
-        title="Paiement sécurisé"
-        onBack={() => go("cart")}
-        onNavigate={go}
-        cart={false}
-      />
-      <main className="page checkout-page">
-        <div className="checkout-brand">
-          <span>VANORA</span>
-          <small>CHECKOUT SHOPIFY INTÉGRÉ · DÉMONSTRATION</small>
-        </div>
-        <div className="stepper">
-          {["Coordonnées", "Livraison", "Paiement"].map((x, i) => (
-            <span className={step >= i + 1 ? "active" : ""} key={x}>
-              <i>{step > i + 1 ? "✓" : i + 1}</i>
-              {x}
-            </span>
-          ))}
-        </div>
-        {step === 1 && (
-          <section className="checkout-panel">
-            <h2>Vos coordonnées</h2>
-            <label>
-              Adresse e-mail
-              <input defaultValue="camille@exemple.fr" />
-            </label>
-            <label>
-              Prénom et nom
-              <input placeholder="Camille Martin" />
-            </label>
-            <label>
-              Adresse
-              <input placeholder="12 rue du Sentier" />
-            </label>
-            <div className="two-cols">
-              <label>
-                Code postal
-                <input placeholder="75002" />
-              </label>
-              <label>
-                Ville
-                <input placeholder="Paris" />
-              </label>
-            </div>
-            <label className="checkbox">
-              <input type="checkbox" /> Enregistrer mes informations pour plus
-              tard
-            </label>
-            <Button onClick={() => setStep(2)} icon="arrow">
-              Choisir la livraison
-            </Button>
-          </section>
-        )}
-        {step === 2 && (
-          <section className="checkout-panel">
-            <h2>Mode de livraison</h2>
-            <button className="delivery selected">
-              <span>
-                <b>Livraison standard</b>
-                <small>2 à 4 jours ouvrés</small>
-              </span>
-              <strong>Offerte</strong>
-            </button>
-            <button className="delivery">
-              <span>
-                <b>Retrait boutique</b>
-                <small>Paris 2e · sous 2 h</small>
-              </span>
-              <strong>0 €</strong>
-            </button>
-            <Button onClick={() => setStep(3)} icon="arrow">
-              Continuer au paiement
-            </Button>
-          </section>
-        )}
-        {step === 3 && (
-          <section className="checkout-panel">
-            <h2>Paiement</h2>
-            <div className="secure-note">
-              <Icon name="check" /> Les moyens proposés dépendent de votre
-              appareil et des options activées.
-            </div>
-            <button className="delivery selected">
-              <span>
-                <b>Carte bancaire</b>
-                <small>•••• •••• •••• 4242</small>
-              </span>
-              <Icon name="check" />
-            </button>
-            <div className="summary compact-summary">
+            <div className="summary">
               <div>
-                <span>Total à payer</span>
-                <strong>170 €</strong>
+                <span>Sous-total</span>
+                <b>{euro(cart.subtotal)}</b>
+              </div>
+              <div>
+                <span>Livraison</span>
+                <span>Calculée à l’étape suivante</span>
+              </div>
+              <div className="total">
+                <span>Total TTC estimé</span>
+                <strong>{euro(cart.subtotal)}</strong>
               </div>
             </div>
-            <Button onClick={() => go("order")} icon="arrow">
-              Payer 170 €
-            </Button>
-            <p className="legal">
-              En confirmant, vous acceptez les conditions générales de vente.
-            </p>
-          </section>
+            <div className="checkout-actions">
+              <Button
+                onClick={pay}
+                disabled={paying || !shopifyConfigured}
+                icon="arrow"
+              >
+                {paying
+                  ? "Préparation du paiement…"
+                  : shopifyConfigured
+                    ? "Continuer vers le paiement"
+                    : "Paiement bientôt disponible"}
+              </Button>
+              {error && (
+                <p className="checkout-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <p>
+                {shopifyConfigured
+                  ? "Paiement sécurisé par Shopify. Code promo et carte cadeau à saisir à l’étape suivante."
+                  : "La boutique n’est pas encore connectée : aucune commande ne peut être passée."}
+              </p>
+            </div>
+          </>
         )}
       </main>
     </>
@@ -2957,6 +2897,7 @@ function Journal({
   go: (s: Screen) => void
   openArticle: (id: string) => void
 }) {
+  const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
   const [category, setCategory] = useState<JournalCategory | "all">("all")
   const featured = journal[0]
@@ -2990,7 +2931,7 @@ function Journal({
                 icon="bag"
                 label="Panier"
                 onClick={() => go("cart")}
-                badge="2"
+                badge={cartCount > 0 ? String(cartCount) : undefined}
               />
             </div>
           </header>
@@ -3523,7 +3464,7 @@ function Account({
   openProduct: OpenProduct
 }) {
   // Commande d'exemple illustrée par un vrai produit du catalogue
-  const order = products[0]
+  const order = featuredProducts()[0]
   const profile = ["boise", "ambre", "epice"]
     .map((id) => journal.find((a) => a.id === id))
     .filter((a): a is JournalArticle => Boolean(a))
@@ -3539,7 +3480,10 @@ function Account({
     { icon: "map", label: "Adresses" },
     { icon: "user", label: "Informations personnelles" },
     { icon: "journal", label: "Aide et contact" },
-    { icon: "scan", label: "Aperçu administration", screen: "admin" },
+    // Maquette sans authentification : disponible seulement en développement
+    ...(import.meta.env.DEV
+      ? [{ icon: "scan" as const, label: "Aperçu administration", screen: "admin" as const }]
+      : []),
   ]
   return (
     <>
@@ -4235,7 +4179,7 @@ function AIAdvisor({ go }: { go: (s: Screen) => void }) {
               sillages enveloppants.
             </p>
             <div className="recommendations">
-              {products.map((p, i) => (
+              {featuredProducts().map((p, i) => (
                 <article key={p.name}>
                   <img src={p.image} alt="" />
                   <div>
@@ -4695,11 +4639,15 @@ function EntryPreloader() {
 }
 
 function App() {
+  // Réaffiche l'app quand Shopify a mis le catalogue à jour
+  useCatalogueVersion()
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
     window.location.hash === "#inscription" ? "onboarding" : "home",
   )
-  const [productHandle, setProductHandle] = useState(products[0].handle)
+  const [productHandle, setProductHandle] = useState(
+    () => featuredProducts()[0]?.handle ?? catalogue.products[0].handle,
+  )
   const [collection, setCollection] = useState("nouveautes")
   const [articleId, setArticleId] = useState(journal[0].id)
   const [query, setQuery] = useState("")
@@ -4756,8 +4704,7 @@ function App() {
       />
     ),
     discovery: <Discovery go={go} />,
-    cart: <Cart go={go} />,
-    checkout: <Checkout go={go} />,
+    cart: <Cart go={go} openProduct={openProduct} />,
     order: <Order go={go} />,
     experiences: <Experiences go={go} />,
     booking: <Booking go={go} />,
@@ -4788,7 +4735,6 @@ function App() {
     "onboarding",
     "article",
     "cart",
-    "checkout",
     "order",
     "booking",
     "booking-confirmed",

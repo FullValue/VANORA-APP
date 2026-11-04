@@ -1,0 +1,122 @@
+// Applique les données Shopify au catalogue embarqué, sans rien recharger ailleurs dans l'app.
+// Les notes, la famille et le parfumeur restent ceux de l'export : ces champs sont des métachamps,
+// lisibles uniquement avec une clé Storefront.
+export type LiveProduct = {
+  handle: string
+  title: string
+  vendor: string
+  productType: string
+  description: string
+  availableForSale: boolean
+  images: { nodes: { url: string }[] }
+  variants: {
+    nodes: {
+      title: string
+      availableForSale: boolean
+      price: { amount: string }
+      compareAtPrice: { amount: string } | null
+    }[]
+  }
+  collections: { nodes: { handle: string }[] }
+}
+
+type Variant = { label: string; price: number; compareAt: number | null; available: boolean }
+
+type Product = {
+  handle: string
+  name: string
+  brand: string
+  type: string
+  price: number
+  fromPrice: boolean
+  available: boolean
+  variants: Variant[]
+  images: string[]
+  description: string
+  collections: string[]
+  [key: string]: unknown
+}
+
+type Catalogue = {
+  products: Product[]
+  collections: { handle: string; products: string[] }[]
+}
+
+// Même largeur que l'export : assez nette pour la fiche produit, sans télécharger l'original
+const sized = (url: string) => `${url}${url.includes("?") ? "&" : "?"}width=720`
+
+export function mergeLiveProducts(catalogue: Catalogue, live: LiveProduct[]) {
+  const liveHandles = new Set(live.map((p) => p.handle))
+  const known = new Map(catalogue.products.map((p) => [p.handle, p]))
+
+  for (const remote of live) {
+    const variants: Variant[] = remote.variants.nodes.map((v) => ({
+      label: v.title,
+      price: Number(v.price.amount),
+      compareAt: v.compareAtPrice ? Number(v.compareAtPrice.amount) : null,
+      available: v.availableForSale,
+    }))
+    if (variants.length === 0) continue
+    const prices = variants.map((v) => v.price)
+    const fields = {
+      name: remote.title,
+      brand: remote.vendor,
+      type: remote.productType,
+      price: Math.min(...prices),
+      fromPrice: new Set(prices).size > 1,
+      available: remote.availableForSale,
+      variants,
+      images: remote.images.nodes.map((i) => sized(i.url)),
+      description: remote.description,
+      collections: remote.collections.nodes.map((c) => c.handle),
+    }
+    const existing = known.get(remote.handle)
+    if (existing) {
+      Object.assign(existing, fields)
+    } else {
+      // Nouveau produit : visible tout de suite, sans pyramide tant que les notes ne sont pas lues
+      const created = {
+        handle: remote.handle,
+        ...fields,
+        notes: { top: [], heart: [], base: [] },
+        family: "",
+        gender: "",
+        sillage: null,
+        longevity: null,
+        perfumer: "",
+        seasons: [],
+        createdAt: new Date().toISOString(),
+      } as Product
+      catalogue.products.unshift(created)
+      known.set(remote.handle, created)
+    }
+  }
+
+  // Un produit retiré de la boutique disparaît des listes
+  catalogue.products = catalogue.products.filter((p) => liveHandles.has(p.handle))
+
+  // Les nouveaux arrivent en tête de collection ; l'ordre des autres ne bouge pas
+  for (const collection of catalogue.collections) {
+    const inCollection = new Set(
+      live
+        .filter((p) => p.collections.nodes.some((c) => c.handle === collection.handle))
+        .map((p) => p.handle),
+    )
+    const kept = collection.products.filter((h) => inCollection.has(h))
+    const keptSet = new Set(kept)
+    collection.products = [...[...inCollection].filter((h) => !keptSet.has(h)), ...kept]
+  }
+  return catalogue
+}
+
+export const liveProductsQuery = `query LiveProducts($after: String) {
+  products(first: 250, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      handle title vendor productType description availableForSale
+      images(first: 10) { nodes { url } }
+      variants(first: 100) { nodes { title availableForSale price { amount } compareAtPrice { amount } } }
+      collections(first: 30) { nodes { handle } }
+    }
+  }
+}`
