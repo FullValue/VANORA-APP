@@ -1,0 +1,525 @@
+import { useSyncExternalStore } from "react"
+import { createClient } from "@supabase/supabase-js"
+import { journal, type JournalArticle, type JournalBlock } from "../data/journal"
+
+// Contenus gérés par Vanora. Trois modes :
+// - supabase : la vraie base, dès que les clés sont renseignées ;
+// - local : uniquement en développement, données gardées sur cet appareil pour essayer l'admin ;
+// - none : en production sans base, l'app n'affiche aucun contenu inventé et l'admin reste fermée.
+const env = import.meta.env
+const url: string | undefined = env.VITE_SUPABASE_URL
+const anonKey: string | undefined = env.VITE_SUPABASE_ANON_KEY
+export const backendMode: "supabase" | "local" | "none" =
+  url && anonKey ? "supabase" : env.DEV ? "local" : "none"
+const supabase = url && anonKey ? createClient(url, anonKey) : null
+
+export type Experience = {
+  id: string
+  kicker: string | null
+  title: string
+  description: string | null
+  duration_min: number | null
+  location: string | null
+  price: number | null
+  payment_note: string | null
+  image: string | null
+  max_participants: number
+  position: number
+  published: boolean
+}
+export type Slot = {
+  id: string
+  experience_id: string
+  starts_at: string
+  capacity: number
+  closed: boolean
+}
+export type PublicSlot = {
+  id: string
+  experience_id: string
+  starts_at: string
+  remaining: number
+}
+export type Booking = {
+  id: string
+  code: string
+  slot_id: string
+  name: string
+  email: string
+  phone: string | null
+  participants: number
+  status: "confirmee" | "annulee" | "honoree"
+  note: string | null
+  created_at: string
+}
+export type Launch = {
+  id: string
+  brand: string | null
+  title: string
+  description: string | null
+  expected_label: string | null
+  image: string | null
+  position: number
+  published: boolean
+}
+export type LaunchAlert = { id: string; launch_id: string; email: string; created_at: string }
+export type VipEvent = {
+  id: string
+  title: string
+  date_label: string | null
+  description: string | null
+  image: string | null
+  position: number
+  published: boolean
+}
+export type Announcement = {
+  id: string
+  title: string
+  body: string | null
+  published_at: string
+  published: boolean
+}
+export type Reward = {
+  id: string
+  title: string
+  points: number | null
+  description: string | null
+  position: number
+  published: boolean
+}
+export type ArticleRow = {
+  id: string
+  category: JournalArticle["category"]
+  kicker: string | null
+  title: string
+  excerpt: string | null
+  image: string | null
+  video: string | null
+  minutes: number
+  family: string | null
+  collection: string | null
+  body: string | null
+  position: number
+  published: boolean
+}
+export type Settings = {
+  id: number
+  hero_subtitle: string | null
+  shop_name: string | null
+  address: string | null
+  opening_hours: string | null
+  phone: string | null
+  email: string | null
+  loyalty_intro: string | null
+  vip_intro: string | null
+  vip_benefits: string | null
+}
+
+export type TableName =
+  | "settings"
+  | "experiences"
+  | "slots"
+  | "bookings"
+  | "launches"
+  | "launch_alerts"
+  | "vip_events"
+  | "announcements"
+  | "rewards"
+  | "articles"
+
+export type Row = Record<string, unknown> & { id?: string | number }
+
+// --- Texte des articles : « ## Titre » et « > citation », séparés par une ligne vide
+export function textToBlocks(text: string | null): JournalBlock[] {
+  return (text ?? "")
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      if (part.startsWith(">")) return { quote: part.replace(/^>\s?/gm, "") }
+      const heading = part.match(/^##\s*(.+?)(?:\n([\s\S]*))?$/)
+      if (heading) return { title: heading[1].trim(), text: heading[2]?.trim() || undefined }
+      return { text: part }
+    })
+}
+
+export function blocksToText(blocks: JournalBlock[]) {
+  return blocks
+    .map((b) =>
+      [
+        b.title && `## ${b.title}`,
+        b.text,
+        b.quote && `> ${b.quote}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    )
+    .join("\n\n")
+}
+
+export const articleSeed = (): ArticleRow[] =>
+  journal.map((a, position) => ({
+    id: a.id,
+    category: a.category,
+    kicker: a.kicker,
+    title: a.title,
+    excerpt: a.excerpt,
+    image: a.image,
+    video: a.video ?? null,
+    minutes: a.minutes,
+    family: a.family ?? null,
+    collection: a.collection ?? null,
+    body: blocksToText(a.body),
+    position,
+    published: true,
+  }))
+const builtInProducts = new Map(journal.map((a) => [a.id, a.products]))
+const seedArticles = articleSeed()
+
+// --- Mode local (développement uniquement)
+const localKey = (table: string) => `vanora.dev.${table}`
+function localRead<T>(table: TableName): T[] {
+  try {
+    const stored = localStorage.getItem(localKey(table))
+    if (stored) return JSON.parse(stored)
+  } catch {
+    // Stockage indisponible : on repart des valeurs initiales
+  }
+  if (table === "articles") return seedArticles as T[]
+  if (table === "settings") {
+    return [
+      {
+        id: 1,
+        shop_name: "VANORA Parfums",
+        address: "30 rue Henri Barbusse, Nanterre",
+      },
+    ] as T[]
+  }
+  return []
+}
+function localWrite(table: TableName, rows: unknown[]) {
+  localStorage.setItem(localKey(table), JSON.stringify(rows))
+}
+function localAvailableSlots(): PublicSlot[] {
+  const now = new Date().toISOString()
+  const published = new Set(
+    localRead<Experience>("experiences").filter((e) => e.published).map((e) => e.id),
+  )
+  const bookings = localRead<Booking>("bookings").filter((b) => b.status !== "annulee")
+  return localRead<Slot>("slots")
+    .filter((s) => !s.closed && s.starts_at > now && published.has(s.experience_id))
+    .map((s) => ({
+      id: s.id,
+      experience_id: s.experience_id,
+      starts_at: s.starts_at,
+      remaining:
+        s.capacity -
+        bookings.filter((b) => b.slot_id === s.id).reduce((n, b) => n + b.participants, 0),
+    }))
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+}
+
+// --- Contenu public
+export type Content = {
+  loaded: boolean
+  settings: Partial<Settings>
+  experiences: Experience[]
+  slots: PublicSlot[]
+  launches: Launch[]
+  vipEvents: VipEvent[]
+  announcements: Announcement[]
+  rewards: Reward[]
+}
+let content: Content = {
+  loaded: false,
+  settings: {},
+  experiences: [],
+  slots: [],
+  launches: [],
+  vipEvents: [],
+  announcements: [],
+  rewards: [],
+}
+const listeners = new Set<() => void>()
+
+function applyArticles(rows: ArticleRow[]) {
+  const next: JournalArticle[] = rows.map((r) => ({
+    id: r.id,
+    category: r.category,
+    kicker: r.kicker ?? "",
+    title: r.title,
+    excerpt: r.excerpt ?? "",
+    image: r.image ?? "",
+    video: r.video ?? undefined,
+    minutes: r.minutes,
+    family: r.family ?? undefined,
+    collection: r.collection ?? undefined,
+    products: builtInProducts.get(r.id),
+    body: textToBlocks(r.body),
+  }))
+  // Le tableau est modifié sur place : tous les écrans qui le lisent suivent
+  journal.splice(0, journal.length, ...next)
+}
+
+const byPosition = <T extends { position: number }>(rows: T[]) =>
+  [...rows].sort((a, b) => a.position - b.position)
+
+async function publicTable<T>(table: TableName, order = "position"): Promise<T[]> {
+  if (backendMode === "local") {
+    return localRead<T & { published?: boolean }>(table).filter((r) => r.published !== false)
+  }
+  if (!supabase) return []
+  const { data, error } = await supabase.from(table).select("*").order(order)
+  if (error) throw error
+  return data as T[]
+}
+
+export async function refreshContent() {
+  if (backendMode === "none") {
+    // Sans base en production, aucun contenu rédactionnel n'est présenté comme publié
+    journal.splice(0, journal.length)
+    content = { ...content, loaded: true }
+    listeners.forEach((l) => l())
+    return
+  }
+  try {
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots] =
+      await Promise.all([
+        publicTable<Settings>("settings", "id"),
+        publicTable<Experience>("experiences"),
+        publicTable<Launch>("launches"),
+        publicTable<VipEvent>("vip_events"),
+        publicTable<Announcement>("announcements", "published_at"),
+        publicTable<Reward>("rewards"),
+        publicTable<ArticleRow>("articles"),
+        backendMode === "local"
+          ? Promise.resolve(localAvailableSlots())
+          : supabase!.rpc("available_slots").then(({ data, error }) => {
+              if (error) throw error
+              return data as PublicSlot[]
+            }),
+      ])
+    const now = new Date().toISOString()
+    applyArticles(byPosition(articles))
+    content = {
+      loaded: true,
+      settings: settings[0] ?? {},
+      experiences: byPosition(experiences),
+      slots,
+      launches: byPosition(launches),
+      vipEvents: byPosition(vipEvents),
+      announcements: announcements
+        .filter((a) => a.published_at <= now)
+        .sort((a, b) => b.published_at.localeCompare(a.published_at)),
+      rewards: byPosition(rewards),
+    }
+  } catch (error) {
+    console.warn("Contenus Vanora indisponibles", error)
+    content = { ...content, loaded: true }
+  }
+  listeners.forEach((l) => l())
+}
+
+export function useContent() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => content,
+  )
+}
+
+const REFRESH_AFTER = 5 * 60 * 1000
+let lastLoad = 0
+export function startContent() {
+  const load = () => {
+    lastLoad = Date.now()
+    void refreshContent()
+  }
+  load()
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - lastLoad > REFRESH_AFTER) load()
+  })
+}
+
+// --- Actions du public
+const bookingMessages: Record<string, string> = {
+  COMPLET: "Ce créneau vient d’être complet. Merci d’en choisir un autre.",
+  CRENEAU_INDISPONIBLE: "Ce créneau n’est plus disponible.",
+  TROP_DE_PARTICIPANTS: "Le nombre de participants dépasse la limite de cette expérience.",
+  NOM_INVALIDE: "Merci d’indiquer votre nom.",
+  EMAIL_INVALIDE: "Merci d’indiquer une adresse e-mail valide.",
+  PARTICIPANTS_INVALIDES: "Le nombre de participants est invalide.",
+  SORTIE_INDISPONIBLE: "Cette sortie n’est plus disponible.",
+}
+const friendly = (message: string) =>
+  Object.entries(bookingMessages).find(([code]) => message.includes(code))?.[1] ??
+  "Une erreur est survenue. Merci de réessayer."
+
+export type BookingRequest = {
+  slotId: string
+  name: string
+  email: string
+  phone: string
+  participants: number
+}
+
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+
+export async function bookSlot(request: BookingRequest): Promise<{ code: string; startsAt: string }> {
+  if (backendMode === "local") {
+    if (!request.name.trim()) throw new Error(bookingMessages.NOM_INVALIDE)
+    if (!EMAIL_PATTERN.test(request.email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
+    const slot = localAvailableSlots().find((s) => s.id === request.slotId)
+    if (!slot) throw new Error(bookingMessages.CRENEAU_INDISPONIBLE)
+    if (slot.remaining < request.participants) throw new Error(bookingMessages.COMPLET)
+    const code = `VA-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+    const rows = localRead<Booking>("bookings")
+    localWrite("bookings", [
+      ...rows,
+      {
+        id: crypto.randomUUID(),
+        code,
+        slot_id: request.slotId,
+        name: request.name.trim(),
+        email: request.email.trim().toLowerCase(),
+        phone: request.phone.trim() || null,
+        participants: request.participants,
+        status: "confirmee",
+        note: null,
+        created_at: new Date().toISOString(),
+      },
+    ])
+    void refreshContent()
+    return { code, startsAt: slot.starts_at }
+  }
+  if (!supabase) throw new Error("Les réservations ne sont pas encore ouvertes.")
+  const { data, error } = await supabase.rpc("book_slot", {
+    p_slot_id: request.slotId,
+    p_name: request.name,
+    p_email: request.email,
+    p_phone: request.phone,
+    p_participants: request.participants,
+  })
+  if (error) throw new Error(friendly(error.message))
+  void refreshContent()
+  const row = (data as { code: string; starts_at: string }[])[0]
+  return { code: row.code, startsAt: row.starts_at }
+}
+
+export async function addLaunchAlert(launchId: string, email: string) {
+  if (!EMAIL_PATTERN.test(email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
+  if (backendMode === "local") {
+    const rows = localRead<LaunchAlert>("launch_alerts")
+    const normalized = email.trim().toLowerCase()
+    if (!rows.some((r) => r.launch_id === launchId && r.email === normalized)) {
+      localWrite("launch_alerts", [
+        ...rows,
+        {
+          id: crypto.randomUUID(),
+          launch_id: launchId,
+          email: normalized,
+          created_at: new Date().toISOString(),
+        },
+      ])
+    }
+    return
+  }
+  if (!supabase) throw new Error("Les alertes ne sont pas encore ouvertes.")
+  const { error } = await supabase.rpc("add_launch_alert", {
+    p_launch_id: launchId,
+    p_email: email,
+  })
+  if (error) throw new Error(friendly(error.message))
+}
+
+// --- Administration : la base refuse elle-même tout accès à un compte non administrateur
+export type AdminSession = { email: string } | null
+
+export async function adminSession(): Promise<AdminSession> {
+  if (backendMode === "local") return { email: "mode développement" }
+  if (!supabase) return null
+  const { data } = await supabase.auth.getSession()
+  const user = data.session?.user
+  if (!user) return null
+  const { data: admin } = await supabase
+    .from("admins")
+    .select("user_id")
+    .eq("user_id", user.id)
+    .maybeSingle()
+  return admin ? { email: user.email ?? "" } : null
+}
+
+export async function adminSignIn(email: string, password: string): Promise<AdminSession> {
+  if (!supabase) return adminSession()
+  const { error } = await supabase.auth.signInWithPassword({ email, password })
+  if (error) throw new Error("E-mail ou mot de passe incorrect.")
+  const session = await adminSession()
+  if (!session) {
+    await supabase.auth.signOut()
+    throw new Error("Ce compte n’a pas accès à l’administration.")
+  }
+  return session
+}
+
+export async function adminSignOut() {
+  await supabase?.auth.signOut()
+}
+
+export async function adminList<T>(table: TableName): Promise<T[]> {
+  if (backendMode === "local") return localRead<T>(table)
+  const { data, error } = await supabase!.from(table).select("*")
+  if (error) throw new Error(error.message)
+  return data as T[]
+}
+
+export async function adminSave(table: TableName, row: Row) {
+  if (backendMode === "local") {
+    const rows = localRead<Row>(table)
+    const id = row.id ?? crypto.randomUUID()
+    const exists = rows.some((r) => r.id === id)
+    const next = { ...row, id }
+    localWrite(table, exists ? rows.map((r) => (r.id === id ? next : r)) : [...rows, next])
+  } else {
+    const { error } = await supabase!.from(table).upsert(row)
+    if (error) throw new Error(error.message)
+  }
+  await refreshContent()
+}
+
+export async function adminRemove(table: TableName, id: string) {
+  if (backendMode === "local") {
+    if (table === "slots" && localRead<Booking>("bookings").some((b) => b.slot_id === id)) {
+      throw new Error("Ce créneau a des réservations : fermez-le plutôt que de le supprimer.")
+    }
+    localWrite(table, localRead<Row>(table).filter((r) => r.id !== id))
+  } else {
+    const { error } = await supabase!.from(table).delete().eq("id", id)
+    if (error) {
+      throw new Error(
+        error.code === "23503" || error.code === "23001"
+          ? "Cet élément a des réservations : fermez-le plutôt que de le supprimer."
+          : error.message,
+      )
+    }
+  }
+  await refreshContent()
+}
+
+export async function adminUpload(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("Merci de choisir une image.")
+  if (backendMode === "local") {
+    if (file.size > 1_500_000) throw new Error("Image trop lourde pour le mode local (1,5 Mo).")
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(new Error("Lecture de l’image impossible."))
+      reader.readAsDataURL(file)
+    })
+  }
+  const path = `${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.]+/g, "-")}`
+  const { error } = await supabase!.storage.from("media").upload(path, file)
+  if (error) throw new Error(error.message)
+  return supabase!.storage.from("media").getPublicUrl(path).data.publicUrl
+}

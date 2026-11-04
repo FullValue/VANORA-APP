@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "discovery" | "cart" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -24,7 +24,32 @@ import {
   type JournalArticle,
   type JournalCategory,
 } from "./data/journal"
+import Admin from "./admin/Admin"
+import {
+  addLaunchAlert,
+  bookSlot,
+  useContent,
+  type Experience,
+  type Launch as LaunchRow,
+} from "./backend"
 import { useCart } from "./commerce/cart"
+import { toggleFavorite, useFavorites } from "./commerce/favorites"
+import {
+  customerAccountsConfigured,
+  isSignInReturn,
+  markNotificationsRead,
+  notificationsLastRead,
+  refreshOrders,
+  signIn,
+  signOut,
+  useOrders,
+} from "./commerce/customerAccount"
+import {
+  orderProgress,
+  orderSteps,
+  relativeDate,
+  type CustomerOrder,
+} from "./commerce/orderTracking"
 import {
   productByHandle,
   useCatalogueVersion,
@@ -99,6 +124,8 @@ function euro(value: number) {
     minimumFractionDigits: value % 1 ? 2 : 0,
   })
 }
+
+const SHOPIFY_ACCOUNT_URL = "https://vanora-parfums.com/account"
 
 const isNew = (handle: string) =>
   catalogue.collections
@@ -282,9 +309,11 @@ function Button({
   disabled = false,
   icon,
   className = "",
+  type = "button",
 }: {
   children: ReactNode
   onClick?: () => void
+  type?: "button" | "submit"
   variant?: "dark" | "light" | "outline" | "bronze"
   disabled?: boolean
   icon?: IconName
@@ -292,7 +321,7 @@ function Button({
 }) {
   return (
     <button
-      type="button"
+      type={type}
       className={`button button-${variant} ${className}`}
       onClick={onClick}
       disabled={disabled}
@@ -327,6 +356,24 @@ function IconButton({
   )
 }
 
+function FavoriteButton({ handle }: { handle: string }) {
+  const on = useFavorites().includes(handle)
+  return (
+    <button
+      type="button"
+      className={on ? "icon-button is-favorite" : "icon-button"}
+      aria-label={on ? "Retirer des favoris" : "Ajouter aux favoris"}
+      aria-pressed={on}
+      onClick={(e) => {
+        e.stopPropagation()
+        toggleFavorite(handle)
+      }}
+    >
+      <Icon name="heart" />
+    </button>
+  )
+}
+
 function Header({
   title,
   onBack,
@@ -340,6 +387,7 @@ function Header({
 }) {
   const openSearch = useContext(SearchContext)
   const { count } = useCart()
+  const { unread } = useFeed()
   return (
     <header className="header">
       {onBack ? (
@@ -359,7 +407,7 @@ function Header({
             icon="bell"
             label="Notifications"
             onClick={() => onNavigate("notifications")}
-            badge="2"
+            badge={unread > 0 ? String(unread) : undefined}
           />
         )}
         {cart && (
@@ -417,7 +465,7 @@ function ProductCard({
           loading="lazy"
         />
         {product.tag && <span className="chip">{product.tag}</span>}
-        <IconButton icon="heart" label="Ajouter aux favoris" />
+        <FavoriteButton handle={product.handle} />
       </div>
       <div className="product-meta">
         <div>
@@ -466,7 +514,7 @@ function BottomNav({
 }) {
   const { count: cartCount } = useCart()
   const active =
-    current === "product" || current === "discovery"
+    current === "product"
       ? "shop"
       : current === "booking" || current === "booking-confirmed"
         ? "experiences"
@@ -750,8 +798,14 @@ function Home({
   openCollection: (handle: string) => void
   openArticle: (id: string) => void
 }) {
+  const { unread } = useFeed()
+  const { customerName } = useOrders()
+  const { settings, experiences, launches } = useContent()
   const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
+  const experience = experiences[0]
+  const launch = launches[0]
+  const gift = giftProduct()
   return (
     <>
       <main>
@@ -771,7 +825,7 @@ function Home({
                 icon="bell"
                 label="Notifications"
                 onClick={() => go("notifications")}
-                badge="2"
+                badge={unread > 0 ? String(unread) : undefined}
               />
               <IconButton
                 icon="bag"
@@ -782,29 +836,17 @@ function Home({
             </div>
           </header>
           <div className="home-top-copy">
-            <h1>Bonjour Camille.</h1>
-            <p>Votre signature vous attend.</p>
+            <h1>Bonjour{customerName ? ` ${customerName}` : ""}.</h1>
+            {settings.hero_subtitle && <p>{settings.hero_subtitle}</p>}
           </div>
-          <button className="home-member-card" onClick={() => go("loyalty")}>
-            <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
-            <span className="home-member-copy">
-              <small>CARTE MEMBRE · CAMILLE MARTIN</small>
-              <b>420 points</b>
-              <span className="home-member-progress">
-                <i style={{ width: "84%" }} />
-              </span>
-              <small>80 points avant votre prochaine récompense</small>
-            </span>
-            <Icon name="arrow" size={18} />
-          </button>
           <div className="home-top-tiles">
             <button onClick={() => go("shop")}>
               <Icon name="bag" size={20} />
               <span>Explorer les parfums</span>
             </button>
-            <button onClick={() => go("discovery")}>
+            <button onClick={() => go("ai")}>
               <Icon name="spark" size={20} />
-              <span>Composer mon coffret</span>
+              <span>Trouver mon parfum</span>
             </button>
           </div>
         </section>
@@ -834,21 +876,7 @@ function Home({
           <Maisons open={openCollection} />
         </section>
         <section className="home-bento">
-          <button
-            className="bento-tile bento-kit"
-            onClick={() => go("discovery")}
-          >
-            <span className="eyebrow">SUR MESURE</span>
-            <h2>Composer mon Discovery Set</h2>
-            <span className="bento-vials" aria-hidden="true">
-              {[0, 1, 2, 3, 4].map((x) => (
-                <i key={x} />
-              ))}
-            </span>
-            <span className="bento-foot">
-              5 échantillons <Icon name="arrow" size={15} />
-            </span>
-          </button>
+          {gift && (
           <button className="bento-tile bento-gift" onClick={() => go("gift")}>
             <span className="eyebrow">À OFFRIR</span>
             <h2>La carte cadeau VANORA</h2>
@@ -857,9 +885,10 @@ function Home({
               <small>PARFUMS D’EXCEPTION</small>
             </span>
             <span className="bento-foot">
-              Dès €50 <Icon name="arrow" size={15} />
+              Offrir <Icon name="arrow" size={15} />
             </span>
           </button>
+          )}
           <button className="bento-advisor" onClick={() => go("ai")}>
             <span className="bento-advisor-stone">
               <img
@@ -875,30 +904,52 @@ function Home({
             <Icon name="arrow" size={17} />
           </button>
         </section>
-        <section className="section">
-          <SectionTitle
-            eyebrow="LA GALERIE VANORA"
-            title="Vivre le parfum autrement"
-          />
-          <article className="editorial-card" onClick={() => go("experiences")}>
-            <video
-              src="/vanora/editorial/magistral-hero.mp4"
-              poster="/vanora/editorial/magistral-hero.jpg"
-              autoPlay
-              muted
-              loop
-              playsInline
+        {launch && (
+          <section className="section">
+            <SectionTitle eyebrow="BIENTÔT" title="Prochaines sorties" />
+            <article className="editorial-card" onClick={() => go("launch")}>
+              {launch.image && <img src={launch.image} alt="" />}
+              <div>
+                {launch.brand && <span className="eyebrow">{launch.brand.toUpperCase()}</span>}
+                <h2>{launch.title}</h2>
+                {launch.expected_label && <p>{launch.expected_label}</p>}
+                <Button variant="light" icon="arrow">
+                  Découvrir
+                </Button>
+              </div>
+            </article>
+          </section>
+        )}
+        {experience && (
+          <section className="section">
+            <SectionTitle
+              eyebrow="LA GALERIE VANORA"
+              title="Vivre le parfum autrement"
             />
-            <div>
-              <span className="eyebrow">IMMERSION OLFACTIVE</span>
-              <h2>Un voyage privé au cœur des matières</h2>
-              <p>90 min · Paris 2e · Dès 45 €*</p>
-              <Button variant="light" icon="arrow">
-                Réserver
-              </Button>
-            </div>
-          </article>
-        </section>
+            <article className="editorial-card" onClick={() => go("experiences")}>
+              <img src={experience.image ?? photos.hero} alt="" />
+              <div>
+                {experience.kicker && (
+                  <span className="eyebrow">{experience.kicker.toUpperCase()}</span>
+                )}
+                <h2>{experience.title}</h2>
+                <p>
+                  {[
+                    experience.duration_min != null && `${experience.duration_min} min`,
+                    experience.location,
+                    experience.price != null && euro(Number(experience.price)),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                <Button variant="light" icon="arrow">
+                  Réserver
+                </Button>
+              </div>
+            </article>
+          </section>
+        )}
+        {journal[0] && (
         <section className="section home-journal">
           <SectionTitle
             eyebrow="LE JOURNAL"
@@ -915,6 +966,7 @@ function Home({
               ))}
           </div>
         </section>
+        )}
       </main>
     </>
   )
@@ -923,7 +975,7 @@ function Home({
 // Encarts éditoriaux de la grille, d'après les règles du thème (structure/regles-encarts.json) :
 // services (kit, carte cadeau, expérience) puis mises en avant produit ; films et visuels
 // propres à la maison dans une collection maison. Aucun encart ne compte comme produit.
-type Insert = { kind: "kit" } | { kind: "gift" } | { kind: "experience" } | {
+type Insert = { kind: "gift" } | { kind: "experience" } | {
   kind: "film"
   maison: string
   title: string
@@ -970,7 +1022,6 @@ function shopInserts(collection: string, list: CatalogueProduct[]): Insert[] {
           ]
         : []),
       ...editorialFor(list, "La maison").slice(0, 3),
-      { kind: "kit" },
       { kind: "gift" },
     ]
   }
@@ -998,7 +1049,7 @@ function shopInserts(collection: string, list: CatalogueProduct[]): Insert[] {
     if (editorial[i]) mixed.push(editorial[i])
     if (films[i]) mixed.push(films[i])
   }
-  return [{ kind: "kit" }, { kind: "gift" }, { kind: "experience" }, ...mixed]
+  return [{ kind: "gift" }, { kind: "experience" }, ...mixed]
 }
 
 function ShopInsert({
@@ -1012,27 +1063,6 @@ function ShopInsert({
   openProduct: OpenProduct
   openCollection: (handle: string) => void
 }) {
-  if (insert.kind === "kit")
-    return (
-      <article
-        className="shop-insert insert-kit"
-        onClick={() => go("discovery")}
-      >
-        <div className="insert-copy">
-          <span className="eyebrow">KIT DÉCOUVERTE</span>
-          <h2>Composez votre kit découverte</h2>
-          <p>5 échantillons de votre choix, à vivre chez vous.</p>
-          <span className="insert-link">
-            Composer <Icon name="arrow" size={15} />
-          </span>
-        </div>
-        <div className="insert-vials" aria-hidden="true">
-          {[0, 1, 2, 3, 4].map((x) => (
-            <i key={x} />
-          ))}
-        </div>
-      </article>
-    )
   if (insert.kind === "gift")
     return (
       <article className="shop-insert insert-gift" onClick={() => go("gift")}>
@@ -1323,8 +1353,40 @@ function Shop({
   const openSearch = useContext(SearchContext)
   const [filter, setFilter] = useState(false)
   const [limit, setLimit] = useState(24)
-  const list = query ? searchProducts(query) : productsIn(collection)
-  const inserts = query ? [] : shopInserts(collection, list)
+  const [family, setFamily] = useState("")
+  const [brand, setBrand] = useState("")
+  const [maxPrice, setMaxPrice] = useState("")
+  const [inStock, setInStock] = useState(false)
+  const [sort, setSort] = useState("")
+  const unfiltered = query ? searchProducts(query) : productsIn(collection)
+  const familyOf = (p: CatalogueProduct) => p.family?.split(" ")[0] ?? ""
+  const familyOptions = [...new Set(unfiltered.map(familyOf).filter(Boolean))].sort()
+  const brandOptions = [...new Set(unfiltered.map((p) => p.brand).filter(Boolean))].sort()
+  const filtersActive = Boolean(family || brand || maxPrice || inStock || sort)
+  const list = unfiltered
+    .filter(
+      (p) =>
+        (!family || familyOf(p) === family) &&
+        (!brand || p.brand === brand) &&
+        (!maxPrice || p.price <= Number(maxPrice)) &&
+        (!inStock || p.available),
+    )
+    .sort((a, b) =>
+      sort === "asc" ? a.price - b.price : sort === "desc" ? b.price - a.price : 0,
+    )
+  const resetFilters = () => {
+    setFamily("")
+    setBrand("")
+    setMaxPrice("")
+    setInStock(false)
+    setSort("")
+  }
+  const { experiences } = useContent()
+  const inserts = (query || filtersActive ? [] : shopInserts(collection, list)).filter(
+    (i) =>
+      (i.kind !== "gift" || giftProduct()) &&
+      (i.kind !== "experience" || experiences.length > 0),
+  )
   const current = query
     ? undefined
     : catalogue.collections.find((c) => c.handle === collection)
@@ -1378,19 +1440,6 @@ function Shop({
             </button>
           ))}
         </div>
-        <article className="discovery-banner" onClick={() => go("discovery")}>
-          <div>
-            <span className="eyebrow">À COMPOSER</span>
-            <h2>Votre coffret découverte</h2>
-            <p>5 échantillons · 25 €*</p>
-          </div>
-          <div className="vial-row">
-            {[1, 2, 3, 4, 5].map((x) => (
-              <i key={x} />
-            ))}
-          </div>
-          <Icon name="arrow" />
-        </article>
         <div className="catalog-toolbar">
           <span>
             {list.length} référence{list.length > 1 ? "s" : ""}
@@ -1460,26 +1509,61 @@ function Shop({
                   onClick={() => setFilter(false)}
                 />
               </div>
-              {[
-                "Famille olfactive",
-                "Notes",
-                "Prix",
-                "Format et contenance",
-                "Concentration",
-                "Disponibilité",
-              ].map((x, i) => (
-                <button className="filter-row" key={x}>
-                  <span>{x}</span>
-                  {i === 0 && <span className="selected-filter">Boisé</span>}
-                  <Icon name="chevron" size={17} />
-                </button>
-              ))}
+              <label className="filter-row">
+                <span>Famille olfactive</span>
+                <select value={family} onChange={(e) => setFamily(e.target.value)}>
+                  <option value="">Toutes</option>
+                  {familyOptions.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-row">
+                <span>Maison</span>
+                <select value={brand} onChange={(e) => setBrand(e.target.value)}>
+                  <option value="">Toutes</option>
+                  {brandOptions.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-row">
+                <span>Prix maximum</span>
+                <select value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)}>
+                  <option value="">Tous</option>
+                  {[50, 100, 150, 200, 300].map((x) => (
+                    <option key={x} value={x}>
+                      {x} €
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-row">
+                <span>Trier</span>
+                <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                  <option value="">Par défaut</option>
+                  <option value="asc">Prix croissant</option>
+                  <option value="desc">Prix décroissant</option>
+                </select>
+              </label>
+              <label className="filter-row">
+                <span>Disponibles uniquement</span>
+                <input
+                  type="checkbox"
+                  checked={inStock}
+                  onChange={(e) => setInStock(e.target.checked)}
+                />
+              </label>
               <div className="sheet-actions">
-                <button onClick={() => setFilter(false)} className="reset">
+                <button onClick={resetFilters} className="reset">
                   Réinitialiser
                 </button>
                 <Button onClick={() => setFilter(false)}>
-                  Afficher 18 résultats
+                  Afficher {list.length} résultat{list.length > 1 ? "s" : ""}
                 </Button>
               </div>
             </aside>
@@ -2208,7 +2292,7 @@ function Product({
             <span>
               {slide + 1} / {product.images.length}
             </span>
-            <IconButton icon="heart" label="Ajouter aux favoris" />
+            <FavoriteButton handle={product.handle} />
           </div>
         </div>
         <section className="product-info">
@@ -2254,28 +2338,6 @@ function Product({
               ))}
             </dl>
           )}
-          <button className="detail-row">
-            <span>Description & composition</span>
-            <Icon name="plus" />
-          </button>
-          <button className="detail-row">
-            <span>Conseils VANORA</span>
-            <Icon name="plus" />
-          </button>
-          <button className="detail-row">
-            <span>Informations & précautions</span>
-            <Icon name="plus" />
-          </button>
-          <article className="sample-callout">
-            <div>
-              <Icon name="spark" />
-              <div>
-                <b>Envie de le découvrir d’abord ?</b>
-                <p>Ajoutez l’échantillon à votre Discovery Set.</p>
-              </div>
-            </div>
-            <button onClick={() => go("discovery")}>Composer</button>
-          </article>
         </section>
         {sameHouse.length > 0 && (
           <section className="section same-house">
@@ -2327,97 +2389,6 @@ function Product({
                 ? "Ajouté au panier"
                 : "Ajouter au panier"}
           </Button>
-        </div>
-      </main>
-    </>
-  )
-}
-
-function Discovery({ go }: { go: (s: Screen) => void }) {
-  const [selected, setSelected] = useState<number[]>([0, 1])
-  const toggle = (i: number) =>
-    setSelected((s) =>
-      s.includes(i) ? s.filter((x) => x !== i) : s.length < 5 ? [...s, i] : s,
-    )
-  const samples = featuredProducts()
-  return (
-    <>
-      <Header
-        title="Discovery Set"
-        onBack={() => go("shop")}
-        onNavigate={go}
-        cart={false}
-      />
-      <main className="page discovery-page">
-        <div className="page-intro compact">
-          <span className="eyebrow">ÉTAPE 2 SUR 3</span>
-          <h1>Composez votre coffret</h1>
-          <p>Sélectionnez 5 échantillons de 1,5 ml.</p>
-        </div>
-        <div className="progress-block">
-          <div className="progress-copy">
-            <strong>{selected.length} sur 5</strong>
-            <span>
-              {selected.length === 5
-                ? "Votre coffret est complet"
-                : `${5 - selected.length} emplacement${
-                    5 - selected.length > 1 ? "s" : ""
-                  } restant${5 - selected.length > 1 ? "s" : ""}`}
-            </span>
-          </div>
-          <div className="progress-track">
-            <i style={{ width: `${selected.length * 20}%` }} />
-          </div>
-        </div>
-        <div className="sample-tray">
-          {[0, 1, 2, 3, 4].map((x) => (
-            <div
-              key={x}
-              className={
-                selected[x] !== undefined ? "tray-slot filled" : "tray-slot"
-              }
-            >
-              {selected[x] !== undefined ? (
-                <>
-                  <i />
-                  <span>{selected[x] + 1}</span>
-                </>
-              ) : (
-                <Icon name="plus" size={15} />
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="search-bar">
-          <Icon name="search" />
-          <span>Rechercher une fragrance ou une note</span>
-          <Icon name="filter" />
-        </div>
-        <div className="sample-list">
-          {samples.map((p, i) => (
-            <article
-              className={selected.includes(i) ? "sample selected" : "sample"}
-              key={i}
-              onClick={() => toggle(i)}
-            >
-              <img src={p.image} alt="" />
-              <div>
-                <span>{p.brand}</span>
-                <h3>{p.name}</h3>
-                <p>1,5 ml · Sans supplément</p>
-              </div>
-              <button aria-label={selected.includes(i) ? "Retirer" : "Ajouter"}>
-                <Icon name={selected.includes(i) ? "check" : "plus"} />
-              </button>
-            </article>
-          ))}
-        </div>
-        <div className="sticky-buy discovery-buy">
-          <div>
-            <span>Coffret 5 × 1,5 ml*</span>
-            <strong>25 €</strong>
-          </div>
-          <Button disabled>Bientôt disponible</Button>
         </div>
       </main>
     </>
@@ -2557,62 +2528,245 @@ function Cart({
   )
 }
 
-function Order({ go }: { go: (s: Screen) => void }) {
+const orderDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  })
+
+// Connexion requise : les commandes appartiennent au compte Shopify du client
+function OrdersGate({ children }: { children: ReactNode }) {
+  const { status, error } = useOrders()
+  if (status === "ready") return <>{children}</>
+  if (status === "loading") {
+    return <p className="orders-message">Chargement de vos commandes…</p>
+  }
+  if (status === "unavailable") {
+    return (
+      <div className="orders-message">
+        <p>Le suivi de commande sera disponible dès l’activation des comptes clients.</p>
+      </div>
+    )
+  }
+  return (
+    <div className="orders-message">
+      {error && (
+        <p className="checkout-error" role="alert">
+          {error}
+        </p>
+      )}
+      {status === "error" ? (
+        <Button onClick={() => void refreshOrders()} icon="arrow">
+          Réessayer
+        </Button>
+      ) : (
+        <>
+          <p>Connectez-vous pour suivre vos commandes et recevoir leurs mises à jour.</p>
+          <Button onClick={() => void signIn()} icon="arrow">
+            Se connecter
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function OrderTrack({ order }: { order: CustomerOrder }) {
+  const progress = orderProgress(order)
+  if (progress.cancelled) return null
   return (
     <>
-      <Header title="Commande" onNavigate={go} cart={false} />
-      <main className="page success-page">
-        <div className="success-icon">
-          <Icon name="check" size={30} />
-        </div>
-        <span className="eyebrow">COMMANDE CONFIRMÉE</span>
-        <h1>Merci, Camille.</h1>
-        <p>
-          Votre commande <b>VN-240318</b> est bien enregistrée. Un e-mail de
-          confirmation vous a été envoyé.
-        </p>
-        <article className="status-card">
-          <div>
-            <span>STATUT</span>
-            <b>En préparation</b>
-          </div>
-          <div className="order-track">
-            <i className="done" />
-            <i className="active" />
-            <i />
-            <i />
-          </div>
-          <div className="track-labels">
-            <span>Confirmée</span>
-            <span>Préparation</span>
-            <span>Expédiée</span>
-            <span>Livrée</span>
-          </div>
-        </article>
-        <div className="order-summary">
-          <h2>Récapitulatif</h2>
-          <div>
-            <span>2 articles</span>
-            <b>170 € TTC</b>
-          </div>
-          <div>
-            <span>Livraison standard</span>
-            <span>Offerte</span>
-          </div>
-          <div>
-            <span>Adresse</span>
-            <span>Paris 2e</span>
-          </div>
-        </div>
-        <Button onClick={() => go("home")} icon="arrow">
-          Retour à l’accueil
-        </Button>
+      <div className="order-track" aria-hidden="true">
+        {orderSteps.map((label, i) => (
+          <i
+            key={label}
+            className={
+              i < progress.step ? "done" : i === progress.step ? "active" : ""
+            }
+          />
+        ))}
+      </div>
+      <div className="track-labels">
+        {orderSteps.map((label) => (
+          <span key={label}>{label}</span>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Orders({
+  go,
+  openOrder,
+}: {
+  go: (s: Screen) => void
+  openOrder: (id: string) => void
+}) {
+  const { orders } = useOrders()
+  return (
+    <>
+      <Header
+        title="Mes commandes"
+        onBack={() => go("account")}
+        onNavigate={go}
+        cart={false}
+      />
+      <main className="page orders-page">
+        <OrdersGate>
+          {orders.length === 0 ? (
+            <div className="orders-message">
+              <p>Vous n’avez pas encore passé de commande.</p>
+              <Button onClick={() => go("shop")} icon="arrow">
+                Découvrir les parfums
+              </Button>
+            </div>
+          ) : (
+            orders.map((order) => {
+              const progress = orderProgress(order)
+              const first = order.lineItems.nodes[0]
+              const others = order.lineItems.nodes.length - 1
+              return (
+                <button
+                  className="order-row"
+                  key={order.id}
+                  onClick={() => openOrder(order.id)}
+                >
+                  {first?.image && <img src={first.image.url} alt="" />}
+                  <span>
+                    <small>COMMANDE {order.name}</small>
+                    <b>
+                      {first?.name}
+                      {others > 0 && ` + ${others}`}
+                    </b>
+                    <em>{progress.label}</em>
+                    <span>
+                      {orderDate(order.processedAt)} ·{" "}
+                      {euro(Number(order.totalPrice.amount))}
+                    </span>
+                  </span>
+                  <Icon name="chevron" size={16} />
+                </button>
+              )
+            })
+          )}
+        </OrdersGate>
       </main>
     </>
   )
 }
 
-function Experiences({ go }: { go: (s: Screen) => void }) {
+function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | null }) {
+  const { orders } = useOrders()
+  const order = orders.find((o) => o.id === orderId) ?? null
+  const progress = order && orderProgress(order)
+  return (
+    <>
+      <Header
+        title={order ? `Commande ${order.name}` : "Commande"}
+        onBack={() => go("orders")}
+        onNavigate={go}
+        cart={false}
+      />
+      <main className="page order-page">
+        <OrdersGate>
+          {!order || !progress ? (
+            <div className="orders-message">
+              <p>Cette commande est introuvable.</p>
+            </div>
+          ) : (
+            <>
+              <article className="status-card">
+                <div>
+                  <span>STATUT</span>
+                  <b>{progress.label}</b>
+                </div>
+                {progress.detail && <p className="order-detail">{progress.detail}</p>}
+                <OrderTrack order={order} />
+              </article>
+              {order.fulfillments.nodes.map((shipment, i) => {
+                const expected = shipment.estimatedDeliveryAt
+                return (
+                  <article className="shipment-card" key={shipment.id}>
+                    <h2>
+                      {order.fulfillments.nodes.length > 1 ? `Colis ${i + 1}` : "Votre colis"}
+                    </h2>
+                    {expected && (
+                      <p>Livraison estimée le {orderDate(expected)}</p>
+                    )}
+                    {shipment.trackingInformation.length === 0 && (
+                      <p>Le numéro de suivi sera affiché dès qu’il sera disponible.</p>
+                    )}
+                    {shipment.trackingInformation.map((t) => (
+                      <div key={t.number ?? t.url ?? t.company}>
+                        <p>
+                          {t.company ?? "Transporteur"}
+                          {t.number && ` · ${t.number}`}
+                        </p>
+                        {t.url && (
+                          <a href={t.url} target="_blank" rel="noreferrer">
+                            Suivre mon colis <Icon name="arrow" size={15} />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </article>
+                )
+              })}
+              <div className="order-summary">
+                <h2>Récapitulatif</h2>
+                {order.lineItems.nodes.map((line, i) => (
+                  <div key={`${line.name}/${i}`}>
+                    <span>
+                      {line.quantity} × {line.name}
+                      {line.variantTitle && ` · ${line.variantTitle}`}
+                    </span>
+                  </div>
+                ))}
+                <div>
+                  <span>Passée le</span>
+                  <span>{orderDate(order.processedAt)}</span>
+                </div>
+                {order.shippingAddress?.city && (
+                  <div>
+                    <span>Livraison à</span>
+                    <span>
+                      {[order.shippingAddress.zip, order.shippingAddress.city]
+                        .filter(Boolean)
+                        .join(" ")}
+                    </span>
+                  </div>
+                )}
+                <div>
+                  <span>Total TTC</span>
+                  <b>{euro(Number(order.totalPrice.amount))}</b>
+                </div>
+              </div>
+              <a
+                className="order-status-link"
+                href={order.statusPageUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Voir le détail sur Shopify
+              </a>
+            </>
+          )}
+        </OrdersGate>
+      </main>
+    </>
+  )
+}
+
+function Experiences({
+  go,
+  openExperience,
+}: {
+  go: (s: Screen) => void
+  openExperience: (id: string) => void
+}) {
+  const { experiences, loaded } = useContent()
+  const [hero, ...others] = experiences
   return (
     <>
       <Header onNavigate={go} />
@@ -2620,146 +2774,317 @@ function Experiences({ go }: { go: (s: Screen) => void }) {
         <div className="page-intro">
           <span className="eyebrow">LA GALERIE VANORA</span>
           <h1>Expériences olfactives</h1>
-          <p>Entrez dans la matière, guidé par un conseiller VANORA.</p>
         </div>
-        <article className="experience-hero">
-          <img
-            src={photos.perfumeAlt}
-            alt="Expérience olfactive, visuel de démonstration"
-          />
-          <div className="experience-overlay">
-            <span className="eyebrow">IMMERSION SIGNATURE</span>
-            <h2>Le langage des matières</h2>
-            <div className="facts">
-              <span>
-                <Icon name="clock" /> 90 min
-              </span>
-              <span>
-                <Icon name="map" /> Paris 2e
-              </span>
-              <span>45 €*</span>
+        {!hero && loaded && (
+          <p className="orders-message">Aucune expérience n’est proposée pour le moment.</p>
+        )}
+        {hero && (
+          <article className="experience-hero">
+            <img src={hero.image ?? photos.hero} alt="" />
+            <div className="experience-overlay">
+              {hero.kicker && <span className="eyebrow">{hero.kicker.toUpperCase()}</span>}
+              <h2>{hero.title}</h2>
+              <ExperienceFacts experience={hero} />
+              <Button variant="light" onClick={() => openExperience(hero.id)} icon="arrow">
+                Réserver
+              </Button>
             </div>
-            <Button variant="light" onClick={() => go("booking")} icon="arrow">
-              Découvrir
-            </Button>
-          </div>
-        </article>
-        <SectionTitle eyebrow="AUTRES RENDEZ-VOUS" title="À votre rythme" />
-        <div className="experience-list">
-          <article>
-            <span>01</span>
-            <div>
-              <h3>Consultation privée</h3>
-              <p>Un accompagnement individuel pour trouver votre signature.</p>
-            </div>
-            <Icon name="arrow" />
           </article>
-          <article>
-            <span>02</span>
-            <div>
-              <h3>Découverte en duo</h3>
-              <p>Une exploration guidée à partager.</p>
+        )}
+        {hero?.description && <p className="experience-description">{hero.description}</p>}
+        {others.length > 0 && (
+          <>
+            <SectionTitle eyebrow="AUTRES RENDEZ-VOUS" title="À votre rythme" />
+            <div className="experience-list">
+              {others.map((e, i) => (
+                <article key={e.id} onClick={() => openExperience(e.id)}>
+                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  <div>
+                    <h3>{e.title}</h3>
+                    {e.description && <p>{e.description}</p>}
+                  </div>
+                  <Icon name="arrow" />
+                </article>
+              ))}
             </div>
-            <Icon name="arrow" />
-          </article>
-        </div>
-        <p className="demo-note">
-          * Tarif et durée présentés à titre d’exemple.
-        </p>
+          </>
+        )}
       </main>
     </>
   )
 }
 
-function Booking({ go }: { go: (s: Screen) => void }) {
-  const [day, setDay] = useState(1)
-  const [slot, setSlot] = useState("14:30")
+function ExperienceFacts({ experience }: { experience: Experience }) {
+  return (
+    <div className="facts">
+      {experience.duration_min != null && (
+        <span>
+          <Icon name="clock" /> {experience.duration_min} min
+        </span>
+      )}
+      {experience.location && (
+        <span>
+          <Icon name="map" /> {experience.location}
+        </span>
+      )}
+      {experience.price != null && <span>{euro(Number(experience.price))}</span>}
+    </div>
+  )
+}
+
+const slotDay = (iso: string) => new Date(iso).toDateString()
+const slotTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+const slotLongDate = (iso: string) => {
+  const text = new Date(iso).toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+type ConfirmedBooking = {
+  code: string
+  startsAt: string
+  experience: Experience
+}
+
+function Booking({
+  go,
+  experienceId,
+  onBooked,
+}: {
+  go: (s: Screen) => void
+  experienceId: string | null
+  onBooked: (booking: ConfirmedBooking) => void
+}) {
+  const { experiences, slots: allSlots } = useContent()
+  const experience = experiences.find((e) => e.id === experienceId)
+  const slots = allSlots.filter((s) => s.experience_id === experienceId && s.remaining > 0)
+  const days = [...new Set(slots.map((s) => slotDay(s.starts_at)))]
+  const [day, setDay] = useState<string | null>(null)
+  const [slotId, setSlotId] = useState<string | null>(null)
+  const [participants, setParticipants] = useState(1)
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const [phone, setPhone] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const activeDay = day && days.includes(day) ? day : days[0]
+  const daySlots = slots.filter((s) => slotDay(s.starts_at) === activeDay)
+  const slot = slots.find((s) => s.id === slotId)
+  const maximum = Math.min(experience?.max_participants ?? 1, slot?.remaining ?? Infinity)
+  const count = Math.min(participants, maximum)
+  const header = (
+    <Header
+      title="Réserver"
+      onBack={() => go("experiences")}
+      onNavigate={go}
+      cart={false}
+    />
+  )
+  if (!experience) {
+    return (
+      <>
+        {header}
+        <main className="page">
+          <p className="orders-message">Cette expérience n’est plus disponible.</p>
+        </main>
+      </>
+    )
+  }
+  const submit = async () => {
+    if (!slot) return
+    setBusy(true)
+    setError(null)
+    try {
+      const booked = await bookSlot({ slotId: slot.id, name, email, phone, participants: count })
+      onBooked({ ...booked, experience })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "La réservation a échoué.")
+      setSlotId(null)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <>
-      <Header
-        title="Réserver"
-        onBack={() => go("experiences")}
-        onNavigate={go}
-        cart={false}
-      />
+      {header}
       <main className="page booking-page">
-        <span className="eyebrow">IMMERSION SIGNATURE</span>
-        <h1>Choisissez votre rendez-vous</h1>
-        <div className="booking-facts">
-          <span>
-            <Icon name="clock" /> 90 min
-          </span>
-          <span>
-            <Icon name="map" /> Galerie VANORA, Paris 2e
-          </span>
-        </div>
-        <div className="month-heading">
-          <button>
-            <Icon name="back" />
-          </button>
-          <h2>Avril 2025*</h2>
-          <button>
-            <Icon name="arrow" />
-          </button>
-        </div>
-        <div className="days">
-          {["Lun 14", "Mar 15", "Mer 16", "Jeu 17", "Ven 18"].map((x, i) => (
-            <button
-              key={x}
-              className={day === i ? "active" : ""}
-              onClick={() => setDay(i)}
+        {experience.kicker && <span className="eyebrow">{experience.kicker.toUpperCase()}</span>}
+        <h1>{experience.title}</h1>
+        <ExperienceFacts experience={experience} />
+        {days.length === 0 ? (
+          <p className="orders-message">Aucun créneau n’est ouvert pour le moment.</p>
+        ) : (
+          <>
+            <h3 className="slot-title">Choisissez une date</h3>
+            <div className="days">
+              {days.map((d) => {
+                const date = new Date(d)
+                return (
+                  <button
+                    key={d}
+                    className={activeDay === d ? "active" : ""}
+                    onClick={() => {
+                      setDay(d)
+                      setSlotId(null)
+                    }}
+                  >
+                    <span>{date.toLocaleDateString("fr-FR", { weekday: "short" })}</span>
+                    <b>{date.getDate()}</b>
+                    <span>{date.toLocaleDateString("fr-FR", { month: "short" })}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <h3 className="slot-title">Créneaux disponibles</h3>
+            <div className="slots">
+              {daySlots.map((s) => (
+                <button
+                  className={slotId === s.id ? "selected" : ""}
+                  onClick={() => setSlotId(s.id)}
+                  key={s.id}
+                >
+                  {slotTime(s.starts_at)}
+                </button>
+              ))}
+            </div>
+            <div className="participants">
+              <div>
+                <span>Participants</span>
+                <small>
+                  {maximum} personne{maximum > 1 ? "s" : ""} maximum
+                </small>
+              </div>
+              <div className="quantity">
+                <button
+                  aria-label="Retirer un participant"
+                  disabled={count <= 1}
+                  onClick={() => setParticipants(count - 1)}
+                >
+                  <Icon name="minus" />
+                </button>
+                <span>{count}</span>
+                <button
+                  aria-label="Ajouter un participant"
+                  disabled={count >= maximum}
+                  onClick={() => setParticipants(count + 1)}
+                >
+                  <Icon name="plus" />
+                </button>
+              </div>
+            </div>
+            <section className="form-section">
+              <h2>Vos coordonnées</h2>
+              <label>
+                Prénom et nom
+                <input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <label>
+                E-mail
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+              <label>
+                Téléphone (facultatif)
+                <input
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </label>
+            </section>
+            {slot && (
+              <article className="booking-summary">
+                <span>VOTRE RENDEZ-VOUS</span>
+                <h3>
+                  {slotLongDate(slot.starts_at)} à {slotTime(slot.starts_at)}
+                </h3>
+                <p>
+                  {[
+                    `${count} personne${count > 1 ? "s" : ""}`,
+                    experience.duration_min != null && `${experience.duration_min} min`,
+                    experience.price != null && euro(Number(experience.price)),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                {experience.payment_note && <p>{experience.payment_note}</p>}
+              </article>
+            )}
+            {error && (
+              <p className="checkout-error" role="alert">
+                {error}
+              </p>
+            )}
+            <Button
+              disabled={!slot || busy || !name.trim() || !email.trim()}
+              onClick={submit}
+              icon="arrow"
             >
-              <span>{x.split(" ")[0]}</span>
-              <b>{x.split(" ")[1]}</b>
-            </button>
-          ))}
-        </div>
-        <h3 className="slot-title">Créneaux disponibles</h3>
-        <div className="slots">
-          {["10:30", "12:00", "14:30", "16:00", "17:30"].map((x, i) => (
-            <button
-              disabled={i === 1}
-              className={slot === x ? "selected" : ""}
-              onClick={() => setSlot(x)}
-              key={x}
-            >
-              {x}
-              {i === 1 && <small>Complet</small>}
-            </button>
-          ))}
-        </div>
-        <div className="participants">
-          <div>
-            <span>Participants</span>
-            <small>2 personnes maximum</small>
-          </div>
-          <div className="quantity">
-            <button>
-              <Icon name="minus" />
-            </button>
-            <span>1</span>
-            <button>
-              <Icon name="plus" />
-            </button>
-          </div>
-        </div>
-        <article className="booking-summary">
-          <span>VOTRE RENDEZ-VOUS</span>
-          <h3>Mardi 15 avril à {slot}</h3>
-          <p>1 personne · 90 min · 45 €*</p>
-        </article>
-        <Button onClick={() => go("booking-confirmed")} icon="arrow">
-          Confirmer la réservation
-        </Button>
-        <p className="demo-note">
-          * Données de démonstration, à confirmer par VANORA.
-        </p>
+              {busy ? "Réservation…" : "Confirmer la réservation"}
+            </Button>
+          </>
+        )}
       </main>
     </>
   )
 }
 
-function BookingConfirmed({ go }: { go: (s: Screen) => void }) {
+// Fichier calendrier standard, lisible par Apple, Google et Outlook
+function downloadCalendar(booking: ConfirmedBooking) {
+  const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")
+  const escape = (text: string) => text.replace(/([\\,;])/g, "\\$1").replace(/\n/g, "\\n")
+  const start = new Date(booking.startsAt)
+  const end = new Date(start.getTime() + (booking.experience.duration_min ?? 60) * 60000)
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//VANORA//Reservations//FR",
+    "BEGIN:VEVENT",
+    `UID:${booking.code}@vanora-parfums.com`,
+    `DTSTAMP:${stamp(new Date())}`,
+    `DTSTART:${stamp(start)}`,
+    `DTEND:${stamp(end)}`,
+    `SUMMARY:${escape(`VANORA · ${booking.experience.title}`)}`,
+    booking.experience.location && `LOCATION:${escape(booking.experience.location)}`,
+    `DESCRIPTION:${escape(`Réservation ${booking.code}`)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].filter(Boolean)
+  const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = `vanora-${booking.code}.ics`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function BookingConfirmed({
+  go,
+  booking,
+}: {
+  go: (s: Screen) => void
+  booking: ConfirmedBooking | null
+}) {
+  const { settings } = useContent()
+  if (!booking) {
+    return (
+      <>
+        <Header title="Réservation" onNavigate={go} cart={false} />
+        <main className="page">
+          <Button onClick={() => go("home")}>Retour à l’accueil</Button>
+        </main>
+      </>
+    )
+  }
   return (
     <>
       <Header title="Réservation" onNavigate={go} cart={false} />
@@ -2769,30 +3094,38 @@ function BookingConfirmed({ go }: { go: (s: Screen) => void }) {
         </div>
         <span className="eyebrow">RÉSERVATION CONFIRMÉE</span>
         <h1>À bientôt chez VANORA</h1>
-        <p>
-          Votre immersion est réservée. Les informations pratiques sont
-          disponibles ci-dessous.
-        </p>
+        <p>Notez bien votre numéro : aucun e-mail de confirmation n’est envoyé pour le moment.</p>
         <article className="stone-ticket">
-          <span>MARDI 15 AVRIL · 14:30</span>
-          <h2>Le langage des matières</h2>
+          <span>
+            {slotLongDate(booking.startsAt).toUpperCase()} · {slotTime(booking.startsAt)}
+          </span>
+          <h2>{booking.experience.title}</h2>
           <div>
-            <span>
-              <Icon name="clock" /> 90 min
-            </span>
-            <span>
-              <Icon name="map" /> Paris 2e
-            </span>
+            {booking.experience.duration_min != null && (
+              <span>
+                <Icon name="clock" /> {booking.experience.duration_min} min
+              </span>
+            )}
+            {booking.experience.location && (
+              <span>
+                <Icon name="map" /> {booking.experience.location}
+              </span>
+            )}
           </div>
-          <strong>RÉSERVATION VA-1842</strong>
+          <strong>RÉSERVATION {booking.code}</strong>
         </article>
-        <Button variant="outline" icon="calendar">
+        {booking.experience.payment_note && <p>{booking.experience.payment_note}</p>}
+        <Button variant="outline" icon="calendar" onClick={() => downloadCalendar(booking)}>
           Ajouter au calendrier
         </Button>
-        <div className="button-pair">
-          <Button variant="outline">Déplacer</Button>
-          <Button variant="outline">Annuler</Button>
-        </div>
+        {(settings.phone || settings.email) && (
+          <p className="booking-change">
+            Pour déplacer ou annuler, contactez-nous :{" "}
+            {settings.email && <a href={`mailto:${settings.email}`}>{settings.email}</a>}
+            {settings.email && settings.phone && " · "}
+            {settings.phone && <a href={`tel:${settings.phone}`}>{settings.phone}</a>}
+          </p>
+        )}
         <Button onClick={() => go("home")}>Terminer</Button>
       </main>
     </>
@@ -2901,6 +3234,16 @@ function Journal({
   const openSearch = useContext(SearchContext)
   const [category, setCategory] = useState<JournalCategory | "all">("all")
   const featured = journal[0]
+  if (!featured) {
+    return (
+      <>
+        <Header onNavigate={go} />
+        <main className="page">
+          <p className="orders-message">Le Journal arrive bientôt.</p>
+        </main>
+      </>
+    )
+  }
   const matieres = journal.filter((a) => a.category === "matieres")
   const list = journal.filter(
     (a) =>
@@ -3056,7 +3399,6 @@ function Article({
             label="Retour"
             onClick={() => go("journal")}
           />
-          <IconButton icon="heart" label="Enregistrer l’article" />
         </div>
         <div className="article-hero-copy">
           <span>{article.kicker.toUpperCase()}</span>
@@ -3129,110 +3471,98 @@ function Article({
   )
 }
 
+function LaunchCard({ launch }: { launch: LaunchRow }) {
+  const [email, setEmail] = useState("")
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  return (
+    <article className="launch-card">
+      {launch.image && (
+        <div className="launch-visual">
+          <img src={launch.image} alt="" />
+          <span>BIENTÔT</span>
+        </div>
+      )}
+      {launch.brand && <span className="brand">{launch.brand.toUpperCase()}</span>}
+      <h1>{launch.title}</h1>
+      {launch.expected_label && (
+        <p className="launch-date">Arrivée prévisionnelle · {launch.expected_label}</p>
+      )}
+      {launch.description && <p>{launch.description}</p>}
+      {done ? (
+        <div className="inline-success">
+          <Icon name="check" />
+          <span>C’est noté : nous vous préviendrons par e-mail.</span>
+        </div>
+      ) : (
+        <form
+          className="form-section"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            setBusy(true)
+            setError(null)
+            try {
+              await addLaunchAlert(launch.id, email)
+              setDone(true)
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "L’inscription a échoué.")
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          <label>
+            Votre e-mail, pour être prévenu
+            <input
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          {error && (
+            <p className="checkout-error" role="alert">
+              {error}
+            </p>
+          )}
+          <Button type="submit" disabled={busy} icon="bell">
+            Me prévenir
+          </Button>
+        </form>
+      )}
+    </article>
+  )
+}
+
 function Launch({ go }: { go: (s: Screen) => void }) {
-  const [alert, setAlert] = useState(false)
+  const { launches, loaded } = useContent()
   return (
     <>
       <Header
-        title="Prochaine sortie"
-        onBack={() => go("journal")}
+        title="Prochaines sorties"
+        onBack={() => go("home")}
         onNavigate={go}
         cart={false}
       />
       <main className="page launch-page">
-        <div className="launch-visual">
-          <img
-            src={photos.perfumeAlt}
-            alt="Flacon à venir, visuel de démonstration"
-          />
-          <span>BIENTÔT</span>
-        </div>
-        <span className="brand">MAISON CRIVELLI</span>
-        <h1>Safran Secret</h1>
-        <p className="launch-date">Arrivée prévisionnelle · Mai 2025*</p>
-        <p>
-          Une création autour d’un safran sombre, contrasté par une lumière
-          minérale. Davantage d’informations seront communiquées à l’approche du
-          lancement.
-        </p>
-        <div className="notice">
-          <Icon name="bell" />
-          <div>
-            <b>Soyez informé en priorité</b>
-            <p>
-              Une notification vous sera envoyée lorsque la fragrance sera
-              disponible.
-            </p>
-          </div>
-        </div>
-        <Button onClick={() => setAlert(true)} icon={alert ? "check" : "bell"}>
-          {alert ? "Alerte activée" : "Me prévenir"}
-        </Button>
-        <p className="demo-note">
-          * Date donnée à titre indicatif et susceptible d’évoluer. Aucun achat
-          n’est ouvert à ce stade.
-        </p>
+        {launches.length === 0 && loaded && (
+          <p className="orders-message">Aucune sortie annoncée pour le moment.</p>
+        )}
+        {launches.map((launch) => (
+          <LaunchCard key={launch.id} launch={launch} />
+        ))}
       </main>
     </>
   )
 }
-
-// Nom court de chaque famille olfactive du Journal
-const familyLabels: Record<string, string> = {
-  boise: "Boisé",
-  floral: "Floral",
-  hesperide: "Hespéridé",
-  ambre: "Ambré",
-  oriental: "Oriental",
-  epice: "Épicé",
-  cuir: "Cuir",
-  aromatique: "Aromatique",
-  musc: "Musqué",
-  gourmand: "Gourmand",
-  fruite: "Fruité",
-}
-
-function AppleGlyph() {
-  return (
-    <svg viewBox="0 0 17 20" width="15" height="17" fill="currentColor" aria-hidden="true">
-      <path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1.1 7.3c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.6 1.3-.1 1.8-.8 3.4-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-3-4.3ZM11.5 3c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.1.1 2.3-.6 3-1.5Z" />
-    </svg>
-  )
-}
-
-// Parcours d'inscription : écran de départ en orbite, fenêtre « Commencer »,
-// prénom, matières préférées, puis la carte membre qui s'ouvre.
-// Le numéro et le code SMS sont mis de côté pour l'instant (SKIP_PHONE).
-const SKIP_PHONE = true
 
 // Éléments en orbite autour du monogramme : matières (anneau extérieur), maisons (intérieur)
 const orbitOuter = ["floral", "hesperide", "gourmand", "boise", "fruite", "ambre"]
 const orbitInner = ["oman-luxury", "giardini-di-toscana", "xerjoff", "plume-impression"]
 
 function Onboarding({ go }: { go: (s: Screen) => void }) {
-  const [step, setStep] = useState(0)
-  const [sheet, setSheet] = useState(false)
-  const [phone, setPhone] = useState("")
-  const [code, setCode] = useState("")
-  const [firstName, setFirstName] = useState("")
-  const [families, setFamilies] = useState<string[]>([])
-  const codeInput = useRef<HTMLInputElement>(null)
-  const next = () => setStep((x) => x + 1)
-  const matieres = journal.filter((a) => a.category === "matieres")
-  useEffect(() => {
-    if (step === 4) setTimeout(() => codeInput.current?.focus(), 350)
-  }, [step])
-  useEffect(() => {
-    if (code.length === 6) {
-      const t = setTimeout(next, 450)
-      return () => clearTimeout(t)
-    }
-  }, [code])
-  const start = () => {
-    tapFeedback()
-    setSheet(false)
-    setStep(SKIP_PHONE ? 5 : 3)
-  }
   const ring = (ids: string[], kind: "matiere" | "maison") =>
     ids.map((id, i) => {
       const maison = catalogue.maisons.find((m) => m.handle === id)
@@ -3256,234 +3586,106 @@ function Onboarding({ go }: { go: (s: Screen) => void }) {
       )
     })
   return (
-    <main className={`onboarding ob-step-${step}`}>
-      <div className="ob-screen" key={step}>
-        {step === 0 && (
-          <section className="ob-start">
-            <video
-              className="ob-start-film"
-              src="/vanora/films/plume-impression.mp4"
-              poster="/vanora/films/plume-impression.jpg"
-              autoPlay
-              muted
-              loop
-              playsInline
-            />
-            <div className="orbit" aria-hidden="true">
-              <i className="orbit-ring orbit-ring--outer" />
-              <i className="orbit-ring orbit-ring--inner" />
-              <div className="orbit-track orbit-track--outer">{ring(orbitOuter, "matiere")}</div>
-              <div className="orbit-track orbit-track--inner">{ring(orbitInner, "maison")}</div>
-              <span className="orbit-core">
-                <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
-              </span>
-            </div>
-            <div className="ob-start-copy">
-              <img className="ob-start-wordmark" src="/vanora/logo-wordmark.png" alt="VANORA" />
-              <h1>
-                La parfumerie de niche
-                <span>à votre image</span>
-              </h1>
-              <button className="ob-start-cta" onClick={() => setSheet(true)}>
-                Commencer
-              </button>
-            </div>
-          </section>
-        )}
-        {step === 3 && (
-          <section className="ob-form">
-            <img className="ob-form-mark" src="/vanora/logo-mark.png" alt="" />
-            <h1>Quel est votre numéro ?</h1>
-            <div className="ob-phone-field">
-              <span className="ob-country">🇫🇷 +33 <Icon name="chevron" size={12} /></span>
-              <input
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="6 12 34 56 78"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, ""))}
-                autoFocus
-              />
-            </div>
-            <p className="ob-legal">
-              En continuant, vous acceptez de recevoir un <b>SMS</b> de VANORA pour
-              vérifier votre numéro.
-            </p>
-            <button
-              className="ob-next"
-              aria-label="Continuer"
-              disabled={phone.replace(/\s/g, "").length < 9}
-              onClick={next}
-            >
-              <Icon name="arrow" size={20} />
-            </button>
-          </section>
-        )}
-        {step === 4 && (
-          <section className="ob-form">
-            <button className="ob-back" aria-label="Retour" onClick={() => setStep(3)}>
-              <Icon name="back" size={20} />
-            </button>
-            <h1>Saisissez le code reçu</h1>
-            <p className="ob-sub">Envoyé au +33 {phone || "6 12 34 56 78"}</p>
-            <label className="ob-code">
-              <input
-                ref={codeInput}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              />
-              {Array.from({ length: 6 }, (_, i) => (
-                <span
-                  key={i}
-                  className={i < code.length ? "is-filled" : i === code.length ? "is-current" : ""}
-                >
-                  {code[i] ?? ""}
-                </span>
-              ))}
-            </label>
-            <button className="ob-link">Renvoyer le code</button>
-          </section>
-        )}
-        {step === 5 && (
-          <section className="ob-form">
-            <h1>Comment vous appelez-vous ?</h1>
-            <p className="ob-sub">Votre prénom figurera sur votre carte membre.</p>
-            <input
-              className="ob-input"
-              placeholder="Prénom"
-              autoComplete="given-name"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              autoFocus
-            />
-            <button
-              className="ob-next"
-              aria-label="Continuer"
-              disabled={firstName.trim().length < 2}
-              onClick={next}
-            >
-              <Icon name="arrow" size={20} />
-            </button>
-          </section>
-        )}
-        {step === 6 && (
-          <section className="ob-form ob-families">
-            <h1>Quelles matières vous attirent ?</h1>
-            <p className="ob-sub">Choisissez-en au moins une. Vous pourrez affiner plus tard.</p>
-            <div className="ob-family-grid">
-              {matieres.map((a) => {
-                const on = families.includes(a.id)
-                return (
-                  <button
-                    key={a.id}
-                    className={on ? "is-on" : ""}
-                    onClick={() =>
-                      setFamilies((f) => (on ? f.filter((x) => x !== a.id) : [...f, a.id]))
-                    }
-                  >
-                    <img src={a.image} alt="" />
-                    <span>{familyLabels[a.id]}</span>
-                    {on && (
-                      <i>
-                        <Icon name="check" size={13} />
-                      </i>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-            <button className="ob-cta" disabled={families.length === 0} onClick={next}>
-              Continuer · {families.length} sélectionnée{families.length > 1 ? "s" : ""}
-            </button>
-          </section>
-        )}
-        {step === 7 && (
-          <section className="ob-ready">
-            <span className="ob-ready-card">
-              <img className="engraved-logo" src="/vanora/logo.png" alt="" />
-              <span className="loyalty-label">CARTE MEMBRE</span>
-              <span className="ob-ready-name">{(firstName || "Camille").toUpperCase()}</span>
-              <span className="loyalty-sweep" />
+    <main className="onboarding ob-step-0">
+      <div className="ob-screen">
+        <section className="ob-start">
+          <video
+            className="ob-start-film"
+            src="/vanora/films/plume-impression.mp4"
+            poster="/vanora/films/plume-impression.jpg"
+            autoPlay
+            muted
+            loop
+            playsInline
+          />
+          <div className="orbit" aria-hidden="true">
+            <i className="orbit-ring orbit-ring--outer" />
+            <i className="orbit-ring orbit-ring--inner" />
+            <div className="orbit-track orbit-track--outer">{ring(orbitOuter, "matiere")}</div>
+            <div className="orbit-track orbit-track--inner">{ring(orbitInner, "maison")}</div>
+            <span className="orbit-core">
+              <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
             </span>
-            <h1>Bienvenue, {firstName || "Camille"}</h1>
-            <p className="ob-sub">
-              Votre carte membre est prête. Chaque achat vous rapporte des points,
-              en boutique comme en ligne.
-            </p>
-            <button className="ob-cta" onClick={() => go("home")}>
-              Entrer chez VANORA
+          </div>
+          <div className="ob-start-copy">
+            <img className="ob-start-wordmark" src="/vanora/logo-wordmark.png" alt="VANORA" />
+            <h1>
+              La parfumerie de niche
+              <span>à votre image</span>
+            </h1>
+            <button
+              className="ob-start-cta"
+              onClick={() => (customerAccountsConfigured ? void signIn() : go("home"))}
+            >
+              {customerAccountsConfigured ? "Se connecter ou créer un compte" : "Entrer"}
             </button>
-          </section>
-        )}
+            {customerAccountsConfigured && (
+              <button className="ob-start-skip" onClick={() => go("home")}>
+                Continuer sans compte
+              </button>
+            )}
+          </div>
+        </section>
       </div>
-      {sheet && (
-        <div className="ob-sheet-layer" onClick={() => setSheet(false)}>
-          <section className="ob-sheet ob-sheet--start" onClick={(e) => e.stopPropagation()}>
-            <header>
-              <span className="ob-sheet-icon">
-                <img src="/vanora/logo-mark.png" alt="" />
-              </span>
-              <button aria-label="Fermer" onClick={() => setSheet(false)}>
-                <Icon name="close" size={14} />
-              </button>
-            </header>
-            <h2>Commencer</h2>
-            <p>
-              Créez votre carte membre, suivez vos commandes et retrouvez vos parfums
-              préférés.
-            </p>
-            <button className="ob-choice ob-choice--dark" onClick={start}>
-              Continuer avec le téléphone
-            </button>
-            <button className="ob-choice" onClick={start}>
-              Continuer avec l’e-mail
-            </button>
-            <div className="ob-choice-row">
-              <button className="ob-choice" aria-label="Continuer avec Apple" onClick={start}>
-                <AppleGlyph />
-              </button>
-              <button className="ob-choice" aria-label="Continuer avec Google" onClick={start}>
-                <b className="ob-google">G</b>
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </main>
   )
 }
 
 function Account({
   go,
-  openProduct,
+  openOrder,
 }: {
   go: (s: Screen) => void
-  openProduct: OpenProduct
+  openOrder: (id: string) => void
 }) {
-  // Commande d'exemple illustrée par un vrai produit du catalogue
-  const order = featuredProducts()[0]
-  const profile = ["boise", "ambre", "epice"]
-    .map((id) => journal.find((a) => a.id === id))
-    .filter((a): a is JournalArticle => Boolean(a))
+  const ordersState = useOrders()
+  const feed = useFeed()
+  const favoriteCount = useFavorites().length
+  const { rewards, settings: shop, vipEvents } = useContent()
+  const signedIn = ordersState.status === "ready"
+  const displayName = ordersState.customerName
+  const activeOrder = ordersState.orders.find((o) => orderProgress(o).active)
+  const orderCount = ordersState.orders.length
   const tiles: { icon: IconName; label: string; note: string; screen?: Screen }[] = [
-    { icon: "bag", label: "Commandes", note: "1 en préparation" },
-    { icon: "calendar", label: "Réservations", note: "1 à venir", screen: "experiences" },
-    { icon: "heart", label: "Favoris", note: "6 parfums" },
-    { icon: "gift", label: "Cartes cadeaux", note: "Offrir", screen: "gift" },
-  ]
-  const settings: { icon: IconName; label: string; note?: string; screen?: Screen }[] = [
-    { icon: "bell", label: "Notifications", note: "2 nouvelles", screen: "notifications" },
-    { icon: "settings", label: "Préférences et consentements", screen: "preferences" },
-    { icon: "map", label: "Adresses" },
-    { icon: "user", label: "Informations personnelles" },
-    { icon: "journal", label: "Aide et contact" },
-    // Maquette sans authentification : disponible seulement en développement
-    ...(import.meta.env.DEV
-      ? [{ icon: "scan" as const, label: "Aperçu administration", screen: "admin" as const }]
+    {
+      icon: "bag",
+      label: "Commandes",
+      screen: "orders",
+      note:
+        ordersState.status !== "ready"
+          ? "Suivre mes commandes"
+          : activeOrder
+            ? "1 en cours"
+            : orderCount > 0
+              ? `${orderCount} commande${orderCount > 1 ? "s" : ""}`
+              : "Aucune commande",
+    },
+    { icon: "calendar", label: "Expériences", note: "Réserver un moment", screen: "experiences" },
+    {
+      icon: "heart",
+      label: "Favoris",
+      screen: "favorites",
+      note: favoriteCount > 0 ? `${favoriteCount} parfum${favoriteCount > 1 ? "s" : ""}` : "Aucun pour l’instant",
+    },
+    ...(giftProduct()
+      ? [{ icon: "gift" as const, label: "Cartes cadeaux", note: "Offrir", screen: "gift" as const }]
       : []),
+  ]
+  const settings: { icon: IconName; label: string; note?: string; screen?: Screen; href?: string }[] = [
+    {
+      icon: "bell",
+      label: "Notifications",
+      note: feed.unread > 0 ? `${feed.unread} nouvelle${feed.unread > 1 ? "s" : ""}` : undefined,
+      screen: "notifications",
+    },
+    { icon: "settings", label: "Mes données", screen: "preferences" },
+    ...(signedIn
+      ? [
+          { icon: "map" as const, label: "Adresses", href: SHOPIFY_ACCOUNT_URL },
+          { icon: "user" as const, label: "Informations personnelles", href: SHOPIFY_ACCOUNT_URL },
+        ]
+      : []),
+    { icon: "journal", label: "Aide et contact", screen: "contact" },
   ]
   return (
     <>
@@ -3491,30 +3693,27 @@ function Account({
       <main className="account-page">
         <section className="account-hero">
           <div className="account-id">
-            <span className="account-avatar">CM</span>
+            <span className="account-avatar">
+              {displayName ? displayName.charAt(0).toUpperCase() : <Icon name="user" />}
+            </span>
             <div>
-              <h1>Camille Martin</h1>
-              <p>Membre depuis mars 2025 · Statut Éclat</p>
+              <h1>{displayName ?? "Mon compte"}</h1>
+              {!signedIn && ordersState.status === "signedOut" && (
+                <button className="account-signin" onClick={() => void signIn()}>
+                  Se connecter ou créer un compte
+                </button>
+              )}
             </div>
           </div>
-          <button className="account-pass" onClick={() => go("loyalty")}>
-            <span className="account-pass-top">
-              <img src="/vanora/logo-mark.png" alt="" />
-              <span>CARTE DE FIDÉLITÉ</span>
-              <Icon name="arrow" size={16} />
-            </span>
-            <span className="account-pass-points">
-              <b>{loyalty.points}</b> pts
-            </span>
-            <span className="account-pass-stamps">
-              {Array.from({ length: loyalty.goal }, (_, i) => (
-                <i key={i} className={i < loyalty.stamps ? "is-stamped" : ""} />
-              ))}
-            </span>
-            <span className="account-pass-note">
-              Plus que {loyalty.goal - loyalty.stamps} tampons avant votre échantillon offert
-            </span>
-          </button>
+          {(rewards.length > 0 || shop.loyalty_intro) && (
+            <button className="account-pass" onClick={() => go("loyalty")}>
+              <span className="account-pass-top">
+                <img src="/vanora/logo-mark.png" alt="" />
+                <span>PROGRAMME DE FIDÉLITÉ</span>
+                <Icon name="arrow" size={16} />
+              </span>
+            </button>
+          )}
         </section>
 
         <div className="account-body">
@@ -3528,46 +3727,44 @@ function Account({
             ))}
           </div>
 
-          <SectionTitle eyebrow="EN COURS" title="Votre commande" />
-          <article className="account-order" onClick={() => openProduct(order.handle)}>
-            <img src={order.image} alt="" />
-            <div>
-              <small>COMMANDE VN-239104*</small>
-              <b>{order.name}</b>
-              <span>{order.brand}</span>
-              <ol className="order-steps">
-                {["Préparée", "Expédiée", "Livrée"].map((x, i) => (
-                  <li key={x} className={i === 0 ? "is-done" : ""}>
-                    {x}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </article>
+          {activeOrder && (
+            <>
+              <SectionTitle eyebrow="EN COURS" title="Votre commande" />
+              <article className="account-order" onClick={() => openOrder(activeOrder.id)}>
+                {activeOrder.lineItems.nodes[0]?.image && (
+                  <img src={activeOrder.lineItems.nodes[0].image.url} alt="" />
+                )}
+                <div>
+                  <small>COMMANDE {activeOrder.name}</small>
+                  <b>{activeOrder.lineItems.nodes[0]?.name}</b>
+                  <span>{orderProgress(activeOrder).label}</span>
+                  <ol className="order-steps">
+                    {["Préparée", "Expédiée", "Livrée"].map((x, i) => (
+                      <li
+                        key={x}
+                        className={i < orderProgress(activeOrder).step ? "is-done" : ""}
+                      >
+                        {x}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </article>
+            </>
+          )}
 
-          <SectionTitle
-            eyebrow="MON PROFIL OLFACTIF"
-            title="Vos matières de prédilection"
-          />
-          <div className="account-profile">
-            {profile.map((a) => (
-              <button key={a.id} onClick={() => go("journal")}>
-                <img src={a.image} alt="" />
-                <span>{familyLabels[a.id]}</span>
-              </button>
-            ))}
-          </div>
           <button className="account-advisor" onClick={() => go("ai")}>
             <span className="bento-advisor-stone">
               <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
             </span>
             <span>
-              <b>Affiner mon profil</b>
-              <small>Quelques questions avec votre conseiller olfactif</small>
+              <b>Trouver mon parfum</b>
+              <small>Une sélection selon les matières que vous aimez</small>
             </span>
             <Icon name="arrow" size={17} />
           </button>
 
+          {(vipEvents.length > 0 || shop.vip_intro) && (
           <article className="account-vip" onClick={() => go("vip")}>
             <img src="/vanora/editorial/magistral-hero.jpg" alt="" />
             <div>
@@ -3578,10 +3775,16 @@ function Account({
               </span>
             </div>
           </article>
+          )}
 
           <div className="account-settings">
             {settings.map((x) => (
-              <button key={x.label} onClick={() => x.screen && go(x.screen)}>
+              <button
+                key={x.label}
+                onClick={() =>
+                  x.href ? window.open(x.href, "_blank", "noreferrer") : x.screen && go(x.screen)
+                }
+              >
                 <span className="menu-icon">
                   <Icon name={x.icon} size={18} />
                 </span>
@@ -3593,49 +3796,27 @@ function Account({
               </button>
             ))}
           </div>
-          <button className="account-logout" onClick={() => go("onboarding")}>
-            Se déconnecter
-          </button>
-          <p className="demo-note">* Données de démonstration.</p>
+          {signedIn && (
+            <button
+              className="account-logout"
+              onClick={() => {
+                void signOut()
+                go("home")
+              }}
+            >
+              Se déconnecter
+            </button>
+          )}
         </div>
       </main>
     </>
   )
 }
 
-// Données de démonstration : 1 € = 1 point, un tampon tous les 50 points,
-// 10 tampons = un échantillon offert (500 points)
-const loyalty = {
-  name: "Camille Martin",
-  points: 420,
-  stamps: 8,
-  goal: 10,
-  number: "VN-0482-91CM",
-}
-
-// Compte de 0 à la valeur cible une fois `start` vrai
-function useCountUp(target: number, start: boolean, duration = 1400) {
-  const [value, setValue] = useState(0)
-  useEffect(() => {
-    if (!start) return
-    let frame = 0
-    const begin = performance.now()
-    const tick = (now: number) => {
-      const t = Math.min((now - begin) / duration, 1)
-      setValue(Math.round(target * (1 - Math.pow(1 - t, 3))))
-      if (t < 1) frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [target, start, duration])
-  return value
-}
-
-// Carte de fidélité : recto travertin et monogramme gravé, verso points et tampons.
-// Elle se retourne seule à l'arrivée sur la page, puis à chaque toucher.
-function LoyaltyCard() {
+// Carte de fidélité : recto travertin et monogramme gravé, verso programme.
+// Le solde de points s'affichera ici quand il sera relié aux commandes.
+function LoyaltyCard({ name }: { name: string | null }) {
   const [flipped, setFlipped] = useState(false)
-  const [revealed, setRevealed] = useState(false)
   const [shining, setShining] = useState(false)
   const shineTimer = useRef(0)
   const card = useRef<HTMLButtonElement>(null)
@@ -3648,20 +3829,7 @@ function LoyaltyCard() {
       shineTimer.current = window.setTimeout(() => setShining(false), 2600)
     })
   }
-  const points = useCountUp(loyalty.points, revealed)
-  useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    const flip = setTimeout(() => {
-      setFlipped(true)
-      if (!reduced) shine()
-    }, reduced ? 0 : 900)
-    const reveal = setTimeout(() => setRevealed(true), reduced ? 0 : 1500)
-    return () => {
-      clearTimeout(flip)
-      clearTimeout(reveal)
-      clearTimeout(shineTimer.current)
-    }
-  }, [])
+  useEffect(() => () => clearTimeout(shineTimer.current), [])
   // Reflet qui suit le doigt ou la souris
   const tilt = (e: ReactPointerEvent) => {
     const el = card.current
@@ -3681,12 +3849,11 @@ function LoyaltyCard() {
       <button
         ref={card}
         type="button"
-        className={`loyalty-card${flipped ? " is-flipped" : ""}${revealed ? " is-revealed" : ""}${shining ? " is-shining" : ""}`}
-        aria-label={flipped ? "Voir le recto de la carte" : "Voir mes points"}
+        className={`loyalty-card is-revealed${flipped ? " is-flipped" : ""}${shining ? " is-shining" : ""}`}
+        aria-label={flipped ? "Voir le recto de la carte" : "Voir le verso de la carte"}
         onClick={() => {
           tapFeedback()
           setFlipped((f) => !f)
-          setRevealed(true)
           shine()
         }}
         onPointerMove={tilt}
@@ -3696,34 +3863,23 @@ function LoyaltyCard() {
           <span className="loyalty-face loyalty-front">
             <span className="loyalty-label">CARTE MEMBRE</span>
             <img className="engraved-logo loyalty-mark" src="/vanora/logo.png" alt="VANORA" />
-            <span className="loyalty-front-name">{loyalty.name.toUpperCase()}</span>
+            {name && <span className="loyalty-front-name">{name.toUpperCase()}</span>}
             <span className="loyalty-gloss" />
             <span className="loyalty-sweep" />
           </span>
           <span className="loyalty-face loyalty-back">
             <span className="loyalty-back-top">
               <img className="loyalty-back-mark" src="/vanora/logo-mark.png" alt="" />
-              <span className="loyalty-points">
-                <b>{points}</b> pts
-              </span>
             </span>
             <span className="loyalty-title">CARTE DE FIDÉLITÉ</span>
-            <span className="loyalty-number">VANORA •••• •••• {loyalty.number}</span>
-            <span className="loyalty-stamps">
-              {Array.from({ length: loyalty.goal }, (_, i) => (
-                <i
-                  key={i}
-                  className={i < loyalty.stamps ? "is-stamped" : ""}
-                  style={{ "--s": i } as CSSProperties}
-                >
-                  {i >= loyalty.stamps && (i + 1) % 5 === 0 ? i + 1 : ""}
-                </i>
-              ))}
-            </span>
             <span className="loyalty-back-bottom">
               <span>
-                <small>Membre</small>
-                <b>{loyalty.name}</b>
+                {name && (
+                  <>
+                    <small>Membre</small>
+                    <b>{name}</b>
+                  </>
+                )}
               </span>
               <span className="loyalty-seal">
                 <img src="/vanora/logo-mark.png" alt="" />
@@ -3739,61 +3895,10 @@ function LoyaltyCard() {
   )
 }
 
-function StampsPanel() {
-  const left = loyalty.goal - loyalty.stamps
-  return (
-    <section className="stamps-panel">
-      <div className="stamps-head">
-        <span className="stamps-medal" aria-hidden="true">
-          <img src="/vanora/logo-mark.png" alt="" />
-        </span>
-        <div>
-          <p className="stamps-count">
-            <b>{loyalty.stamps}</b> / {loyalty.goal} tampons
-          </p>
-          <p className="stamps-rule">
-            {loyalty.points} points · 1 € d’articles = 1 point, en boutique comme en ligne
-          </p>
-          <p className="stamps-goal">
-            Plus que {left} tampon{left > 1 ? "s" : ""} → 1 échantillon offert
-          </p>
-        </div>
-      </div>
-      <div className="stamps-grid">
-        {Array.from({ length: loyalty.goal }, (_, i) => (
-          <span
-            key={i}
-            className={
-              i < loyalty.stamps
-                ? "stamp is-stamped"
-                : i === loyalty.stamps
-                  ? "stamp is-next"
-                  : i === loyalty.goal - 1
-                    ? "stamp is-reward"
-                    : "stamp"
-            }
-            style={{ "--s": i } as CSSProperties}
-          >
-            {i < loyalty.stamps ? (
-              <img src="/vanora/logo-mark.png" alt="" />
-            ) : i === loyalty.goal - 1 ? (
-              <Icon name="gift" size={18} />
-            ) : (
-              i + 1
-            )}
-          </span>
-        ))}
-      </div>
-      <div className="stamps-legend">
-        <span><i className="is-stamped" /> obtenu</span>
-        <span><i /> à venir</span>
-      </div>
-    </section>
-  )
-}
-
 function Loyalty({ go }: { go: (s: Screen) => void }) {
-  const [reward, setReward] = useState(false)
+  const { settings, rewards, loaded } = useContent()
+  const { customerName } = useOrders()
+  const empty = loaded && !settings.loyalty_intro && rewards.length === 0
   return (
     <>
       <Header
@@ -3803,81 +3908,40 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page loyalty-page">
-        <LoyaltyCard />
-        <StampsPanel />
-        <button className="wallet-button" type="button">
-          <svg viewBox="0 0 32 24" width="30" height="22" aria-hidden="true">
-            <rect x="1" y="1" width="30" height="22" rx="4" fill="#f4f1ea" />
-            <rect x="1" y="4" width="30" height="5" fill="#d9b26b" />
-            <rect x="1" y="8" width="30" height="5" fill="#b56b55" />
-            <rect x="1" y="12" width="30" height="5" fill="#6f8a7c" />
-            <path d="M1 15h9.5a5.5 5.5 0 0 0 11 0H31v4a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4v-4Z" fill="#e8e2d6" />
-          </svg>
-          <span>
-            <small>Ajouter à</small>
-            <b>Apple Wallet</b>
-          </span>
-        </button>
-        <p className="wallet-note">
-          Vos tampons s’y mettent à jour tout seuls, et la carte s’affiche sur
-          votre écran verrouillé quand vous passez en boutique.
-        </p>
-        <section className="tier">
-          <div>
-            <span>Progression statut</span>
-            <b>Éclat</b>
-          </div>
-          <div className="progress-track">
-            <i style={{ width: "68%" }} />
-          </div>
-          <p>Exemple : encore 320 points pour atteindre le statut Sillage.</p>
-        </section>
-        <SectionTitle eyebrow="VOS AVANTAGES" title="Récompenses" />
-        <article className="reward-card">
-          <div className="reward-icon">
-            <Icon name="gift" />
-          </div>
-          <div>
-            <span>500 POINTS*</span>
-            <h3>Échantillon au choix</h3>
-            <p>Applicable à votre prochain panier éligible.</p>
-          </div>
-          <button onClick={() => setReward(!reward)}>
-            {reward ? <Icon name="check" /> : "Voir"}
-          </button>
-        </article>
-        {reward && (
-          <div className="inline-success">
-            <Icon name="check" />
-            <span>
-              Récompense sélectionnée. Elle sera validée explicitement au
-              panier.
-            </span>
-          </div>
+        <LoyaltyCard name={customerName} />
+        {settings.loyalty_intro && <p className="content-text">{settings.loyalty_intro}</p>}
+        {empty && (
+          <p className="orders-message">Le programme de fidélité sera bientôt présenté ici.</p>
         )}
-        <SectionTitle title="Historique récent" />
-        <div className="history">
-          <div>
-            <span>Achat en boutique</span>
-            <b>+ 145</b>
-            <small>12 mars 2025</small>
-          </div>
-          <div>
-            <span>Commande VN-239104</span>
-            <b>+ 90</b>
-            <small>28 février 2025</small>
-          </div>
-        </div>
-        <p className="demo-note">
-          * Seuils et avantages présentés comme exemples, à valider.
-        </p>
+        {rewards.length > 0 && (
+          <>
+            <SectionTitle eyebrow="VOS AVANTAGES" title="Récompenses" />
+            {rewards.map((reward) => (
+              <article className="reward-card" key={reward.id}>
+                <div className="reward-icon">
+                  <Icon name="gift" />
+                </div>
+                <div>
+                  {reward.points != null && <span>{reward.points} POINTS</span>}
+                  <h3>{reward.title}</h3>
+                  {reward.description && <p>{reward.description}</p>}
+                </div>
+              </article>
+            ))}
+          </>
+        )}
       </main>
     </>
   )
 }
 
 function Vip({ go }: { go: (s: Screen) => void }) {
-  const [registered, setRegistered] = useState(false)
+  const { settings, vipEvents, loaded } = useContent()
+  const benefits = (settings.vip_benefits ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const empty = loaded && !settings.vip_intro && benefits.length === 0 && vipEvents.length === 0
   return (
     <>
       <Header
@@ -3890,55 +3954,33 @@ function Vip({ go }: { go: (s: Screen) => void }) {
         <section className="vip-hero">
           <span className="eyebrow">CERCLE VANORA</span>
           <h1>Une relation privilégiée au parfum</h1>
-          <p>
-            Un statut attribué selon votre relation avec VANORA. Il ne s’agit
-            pas d’un abonnement payant.
-          </p>
+          {settings.vip_intro && <p>{settings.vip_intro}</p>}
         </section>
-        <div className="vip-status">
-          <Icon name="star" />
-          <div>
-            <span>VOTRE PROGRESSION*</span>
-            <h3>Statut non actif</h3>
-            <p>Chaque découverte vous rapproche du Cercle.</p>
-          </div>
-        </div>
-        <SectionTitle
-          eyebrow="APERÇU PUBLIC"
-          title="Les attentions du Cercle"
-        />
-        <ul className="benefits">
-          <li>
-            <Icon name="check" /> Invitations à des rencontres privées
-          </li>
-          <li>
-            <Icon name="check" /> Découvertes en avant-première
-          </li>
-          <li>
-            <Icon name="check" /> Accompagnement olfactif privilégié
-          </li>
-        </ul>
-        <SectionTitle
-          eyebrow="ÉVÉNEMENT PRIVÉ"
-          title="Conversation avec un parfumeur"
-        />
-        <article className="private-event">
-          <div>
-            <span>24 MAI · 18:30*</span>
-            <h3>Le geste du parfumeur</h3>
-            <p>
-              Présentation publique. Les informations privées et la réservation
-              sont réservées aux membres VIP.
-            </p>
-          </div>
-          <Button disabled={!registered} onClick={() => setRegistered(true)}>
-            {registered ? "Inscription confirmée" : "Réservé aux VIP"}
-          </Button>
-        </article>
-        <Button variant="outline">Voir les conditions du programme</Button>
-        <p className="demo-note">
-          * Critères, dates et avantages d’exemple, non contractuels.
-        </p>
+        {empty && <p className="orders-message">Le Cercle sera bientôt présenté ici.</p>}
+        {benefits.length > 0 && (
+          <>
+            <SectionTitle title="Les attentions du Cercle" />
+            <ul className="benefits">
+              {benefits.map((benefit) => (
+                <li key={benefit}>
+                  <Icon name="check" /> {benefit}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {vipEvents.length > 0 && (
+          <SectionTitle eyebrow="ÉVÉNEMENTS PRIVÉS" title="Les prochains rendez-vous" />
+        )}
+        {vipEvents.map((event) => (
+          <article className="private-event" key={event.id}>
+            <div>
+              {event.date_label && <span>{event.date_label.toUpperCase()}</span>}
+              <h3>{event.title}</h3>
+              {event.description && <p>{event.description}</p>}
+            </div>
+          </article>
+        ))}
       </main>
     </>
   )
@@ -4013,11 +4055,15 @@ function GiftCard({
   )
 }
 
+// Une carte cadeau créée dans Shopify apparaît ici toute seule ; sinon l'entrée reste masquée
+const giftProduct = () =>
+  catalogue.products.find((p) => (p as { isGiftCard?: boolean }).isGiftCard)
+
 function Gift({ go }: { go: (s: Screen) => void }) {
-  const [amount, setAmount] = useState("€200")
-  const [to, setTo] = useState("")
-  const [message, setMessage] = useState("")
-  const [sent, setSent] = useState(false)
+  const product = giftProduct()
+  const cart = useCart()
+  const [index, setIndex] = useState(0)
+  const variant = product?.variants[index] ?? product?.variants[0]
   return (
     <>
       <Header
@@ -4027,72 +4073,68 @@ function Gift({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page gift-page">
-        <div className="page-intro compact">
-          <span className="eyebrow">À OFFRIR</span>
-          <h1>Une liberté à composer</h1>
-          <p>La carte cadeau VANORA est envoyée immédiatement par e-mail.</p>
-        </div>
-        <div className="gift-stage">
-          <span className="gift-stage__kicker">
-            UNE ATTENTION SIGNÉE VANORA
-          </span>
-          <GiftCard amount={amount} to={to} message={message} />
-          <span className="gift-stage__kicker">
-            LE PLAISIR D’OFFRIR. LA LIBERTÉ DE CHOISIR.
-          </span>
-        </div>
-        <section className="form-section">
-          <h2>Choisissez votre montant</h2>
-          <div className="choice-row gift-amounts">
-            {["€50", "€100", "€150", "€200", "€300"].map((x) => (
-              <button
-                key={x}
-                className={amount === x ? "choice selected" : "choice"}
-                onClick={() => setAmount(x)}
+        {!product || !variant ? (
+          <p className="orders-message">Les cartes cadeaux ne sont pas disponibles pour le moment.</p>
+        ) : (
+          <>
+            <div className="gift-stage">
+              <GiftCard amount={euro(variant.price)} />
+            </div>
+            <section className="form-section">
+              <h2>Choisissez votre montant</h2>
+              <div className="choice-row gift-amounts">
+                {product.variants.map((v, i) => (
+                  <button
+                    key={v.label}
+                    className={i === index ? "choice selected" : "choice"}
+                    disabled={!v.available}
+                    onClick={() => setIndex(i)}
+                  >
+                    {euro(v.price)}
+                  </button>
+                ))}
+              </div>
+              <Button
+                disabled={!variant.available}
+                onClick={() => {
+                  cart.add(product.handle, variant.label)
+                  go("cart")
+                }}
+                icon="arrow"
               >
-                {x}
-              </button>
-            ))}
-          </div>
-          <label>
-            Nom du destinataire
-            <input
-              placeholder="Prénom et nom"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </label>
-          <label>
-            E-mail du destinataire
-            <input placeholder="email@exemple.fr" />
-          </label>
-          <label>
-            Votre message
-            <textarea
-              placeholder="Quelques mots personnels…"
-              rows={3}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-          </label>
-          <div className="secure-note">
-            <Icon name="clock" /> Envoi immédiat après confirmation du paiement.
-          </div>
-          <Button onClick={() => setSent(true)} icon={sent ? "check" : "arrow"}>
-            {sent ? "Carte prête à être envoyée" : `Continuer · ${amount}`}
-          </Button>
-        </section>
-        <p className="demo-note">
-          Codes fictifs. L’envoi programmé et le montant libre sont des
-          extensions optionnelles.
-        </p>
+                Ajouter au panier · {euro(variant.price)}
+              </Button>
+            </section>
+          </>
+        )}
       </main>
     </>
   )
 }
 
-function AIAdvisor({ go }: { go: (s: Screen) => void }) {
-  const [stage, setStage] = useState(0)
+// Conseiller olfactif : recommandation calculée sur les notes réelles du catalogue
+function AIAdvisor({
+  go,
+  openProduct,
+}: {
+  go: (s: Screen) => void
+  openProduct: OpenProduct
+}) {
+  const [chosen, setChosen] = useState<string[]>([])
+  const [done, setDone] = useState(false)
+  const results = done
+    ? catalogue.products
+        .filter((p) => p.available)
+        .map((p) => {
+          const notes = [...p.notes.top, ...p.notes.heart, ...p.notes.base].filter(
+            (n) => n.trim().length > 1 && chosen.includes(noteFamily(n).key),
+          )
+          return { product: p, notes }
+        })
+        .filter((r) => r.notes.length > 0)
+        .sort((a, b) => b.notes.length - a.notes.length)
+        .slice(0, 3)
+    : []
   return (
     <>
       <Header
@@ -4102,110 +4144,70 @@ function AIAdvisor({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page ai-page">
-        {stage === 0 ? (
+        {!done ? (
           <>
             <section className="ai-intro">
               <div className="ai-orbit">
                 <Icon name="spark" size={34} />
               </div>
-              <span className="eyebrow">GALERIE / GALLERY AI</span>
-              <h1>Votre conseiller olfactif</h1>
-              <p>
-                Partagez vos goûts et vos envies. Nous vous proposerons une
-                sélection issue exclusivement du catalogue VANORA.
-              </p>
+              <h1>Quelles matières vous attirent ?</h1>
+              <p>Choisissez-en une ou plusieurs : nous cherchons dans tout le catalogue VANORA.</p>
             </section>
-            <div className="privacy-box">
-              <b>Vos choix vous appartiennent</b>
-              <p>
-                Le partage avec le service IA nécessite votre accord.
-                L’enregistrement du profil reste facultatif et le refus ne
-                bloque jamais la boutique.
-              </p>
+            <div className="quick-replies advisor-choices">
+              {noteFamilies.map((family) => (
+                <button
+                  key={family.key}
+                  className={chosen.includes(family.key) ? "is-selected" : ""}
+                  aria-pressed={chosen.includes(family.key)}
+                  onClick={() =>
+                    setChosen((c) =>
+                      c.includes(family.key)
+                        ? c.filter((k) => k !== family.key)
+                        : [...c, family.key],
+                    )
+                  }
+                >
+                  {family.label}
+                </button>
+              ))}
             </div>
-            <Button onClick={() => setStage(1)} icon="arrow">
-              Commencer
+            <Button disabled={chosen.length === 0} onClick={() => setDone(true)} icon="arrow">
+              Voir ma sélection
             </Button>
-            <button className="underlined center">
-              Continuer sans enregistrer mon profil
-            </button>
-          </>
-        ) : stage === 1 ? (
-          <>
-            <div className="chat-heading">
-              <span className="online-dot" />{" "}
-              <div>
-                <b>Votre conseiller VANORA</b>
-                <small>En ligne</small>
-              </div>
-            </div>
-            <div className="messages">
-              <div className="message assistant">
-                Bonjour Camille. Pour quelle occasion cherchez-vous un parfum
-                aujourd’hui ?
-              </div>
-              <div className="quick-replies">
-                {[
-                  "Tous les jours",
-                  "Une soirée",
-                  "Un cadeau",
-                  "Je souhaite explorer",
-                ].map((x) => (
-                  <button key={x} onClick={() => setStage(2)}>
-                    {x}
-                  </button>
-                ))}
-              </div>
-              <div className="message user">Je souhaite explorer</div>
-              <div className="message assistant thinking">
-                <i />
-                <i />
-                <i />
-              </div>
-            </div>
-            <div className="chat-input">
-              <span>Écrivez votre réponse…</span>
-              <button>
-                <Icon name="arrow" />
-              </button>
-            </div>
           </>
         ) : (
           <>
             <span className="eyebrow">VOTRE SÉLECTION</span>
-            <h1>Trois pistes pour vous</h1>
-            <p>
-              À partir de vos affinités pour les bois doux, l’iris et les
-              sillages enveloppants.
-            </p>
+            <h1>
+              {results.length > 1 ? `${results.length} pistes pour vous` : "Une piste pour vous"}
+            </h1>
+            {results.length === 0 && (
+              <p>Aucun parfum disponible ne correspond à ce choix pour le moment.</p>
+            )}
             <div className="recommendations">
-              {featuredProducts().map((p, i) => (
-                <article key={p.name}>
-                  <img src={p.image} alt="" />
-                  <div>
-                    <span>{p.brand}</span>
-                    <h3>{p.name}</h3>
-                    <p>
-                      {i === 0
-                        ? "L’iris poudré et le tabac doux prolongent votre goût pour les matières enveloppantes."
-                        : "Une piste complémentaire, minérale et texturée."}
-                    </p>
-                    <strong>{p.price}</strong>
+              {results.map(({ product, notes }) => {
+                const card = toCard(product)
+                return (
+                  <article key={product.handle}>
+                    <img src={card.image} alt="" />
                     <div>
-                      <button onClick={() => go("product")}>
-                        Voir le parfum
-                      </button>
-                      <button onClick={() => go("discovery")}>Tester</button>
+                      <span>{card.brand}</span>
+                      <h3>{card.name}</h3>
+                      <p>Notes : {[...new Set(notes.map(shortNote))].slice(0, 4).join(", ")}</p>
+                      <strong>{card.price}</strong>
+                      <div>
+                        <button onClick={() => openProduct(product.handle)}>
+                          Voir le parfum
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                )
+              })}
             </div>
-            <Button variant="outline">Enregistrer mon profil olfactif</Button>
-            <p className="demo-note">
-              Intégration réelle à Gallery AI : dépendance technique à
-              confirmer.
-            </p>
+            <Button variant="outline" onClick={() => setDone(false)}>
+              Modifier mes choix
+            </Button>
           </>
         )}
       </main>
@@ -4213,7 +4215,38 @@ function AIAdvisor({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-function Notifications({ go }: { go: (s: Screen) => void }) {
+// Fil de notifications : événements réels des commandes et annonces publiées par Vanora
+function useFeed() {
+  const { notifications } = useOrders()
+  const { announcements } = useContent()
+  const items = [
+    ...notifications,
+    ...announcements.map((a) => ({
+      id: a.id,
+      orderId: null as string | null,
+      title: a.title,
+      body: a.body ?? "",
+      at: a.published_at,
+    })),
+  ].sort((a, b) => b.at.localeCompare(a.at))
+  const lastRead = notificationsLastRead()
+  return { items, unread: items.filter((n) => n.at > lastRead).length }
+}
+
+function Notifications({
+  go,
+  openOrder,
+}: {
+  go: (s: Screen) => void
+  openOrder: (id: string) => void
+}) {
+  const { items } = useFeed()
+  const { status } = useOrders()
+  // Les messages non lus restent marqués pendant la visite, puis comptent comme lus
+  const [readBefore] = useState(notificationsLastRead)
+  useEffect(() => {
+    markNotificationsRead()
+  }, [items.length])
   return (
     <>
       <Header
@@ -4223,90 +4256,64 @@ function Notifications({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page notifications-page">
-        <div className="notification-tabs">
-          <button className="active">Toutes</button>
-          <button>Commandes</button>
-          <button>Alertes</button>
-        </div>
-        <div className="notification-list">
-          <article className="unread" onClick={() => go("order")}>
-            <span className="notif-icon">
-              <Icon name="bag" />
-            </span>
-            <div>
-              <b>Votre commande est en préparation</b>
-              <p>La commande VN-240318 sera bientôt remise au transporteur.</p>
-              <small>Il y a 12 min</small>
-            </div>
-            <i />
-          </article>
-          <article className="unread" onClick={() => go("launch")}>
-            <span className="notif-icon">
-              <Icon name="bell" />
-            </span>
-            <div>
-              <b>Une sortie à suivre</b>
-              <p>La date prévisionnelle de Safran Secret a été mise à jour.</p>
-              <small>Hier</small>
-            </div>
-            <i />
-          </article>
-          <article>
-            <span className="notif-icon">
-              <Icon name="calendar" />
-            </span>
-            <div>
-              <b>Votre immersion approche</b>
-              <p>Retrouvez les informations pratiques de votre réservation.</p>
-              <small>12 mars</small>
-            </div>
-          </article>
-        </div>
+        {items.length === 0 && status !== "signedOut" && (
+          <div className="orders-message">
+            <p>Aucune notification pour le moment.</p>
+          </div>
+        )}
+        {items.length > 0 && (
+          <div className="notification-list">
+            {items.map((n) => (
+              <article
+                className={n.at > readBefore ? "unread" : ""}
+                key={n.id}
+                onClick={() => n.orderId && openOrder(n.orderId)}
+              >
+                <span className="notif-icon">
+                  <Icon name={n.orderId ? "bag" : "bell"} />
+                </span>
+                <div>
+                  <b>{n.title}</b>
+                  {n.body && <p>{n.body}</p>}
+                  <small>{relativeDate(n.at)}</small>
+                </div>
+                {n.at > readBefore && <i />}
+              </article>
+            ))}
+          </div>
+        )}
+        {status === "signedOut" && (
+          <div className="orders-message">
+            <p>Connectez-vous pour recevoir ici le suivi de vos commandes.</p>
+            <Button onClick={() => void signIn()} icon="arrow">
+              Se connecter
+            </Button>
+          </div>
+        )}
       </main>
     </>
   )
 }
 
 function Preferences({ go }: { go: (s: Screen) => void }) {
-  const [toggles, setToggles] = useState([true, false, true])
-  const [deleting, setDeleting] = useState(false)
+  const { settings } = useContent()
   return (
     <>
       <Header
-        title="Préférences"
+        title="Mes données"
         onBack={() => go("account")}
         onNavigate={go}
         cart={false}
       />
       <main className="page preferences-page">
-        <h1>Préférences et consentements</h1>
-        <p>Choisissez les communications que vous souhaitez recevoir.</p>
-        {[
-          "Notifications de service",
-          "Actualités et inspirations VANORA",
-          "Mises à jour Wallet",
-        ].map((x, i) => (
-          <div className="toggle-row" key={x}>
-            <div>
-              <b>{x}</b>
-              <p>
-                {i === 0
-                  ? "Commandes, réservations et alertes demandées."
-                  : i === 1
-                    ? "Nouveautés, journal et invitations, avec votre accord."
-                    : "Solde et changements de vos cartes."}
-              </p>
-            </div>
-            <button
-              className={toggles[i] ? "toggle on" : "toggle"}
-              onClick={() =>
-                setToggles((t) => t.map((v, j) => (j === i ? !v : v)))
-              }
-            >
-              <i />
-            </button>
-          </div>
-        ))}
+        <h1>Mes données</h1>
+        <p>
+          Vos coordonnées et vos préférences d’e-mails se gèrent depuis{" "}
+          <a href={SHOPIFY_ACCOUNT_URL} target="_blank" rel="noreferrer">
+            votre compte client
+          </a>
+          .
+        </p>
         <section className="danger-zone">
           <h2>Suppression du compte</h2>
           <p>
@@ -4314,32 +4321,55 @@ function Preferences({ go }: { go: (s: Screen) => void }) {
             données peuvent être conservées pour respecter nos obligations
             légales.
           </p>
-          <Button variant="outline" onClick={() => setDeleting(true)}>
-            Demander la suppression
-          </Button>
+          {settings.email ? (
+            <a
+              className="button button-outline"
+              href={`mailto:${settings.email}?subject=${encodeURIComponent("Demande de suppression de mon compte")}`}
+            >
+              Demander la suppression
+            </a>
+          ) : (
+            <p>Contactez la boutique pour faire cette demande.</p>
+          )}
         </section>
-        {deleting && (
-          <div className="sheet-backdrop">
-            <aside className="bottom-sheet confirm-sheet">
-              <div className="sheet-handle" />
-              <h2>Confirmer votre demande ?</h2>
-              <p>
-                Une vérification d’identité sera nécessaire. Cette action
-                n’annule pas automatiquement les commandes ou réservations en
-                cours.
-              </p>
-              <Button
-                onClick={() => {
-                  setDeleting(false)
-                  go("account")
-                }}
-              >
-                Envoyer la demande
-              </Button>
-              <Button variant="outline" onClick={() => setDeleting(false)}>
-                Annuler
-              </Button>
-            </aside>
+      </main>
+    </>
+  )
+}
+
+function Favorites({
+  go,
+  openProduct,
+}: {
+  go: (s: Screen) => void
+  openProduct: OpenProduct
+}) {
+  const handles = useFavorites()
+  const list = handles.flatMap((h) => {
+    const product = productByHandle.get(h)
+    return product ? [toCard(product)] : []
+  })
+  return (
+    <>
+      <Header
+        title="Mes favoris"
+        onBack={() => go("account")}
+        onNavigate={go}
+        cart={false}
+      />
+      <main className="page">
+        {list.length === 0 ? (
+          <div className="orders-message">
+            <p>Touchez le cœur d’un parfum pour le retrouver ici.</p>
+            <Button onClick={() => go("shop")} icon="arrow">
+              Découvrir les parfums
+            </Button>
+          </div>
+        ) : (
+          <div className="product-grid">
+            {list.map((p) => (
+              <ProductCard key={p.handle} product={p} onClick={() => openProduct(p.handle)} />
+            ))}
           </div>
         )}
       </main>
@@ -4347,259 +4377,42 @@ function Preferences({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-function Admin({ go }: { go: (s: Screen) => void }) {
-  const [tab, setTab] = useState("Tableau de bord")
-  const tabs = [
-    "Tableau de bord",
-    "Agenda",
-    "Clients",
-    "Fidélité & VIP",
-    "Événements",
-    "Contenus",
-    "Campagnes",
-    "Promotions",
-    "Synchronisations",
-  ]
-  return (
-    <div className="admin-shell">
-      <aside className="admin-sidebar">
-        <div className="admin-logo">
-          VANORA <small>ADMINISTRATION</small>
-        </div>
-        <nav>
-          {tabs.map((x, i) => (
-            <button
-              key={x}
-              onClick={() => setTab(x)}
-              className={tab === x ? "active" : ""}
-            >
-              <Icon
-                name={
-                  ([
-                    "home",
-                    "calendar",
-                    "user",
-                    "star",
-                    "spark",
-                    "journal",
-                    "bell",
-                    "gift",
-                    "settings",
-                  ] as IconName[])[i]
-                }
-              />
-              {x}
-              {x === "Synchronisations" && <i>3</i>}
-            </button>
-          ))}
-        </nav>
-        <button className="back-app" onClick={() => go("account")}>
-          <Icon name="back" /> Retour à l’app
-        </button>
-      </aside>
-      <main className="admin-main">
-        <header>
-          <div>
-            <span>VANORA · PARIS</span>
-            <h1>{tab}</h1>
-          </div>
-          <div className="admin-user">
-            <div>CM</div>
-            <span>
-              Camille Martin<small>Administratrice</small>
-            </span>
-          </div>
-        </header>
-        {tab === "Tableau de bord" ? (
-          <>
-            <section className="admin-metrics">
-              <article>
-                <span>RÉSERVATIONS DU JOUR</span>
-                <strong>8</strong>
-                <small>6 confirmées · 2 en attente</small>
-              </article>
-              <article>
-                <span>CLIENTS À ACCUEILLIR</span>
-                <strong>14</strong>
-                <small>Prochain rendez-vous à 10:30</small>
-              </article>
-              <article>
-                <span>ACTIONS À TRAITER</span>
-                <strong>5</strong>
-                <small>3 synchronisations · 2 validations</small>
-              </article>
-            </section>
-            <section className="admin-grid">
-              <article className="admin-panel agenda-panel">
-                <div className="panel-heading">
-                  <div>
-                    <span>AUJOURD’HUI</span>
-                    <h2>Agenda</h2>
-                  </div>
-                  <button>Vue semaine</button>
-                </div>
-                {[
-                  ["10:30", "Consultation privée", "Léa Morel"],
-                  ["12:00", "Immersion signature", "Tom Bernard · 2 pers."],
-                  ["14:30", "Le langage des matières", "Camille Martin"],
-                  ["17:00", "Découverte en duo", "Ana & Léo"],
-                ].map((x, i) => (
-                  <div className="appointment" key={x[0]}>
-                    <span>{x[0]}</span>
-                    <i className={`appointment-line tone-${i}`} />
-                    <div>
-                      <b>{x[1]}</b>
-                      <small>{x[2]}</small>
-                    </div>
-                    <em>{i === 1 ? "En attente" : "Confirmé"}</em>
-                  </div>
-                ))}
-              </article>
-              <article className="admin-panel">
-                <div className="panel-heading">
-                  <div>
-                    <span>À TRAITER</span>
-                    <h2>Synchronisations</h2>
-                  </div>
-                  <i className="error-count">3</i>
-                </div>
-                <div className="sync-error">
-                  <Icon name="close" />
-                  <div>
-                    <b>Commande Shopify non rapprochée</b>
-                    <small>VN-240291 · Il y a 8 min</small>
-                  </div>
-                </div>
-                <div className="sync-error">
-                  <Icon name="close" />
-                  <div>
-                    <b>Profil client incomplet</b>
-                    <small>Réservation VA-1848</small>
-                  </div>
-                </div>
-                <button className="admin-link">
-                  Voir les erreurs <Icon name="arrow" />
-                </button>
-              </article>
-            </section>
-            <section className="admin-panel">
-              <div className="panel-heading">
-                <div>
-                  <span>ACTIVITÉ</span>
-                  <h2>Actions récentes</h2>
-                </div>
-                <button>Journal complet</button>
-              </div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Action</th>
-                    <th>Client / objet</th>
-                    <th>Collaborateur</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      Correction de points{" "}
-                      <span className="status success">Validée</span>
-                    </td>
-                    <td>Amélie Roux</td>
-                    <td>Sarah L.</td>
-                    <td>Aujourd’hui, 09:42</td>
-                  </tr>
-                  <tr>
-                    <td>
-                      Attribution VIP <span className="status">Justifiée</span>
-                    </td>
-                    <td>Marc Delon</td>
-                    <td>Camille M.</td>
-                    <td>Hier, 18:12</td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-          </>
-        ) : (
-          <AdminModule tab={tab} />
-        )}
-      </main>
-    </div>
-  )
-}
-
-function AdminModule({ tab }: { tab: string }) {
-  const copy: Record<string, [string, string, string[]]> = {
-    Agenda: [
-      "Agenda des expériences",
-      "Gérez les horaires, les capacités, les conseillers et les fermetures.",
-      ["Vue jour", "Vue semaine", "Vue liste"],
-    ],
-    Clients: [
-      "Fiches clients",
-      "Consultez les commandes, réservations, consentements et notes internes.",
-      ["Tous les clients", "Nouveaux", "VIP"],
-    ],
-    "Fidélité & VIP": [
-      "Règles de fidélité",
-      "Simulez les paliers, corrigez les points et attribuez les statuts avec motif.",
-      ["Règles", "Historique", "Simulation"],
-    ],
-    Événements: [
-      "Événements privés",
-      "Gérez capacités, invitations, participants et présences.",
-      ["À venir", "Brouillons", "Terminés"],
-    ],
-    Contenus: [
-      "Journal & sorties",
-      "Publiez articles, actualités et lancements liés au catalogue.",
-      ["Articles", "Actualités", "Sorties"],
-    ],
-    Campagnes: [
-      "Campagnes",
-      "Préparez un aperçu, envoyez un test et programmez vos communications.",
-      ["Brouillons", "Programmées", "Journal d’envoi"],
-    ],
-    Promotions: [
-      "Codes promotionnels",
-      "Définissez montant, période, éligibilité, limites et règles de cumul.",
-      ["Actifs", "Planifiés", "Expirés"],
-    ],
-    Synchronisations: [
-      "Erreurs à traiter",
-      "Analysez et résolvez les écarts entre VANORA et Shopify.",
-      ["Ouvertes", "Résolues", "Journal"],
-    ],
-  }
-  const [title, desc, filters] = copy[tab]
+function Contact({ go }: { go: (s: Screen) => void }) {
+  const { settings, loaded } = useContent()
+  const empty =
+    loaded && !settings.address && !settings.phone && !settings.email && !settings.opening_hours
   return (
     <>
-      <div className="module-head">
-        <div>
-          <h2>{title}</h2>
-          <p>{desc}</p>
-        </div>
-        <Button icon="plus">Créer</Button>
-      </div>
-      <div className="admin-filters">
-        {filters.map((x, i) => (
-          <button className={i === 0 ? "active" : ""} key={x}>
-            {x}
-          </button>
-        ))}
-      </div>
-      <section className="admin-panel empty-module">
-        <div className="module-illustration">
-          <Icon name="settings" size={30} />
-        </div>
-        <h3>Vue {filters[0].toLowerCase()}</h3>
-        <p>
-          Ce module illustre l’architecture prévue et les états de gestion
-          sensibles avec confirmation, motif et historique.
-        </p>
-        <Button variant="outline">Ouvrir un exemple</Button>
-      </section>
+      <Header
+        title="Aide et contact"
+        onBack={() => go("account")}
+        onNavigate={go}
+        cart={false}
+      />
+      <main className="page contact-page">
+        <h1>{settings.shop_name ?? "Nous contacter"}</h1>
+        {empty && <p className="orders-message">Les coordonnées seront bientôt indiquées ici.</p>}
+        {settings.address && (
+          <p>
+            <Icon name="map" /> {settings.address}
+          </p>
+        )}
+        {settings.opening_hours && (
+          <p className="contact-hours">
+            <Icon name="clock" /> {settings.opening_hours}
+          </p>
+        )}
+        {settings.phone && (
+          <p>
+            <a href={`tel:${settings.phone}`}>{settings.phone}</a>
+          </p>
+        )}
+        {settings.email && (
+          <p>
+            <a href={`mailto:${settings.email}`}>{settings.email}</a>
+          </p>
+        )}
+      </main>
     </>
   )
 }
@@ -4643,8 +4456,21 @@ function App() {
   useCatalogueVersion()
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
-    window.location.hash === "#inscription" ? "onboarding" : "home",
+    isSignInReturn()
+      ? "orders"
+      : window.location.hash === "#admin"
+        ? "admin"
+        : window.location.hash === "#inscription"
+          ? "onboarding"
+          : "home",
   )
+  const [experienceId, setExperienceId] = useState<string | null>(null)
+  const [booking, setBooking] = useState<ConfirmedBooking | null>(null)
+  const [orderId, setOrderId] = useState<string | null>(null)
+  const openOrder = (id: string) => {
+    setOrderId(id)
+    setScreen("order")
+  }
   const [productHandle, setProductHandle] = useState(
     () => featuredProducts()[0]?.handle ?? catalogue.products[0].handle,
   )
@@ -4703,12 +4529,25 @@ function App() {
         openCollection={openCollection}
       />
     ),
-    discovery: <Discovery go={go} />,
     cart: <Cart go={go} openProduct={openProduct} />,
-    order: <Order go={go} />,
-    experiences: <Experiences go={go} />,
-    booking: <Booking go={go} />,
-    "booking-confirmed": <BookingConfirmed go={go} />,
+    orders: <Orders go={go} openOrder={openOrder} />,
+    order: <Order go={go} orderId={orderId} />,
+    experiences: <Experiences
+        go={go}
+        openExperience={(id) => {
+          setExperienceId(id)
+          setScreen("booking")
+        }}
+      />,
+    booking: <Booking
+        go={go}
+        experienceId={experienceId}
+        onBooked={(b) => {
+          setBooking(b)
+          setScreen("booking-confirmed")
+        }}
+      />,
+    "booking-confirmed": <BookingConfirmed go={go} booking={booking} />,
     journal: <Journal go={go} openArticle={openArticle} />,
     article: (
       <Article
@@ -4721,25 +4560,36 @@ function App() {
       />
     ),
     launch: <Launch go={go} />,
-    account: <Account go={go} openProduct={openProduct} />,
+    account: <Account go={go} openOrder={openOrder} />,
     onboarding: <Onboarding go={go} />,
     loyalty: <Loyalty go={go} />,
     vip: <Vip go={go} />,
     gift: <Gift go={go} />,
-    ai: <AIAdvisor go={go} />,
-    notifications: <Notifications go={go} />,
+    ai: <AIAdvisor go={go} openProduct={openProduct} />,
+    notifications: <Notifications go={go} openOrder={openOrder} />,
     preferences: <Preferences go={go} />,
-    admin: <Admin go={go} />,
+    contact: <Contact go={go} />,
+    favorites: <Favorites go={go} openProduct={openProduct} />,
+    admin: (
+      <Admin
+        onExit={() => {
+          history.replaceState(null, "", location.pathname)
+          setScreen("home")
+        }}
+      />
+    ),
   }
   const noNav: Screen[] = [
     "onboarding",
     "article",
     "cart",
+    "orders",
     "order",
     "booking",
     "booking-confirmed",
     "product",
-    "discovery",
+    "contact",
+    "favorites",
     "launch",
     "loyalty",
     "vip",
@@ -4753,7 +4603,7 @@ function App() {
     <SearchContext.Provider value={() => setSearchOpen(true)}>
       <div className={screen === "admin" ? "app admin-mode" : "app"}>
         <StoneFilters />
-        <EntryPreloader />
+        {screen !== "admin" && <EntryPreloader />}
         {screens[screen]}
         {!noNav.includes(screen) && (
           <BottomNav current={screen} onNavigate={go} />

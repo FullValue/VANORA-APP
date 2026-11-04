@@ -8,6 +8,7 @@ export type LiveProduct = {
   productType: string
   description: string
   availableForSale: boolean
+  isGiftCard: boolean
   images: { nodes: { url: string }[] }
   variants: {
     nodes: {
@@ -65,6 +66,7 @@ export function mergeLiveProducts(catalogue: Catalogue, live: LiveProduct[]) {
       price: Math.min(...prices),
       fromPrice: new Set(prices).size > 1,
       available: remote.availableForSale,
+      isGiftCard: remote.isGiftCard,
       variants,
       images: remote.images.nodes.map((i) => sized(i.url)),
       description: remote.description,
@@ -113,7 +115,7 @@ export const liveProductsQuery = `query LiveProducts($after: String) {
   products(first: 250, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      handle title vendor productType description availableForSale
+      handle title vendor productType description availableForSale isGiftCard
       images(first: 10) { nodes { url } }
       variants(first: 100) { nodes { title availableForSale price { amount } compareAtPrice { amount } } }
       collections(first: 30) { nodes { handle } }
