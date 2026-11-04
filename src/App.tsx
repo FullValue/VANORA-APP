@@ -512,6 +512,7 @@ function BottomNav({
   current: Screen
   onNavigate: (s: Screen) => void
 }) {
+  const { customerName } = useOrders()
   const { count: cartCount } = useCart()
   const active =
     current === "product"
@@ -570,7 +571,9 @@ function BottomNav({
           >
             <span className="nav-icon">
               {item.screen === "account" ? (
-                <span className="nav-avatar">CM</span>
+                <span className="nav-avatar">
+                  {customerName ? customerName.charAt(0).toUpperCase() : <Icon name="user" size={15} />}
+                </span>
               ) : (
                 <svg
                   viewBox="0 0 24 24"
