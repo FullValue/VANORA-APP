@@ -5,10 +5,12 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react"
 
-type Screen = "home" | "shop" | "product" | "article" | "discovery" | "cart" | "checkout" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "discovery" | "cart" | "checkout" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -1878,18 +1880,201 @@ function NoteChip({ note }: { note: string }) {
   )
 }
 
+type StrataTier = {
+  label: string
+  // Le mouvement traduit la volatilité : la tête s'évapore, le cœur éclot, le fond se dépose
+  motion: "rise" | "bloom" | "settle"
+  time: string
+  when: string
+  notes: string[]
+}
+
+// Nom court d'une matière pour l'aperçu : « Essence de bergamote » devient « Bergamote »
+function shortNote(note: string) {
+  const short = note
+    .trim()
+    .replace(/^(essence|absolue|extrait|huile essentielle|accord|notes?)\s+(de\s+|d['’]\s*|du\s+)?/i, "")
+  return short.charAt(0).toUpperCase() + short.slice(1)
+}
+
+const strataCopy: Record<StrataTier["motion"], string> = {
+  rise: "Les molécules les plus légères, celles qui s’envolent en premier.",
+  bloom: "Le caractère du parfum, qui se révèle quand la tête s’efface.",
+  settle: "Les matières denses, qui restent sur la peau et signent le sillage.",
+}
+
+// Les trois strates : plaques de travertin empilées. À l'entrée dans l'écran, chaque plaque
+// se soulève à son tour et révèle ses matières ; un toucher ouvre la plaque choisie.
+function NoteStrata({ tiers }: { tiers: StrataTier[] }) {
+  const root = useRef<HTMLDivElement>(null)
+  const [lit, setLit] = useState<number | null>(null)
+  const [open, setOpen] = useState<number | null>(null)
+  const [progress, setProgress] = useState(0)
+  const [played, setPlayed] = useState(false)
+  const timers = useRef<number[]>([])
+  const stopSequence = () => {
+    timers.current.forEach((t) => clearTimeout(t))
+    timers.current = []
+    setLit(null)
+  }
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        observer.disconnect()
+        setPlayed(true)
+        if (reduced) {
+          setProgress(1)
+          return
+        }
+        // Séquence automatique : une plaque après l'autre, puis tout se repose
+        const step = 1900
+        tiers.forEach((_, i) => {
+          timers.current.push(
+            window.setTimeout(() => {
+              setLit(i)
+              setProgress((i + 1) / tiers.length)
+            }, 500 + i * step),
+          )
+        })
+        timers.current.push(
+          window.setTimeout(() => setLit(null), 500 + tiers.length * step),
+        )
+      },
+      { threshold: 0.4 },
+    )
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      timers.current.forEach((t) => clearTimeout(t))
+    }
+  }, [tiers])
+  const toggle = (i: number) => {
+    stopSequence()
+    setProgress(1)
+    tapFeedback()
+    setOpen((o) => (o === i ? null : i))
+  }
+  const active = open ?? lit
+  return (
+    <div
+      ref={root}
+      className={`strata${played ? " is-played" : ""}${active !== null ? " has-active" : ""}`}
+      style={{ "--progress": progress } as CSSProperties}
+    >
+      <div className="strata-rail" aria-hidden="true">
+        <i />
+        {tiers.map((t, i) => (
+          <span key={t.label} className={active === i ? "is-on" : ""}>
+            {t.time}
+          </span>
+        ))}
+      </div>
+      <ol className="strata-stack">
+        {tiers.map((tier, i) => {
+          const state =
+            open === i ? "is-open" : lit === i ? "is-lit" : active !== null ? "is-rest" : ""
+          return (
+            <li
+              key={tier.label}
+              className={`stratum stratum--${tier.motion} ${state}`}
+              style={{ "--i": i } as CSSProperties}
+            >
+              <button
+                className="stratum-face"
+                aria-expanded={open === i}
+                onClick={() => toggle(i)}
+              >
+                <span className="stratum-sheen" aria-hidden="true" />
+                <span className="stratum-particles" aria-hidden="true">
+                  {Array.from({ length: 9 }, (_, k) => (
+                    <i key={k} style={{ "--k": k } as CSSProperties} />
+                  ))}
+                </span>
+                <span className="stratum-index">0{i + 1}</span>
+                <span className="stratum-title">{tier.label}</span>
+                <span className="stratum-when">{tier.when}</span>
+                <span className="stratum-count">
+                  {tier.notes.length} matière{tier.notes.length > 1 ? "s" : ""}
+                  <Icon name="plus" size={14} />
+                </span>
+                <ul className="stratum-preview">
+                  {tier.notes.slice(0, 4).map((n, k) => (
+                    <li key={n} style={{ "--n": k } as CSSProperties}>
+                      {shortNote(n)}
+                    </li>
+                  ))}
+                </ul>
+              </button>
+              <div className="stratum-body">
+                <div>
+                  <p>{strataCopy[tier.motion]}</p>
+                  <ul className="stratum-notes">
+                    {tier.notes.map((n, k) => (
+                      <StratumNote key={n} note={n} index={k} />
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      <p className="strata-hint">
+        Touchez une strate pour découvrir toutes ses matières
+      </p>
+    </div>
+  )
+}
+
+function StratumNote({ note, index }: { note: string; index: number }) {
+  const family = noteFamily(note)
+  return (
+    <li style={{ "--n": index, "--tint": family.tint } as CSSProperties}>
+      <span className="stratum-note-icon">
+        <svg viewBox="0 0 24 24" width="20" height="20" className="icon">
+          {family.icon}
+        </svg>
+      </span>
+      <span>
+        <b>{note.trim()}</b>
+        <small>{family.label}</small>
+      </span>
+    </li>
+  )
+}
+
 function OlfactoryPyramid({ product }: { product: CatalogueProduct }) {
   const tiers = [
-    { label: "Tête", when: "Les premières minutes", notes: product.notes.top },
-    { label: "Cœur", when: "Après 30 minutes", notes: product.notes.heart },
+    {
+      label: "Tête",
+      motion: "rise",
+      time: "0 min",
+      when: "Les premières minutes",
+      notes: product.notes.top,
+    },
+    {
+      label: "Cœur",
+      motion: "bloom",
+      time: "30 min",
+      when: "Après 30 minutes",
+      notes: product.notes.heart,
+    },
     {
       label: "Fond",
+      motion: "settle",
+      time: product.longevity ? `${product.longevity} h` : "Sillage",
       when: product.longevity
         ? `Jusqu’à ${product.longevity} heures`
         : "Le sillage qui demeure",
       notes: product.notes.base,
     },
-  ].filter((t) => t.notes.length > 0)
+  ]
+    .map((t) => ({ ...t, notes: t.notes.filter((n) => n.trim().length > 1) }))
+    .filter((t) => t.notes.length > 0) as StrataTier[]
   const visual =
     visuels.notes[(product.handle as keyof typeof visuels.notes)] ??
     visuels.editorial[(product.handle as keyof typeof visuels.editorial)]
@@ -1915,23 +2100,7 @@ function OlfactoryPyramid({ product }: { product: CatalogueProduct }) {
           <figcaption>Les matières de {product.name}</figcaption>
         </figure>
       )}
-      <ol className="pyramid">
-        {tiers.map((tier, i) => (
-          <li className={`pyramid-tier tier-${i}`} key={tier.label}>
-            <div className="tier-head">
-              <b>{tier.label}</b>
-              <span>{tier.when}</span>
-            </div>
-            <ul>
-              {tier.notes
-                .filter((n) => n.trim().length > 1)
-                .map((n) => (
-                  <NoteChip key={n} note={n} />
-                ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
+      <NoteStrata tiers={tiers} />
       <div className="olfactory-character">
         {families.length > 0 && (
           <div className="character-row">
@@ -3067,91 +3236,615 @@ function Launch({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-function Account({ go }: { go: (s: Screen) => void }) {
-  const entries: {
-    icon: IconName
-    label: string
-    note?: string
-    screen?: Screen
-  }[] = [
-    { icon: "bag", label: "Mes commandes", note: "1 en préparation" },
-    { icon: "calendar", label: "Mes réservations", note: "1 à venir" },
-    { icon: "heart", label: "Mes favoris", note: "6 parfums" },
-    {
-      icon: "star",
-      label: "Fidélité VANORA",
-      note: "420 points disponibles",
-      screen: "loyalty",
-    },
-    {
-      icon: "spark",
-      label: "Mon espace VIP",
-      note: "Découvrir le programme",
-      screen: "vip",
-    },
-    { icon: "gift", label: "Mes cartes cadeaux", screen: "gift" },
-    { icon: "spark", label: "Mon profil olfactif", screen: "ai" },
-    {
-      icon: "bell",
-      label: "Notifications",
-      note: "2 nouvelles",
-      screen: "notifications",
-    },
-    {
-      icon: "settings",
-      label: "Préférences et consentements",
-      screen: "preferences",
-    },
+// Nom court de chaque famille olfactive du Journal
+const familyLabels: Record<string, string> = {
+  boise: "Boisé",
+  floral: "Floral",
+  hesperide: "Hespéridé",
+  ambre: "Ambré",
+  oriental: "Oriental",
+  epice: "Épicé",
+  cuir: "Cuir",
+  aromatique: "Aromatique",
+  musc: "Musqué",
+  gourmand: "Gourmand",
+  fruite: "Fruité",
+}
+
+function AppleGlyph() {
+  return (
+    <svg viewBox="0 0 17 20" width="15" height="17" fill="currentColor" aria-hidden="true">
+      <path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1.1 7.3c-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.6 1.3-.1 1.8-.8 3.4-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.2-2.6 1-1.5 1.4-2.9 1.4-3-.1 0-2.9-1.1-3-4.3ZM11.5 3c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.1.1 2.3-.6 3-1.5Z" />
+    </svg>
+  )
+}
+
+// Parcours d'inscription : écran de départ en orbite, fenêtre « Commencer »,
+// prénom, matières préférées, puis la carte membre qui s'ouvre.
+// Le numéro et le code SMS sont mis de côté pour l'instant (SKIP_PHONE).
+const SKIP_PHONE = true
+
+// Éléments en orbite autour du monogramme : matières (anneau extérieur), maisons (intérieur)
+const orbitOuter = ["floral", "hesperide", "gourmand", "boise", "fruite", "ambre"]
+const orbitInner = ["oman-luxury", "giardini-di-toscana", "xerjoff", "plume-impression"]
+
+function Onboarding({ go }: { go: (s: Screen) => void }) {
+  const [step, setStep] = useState(0)
+  const [sheet, setSheet] = useState(false)
+  const [phone, setPhone] = useState("")
+  const [code, setCode] = useState("")
+  const [firstName, setFirstName] = useState("")
+  const [families, setFamilies] = useState<string[]>([])
+  const codeInput = useRef<HTMLInputElement>(null)
+  const next = () => setStep((x) => x + 1)
+  const matieres = journal.filter((a) => a.category === "matieres")
+  useEffect(() => {
+    if (step === 4) setTimeout(() => codeInput.current?.focus(), 350)
+  }, [step])
+  useEffect(() => {
+    if (code.length === 6) {
+      const t = setTimeout(next, 450)
+      return () => clearTimeout(t)
+    }
+  }, [code])
+  const start = () => {
+    tapFeedback()
+    setSheet(false)
+    setStep(SKIP_PHONE ? 5 : 3)
+  }
+  const ring = (ids: string[], kind: "matiere" | "maison") =>
+    ids.map((id, i) => {
+      const maison = catalogue.maisons.find((m) => m.handle === id)
+      const src = kind === "matiere" ? `/vanora/journal/${id}.jpg` : maison?.logo
+      return (
+        <span
+          key={id}
+          className={`orbit-item orbit-item--${kind}`}
+          style={{ "--a": `${(360 / ids.length) * i + (kind === "maison" ? 20 : 0)}deg`, "--d": i } as CSSProperties}
+        >
+          <span>
+            {src && (
+              <img
+                className={kind === "maison" ? "engraved-logo" : ""}
+                src={src}
+                alt=""
+              />
+            )}
+          </span>
+        </span>
+      )
+    })
+  return (
+    <main className={`onboarding ob-step-${step}`}>
+      <div className="ob-screen" key={step}>
+        {step === 0 && (
+          <section className="ob-start">
+            <video
+              className="ob-start-film"
+              src="/vanora/films/plume-impression.mp4"
+              poster="/vanora/films/plume-impression.jpg"
+              autoPlay
+              muted
+              loop
+              playsInline
+            />
+            <div className="orbit" aria-hidden="true">
+              <i className="orbit-ring orbit-ring--outer" />
+              <i className="orbit-ring orbit-ring--inner" />
+              <div className="orbit-track orbit-track--outer">{ring(orbitOuter, "matiere")}</div>
+              <div className="orbit-track orbit-track--inner">{ring(orbitInner, "maison")}</div>
+              <span className="orbit-core">
+                <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
+              </span>
+            </div>
+            <div className="ob-start-copy">
+              <img className="ob-start-wordmark" src="/vanora/logo-wordmark.png" alt="VANORA" />
+              <h1>
+                La parfumerie de niche
+                <span>à votre image</span>
+              </h1>
+              <button className="ob-start-cta" onClick={() => setSheet(true)}>
+                Commencer
+              </button>
+            </div>
+          </section>
+        )}
+        {step === 3 && (
+          <section className="ob-form">
+            <img className="ob-form-mark" src="/vanora/logo-mark.png" alt="" />
+            <h1>Quel est votre numéro ?</h1>
+            <div className="ob-phone-field">
+              <span className="ob-country">🇫🇷 +33 <Icon name="chevron" size={12} /></span>
+              <input
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="6 12 34 56 78"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, ""))}
+                autoFocus
+              />
+            </div>
+            <p className="ob-legal">
+              En continuant, vous acceptez de recevoir un <b>SMS</b> de VANORA pour
+              vérifier votre numéro.
+            </p>
+            <button
+              className="ob-next"
+              aria-label="Continuer"
+              disabled={phone.replace(/\s/g, "").length < 9}
+              onClick={next}
+            >
+              <Icon name="arrow" size={20} />
+            </button>
+          </section>
+        )}
+        {step === 4 && (
+          <section className="ob-form">
+            <button className="ob-back" aria-label="Retour" onClick={() => setStep(3)}>
+              <Icon name="back" size={20} />
+            </button>
+            <h1>Saisissez le code reçu</h1>
+            <p className="ob-sub">Envoyé au +33 {phone || "6 12 34 56 78"}</p>
+            <label className="ob-code">
+              <input
+                ref={codeInput}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              />
+              {Array.from({ length: 6 }, (_, i) => (
+                <span
+                  key={i}
+                  className={i < code.length ? "is-filled" : i === code.length ? "is-current" : ""}
+                >
+                  {code[i] ?? ""}
+                </span>
+              ))}
+            </label>
+            <button className="ob-link">Renvoyer le code</button>
+          </section>
+        )}
+        {step === 5 && (
+          <section className="ob-form">
+            <h1>Comment vous appelez-vous ?</h1>
+            <p className="ob-sub">Votre prénom figurera sur votre carte membre.</p>
+            <input
+              className="ob-input"
+              placeholder="Prénom"
+              autoComplete="given-name"
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              autoFocus
+            />
+            <button
+              className="ob-next"
+              aria-label="Continuer"
+              disabled={firstName.trim().length < 2}
+              onClick={next}
+            >
+              <Icon name="arrow" size={20} />
+            </button>
+          </section>
+        )}
+        {step === 6 && (
+          <section className="ob-form ob-families">
+            <h1>Quelles matières vous attirent ?</h1>
+            <p className="ob-sub">Choisissez-en au moins une. Vous pourrez affiner plus tard.</p>
+            <div className="ob-family-grid">
+              {matieres.map((a) => {
+                const on = families.includes(a.id)
+                return (
+                  <button
+                    key={a.id}
+                    className={on ? "is-on" : ""}
+                    onClick={() =>
+                      setFamilies((f) => (on ? f.filter((x) => x !== a.id) : [...f, a.id]))
+                    }
+                  >
+                    <img src={a.image} alt="" />
+                    <span>{familyLabels[a.id]}</span>
+                    {on && (
+                      <i>
+                        <Icon name="check" size={13} />
+                      </i>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            <button className="ob-cta" disabled={families.length === 0} onClick={next}>
+              Continuer · {families.length} sélectionnée{families.length > 1 ? "s" : ""}
+            </button>
+          </section>
+        )}
+        {step === 7 && (
+          <section className="ob-ready">
+            <span className="ob-ready-card">
+              <img className="engraved-logo" src="/vanora/logo.png" alt="" />
+              <span className="loyalty-label">CARTE MEMBRE</span>
+              <span className="ob-ready-name">{(firstName || "Camille").toUpperCase()}</span>
+              <span className="loyalty-sweep" />
+            </span>
+            <h1>Bienvenue, {firstName || "Camille"}</h1>
+            <p className="ob-sub">
+              Votre carte membre est prête. Chaque achat vous rapporte des points,
+              en boutique comme en ligne.
+            </p>
+            <button className="ob-cta" onClick={() => go("home")}>
+              Entrer chez VANORA
+            </button>
+          </section>
+        )}
+      </div>
+      {sheet && (
+        <div className="ob-sheet-layer" onClick={() => setSheet(false)}>
+          <section className="ob-sheet ob-sheet--start" onClick={(e) => e.stopPropagation()}>
+            <header>
+              <span className="ob-sheet-icon">
+                <img src="/vanora/logo-mark.png" alt="" />
+              </span>
+              <button aria-label="Fermer" onClick={() => setSheet(false)}>
+                <Icon name="close" size={14} />
+              </button>
+            </header>
+            <h2>Commencer</h2>
+            <p>
+              Créez votre carte membre, suivez vos commandes et retrouvez vos parfums
+              préférés.
+            </p>
+            <button className="ob-choice ob-choice--dark" onClick={start}>
+              Continuer avec le téléphone
+            </button>
+            <button className="ob-choice" onClick={start}>
+              Continuer avec l’e-mail
+            </button>
+            <div className="ob-choice-row">
+              <button className="ob-choice" aria-label="Continuer avec Apple" onClick={start}>
+                <AppleGlyph />
+              </button>
+              <button className="ob-choice" aria-label="Continuer avec Google" onClick={start}>
+                <b className="ob-google">G</b>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </main>
+  )
+}
+
+function Account({
+  go,
+  openProduct,
+}: {
+  go: (s: Screen) => void
+  openProduct: OpenProduct
+}) {
+  // Commande d'exemple illustrée par un vrai produit du catalogue
+  const order = products[0]
+  const profile = ["boise", "ambre", "epice"]
+    .map((id) => journal.find((a) => a.id === id))
+    .filter((a): a is JournalArticle => Boolean(a))
+  const tiles: { icon: IconName; label: string; note: string; screen?: Screen }[] = [
+    { icon: "bag", label: "Commandes", note: "1 en préparation" },
+    { icon: "calendar", label: "Réservations", note: "1 à venir", screen: "experiences" },
+    { icon: "heart", label: "Favoris", note: "6 parfums" },
+    { icon: "gift", label: "Cartes cadeaux", note: "Offrir", screen: "gift" },
+  ]
+  const settings: { icon: IconName; label: string; note?: string; screen?: Screen }[] = [
+    { icon: "bell", label: "Notifications", note: "2 nouvelles", screen: "notifications" },
+    { icon: "settings", label: "Préférences et consentements", screen: "preferences" },
+    { icon: "map", label: "Adresses" },
+    { icon: "user", label: "Informations personnelles" },
+    { icon: "journal", label: "Aide et contact" },
+    { icon: "scan", label: "Aperçu administration", screen: "admin" },
   ]
   return (
     <>
       <Header onNavigate={go} />
-      <main className="page account-page">
-        <div className="account-welcome">
-          <div className="avatar">CM</div>
-          <div>
-            <span>BONJOUR</span>
-            <h1>Camille</h1>
-            <p>camille@exemple.fr</p>
+      <main className="account-page">
+        <section className="account-hero">
+          <div className="account-id">
+            <span className="account-avatar">CM</span>
+            <div>
+              <h1>Camille Martin</h1>
+              <p>Membre depuis mars 2025 · Statut Éclat</p>
+            </div>
           </div>
-        </div>
-        <article className="loyalty-preview" onClick={() => go("loyalty")}>
-          <img
-            className="engraved engraved-logo"
-            src="/vanora/logo.png"
-            alt=""
+          <button className="account-pass" onClick={() => go("loyalty")}>
+            <span className="account-pass-top">
+              <img src="/vanora/logo-mark.png" alt="" />
+              <span>CARTE DE FIDÉLITÉ</span>
+              <Icon name="arrow" size={16} />
+            </span>
+            <span className="account-pass-points">
+              <b>{loyalty.points}</b> pts
+            </span>
+            <span className="account-pass-stamps">
+              {Array.from({ length: loyalty.goal }, (_, i) => (
+                <i key={i} className={i < loyalty.stamps ? "is-stamped" : ""} />
+              ))}
+            </span>
+            <span className="account-pass-note">
+              Plus que {loyalty.goal - loyalty.stamps} tampons avant votre échantillon offert
+            </span>
+          </button>
+        </section>
+
+        <div className="account-body">
+          <div className="account-tiles">
+            {tiles.map((t) => (
+              <button key={t.label} onClick={() => t.screen && go(t.screen)}>
+                <Icon name={t.icon} size={20} />
+                <b>{t.label}</b>
+                <small>{t.note}</small>
+              </button>
+            ))}
+          </div>
+
+          <SectionTitle eyebrow="EN COURS" title="Votre commande" />
+          <article className="account-order" onClick={() => openProduct(order.handle)}>
+            <img src={order.image} alt="" />
+            <div>
+              <small>COMMANDE VN-239104*</small>
+              <b>{order.name}</b>
+              <span>{order.brand}</span>
+              <ol className="order-steps">
+                {["Préparée", "Expédiée", "Livrée"].map((x, i) => (
+                  <li key={x} className={i === 0 ? "is-done" : ""}>
+                    {x}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </article>
+
+          <SectionTitle
+            eyebrow="MON PROFIL OLFACTIF"
+            title="Vos matières de prédilection"
           />
-          <div>
-            <span>FIDÉLITÉ VANORA</span>
-            <h2>420 points</h2>
-            <p>80 points avant votre prochaine récompense*</p>
+          <div className="account-profile">
+            {profile.map((a) => (
+              <button key={a.id} onClick={() => go("journal")}>
+                <img src={a.image} alt="" />
+                <span>{familyLabels[a.id]}</span>
+              </button>
+            ))}
           </div>
-          <Icon name="arrow" />
-        </article>
-        <div className="account-menu">
-          {entries.map((x) => (
-            <button key={x.label} onClick={() => x.screen && go(x.screen)}>
-              <span className="menu-icon">
-                <Icon name={x.icon} />
+          <button className="account-advisor" onClick={() => go("ai")}>
+            <span className="bento-advisor-stone">
+              <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
+            </span>
+            <span>
+              <b>Affiner mon profil</b>
+              <small>Quelques questions avec votre conseiller olfactif</small>
+            </span>
+            <Icon name="arrow" size={17} />
+          </button>
+
+          <article className="account-vip" onClick={() => go("vip")}>
+            <img src="/vanora/editorial/magistral-hero.jpg" alt="" />
+            <div>
+              <span className="eyebrow">MON ESPACE VIP</span>
+              <h2>Avant-premières et rendez-vous privés</h2>
+              <span className="insert-link">
+                Découvrir le programme <Icon name="arrow" size={15} />
               </span>
-              <span>
-                <b>{x.label}</b>
-                {x.note && <small>{x.note}</small>}
-              </span>
-              <Icon name="chevron" size={17} />
-            </button>
-          ))}
+            </div>
+          </article>
+
+          <div className="account-settings">
+            {settings.map((x) => (
+              <button key={x.label} onClick={() => x.screen && go(x.screen)}>
+                <span className="menu-icon">
+                  <Icon name={x.icon} size={18} />
+                </span>
+                <span>
+                  <b>{x.label}</b>
+                  {x.note && <small>{x.note}</small>}
+                </span>
+                <Icon name="chevron" size={16} />
+              </button>
+            ))}
+          </div>
+          <button className="account-logout" onClick={() => go("onboarding")}>
+            Se déconnecter
+          </button>
+          <p className="demo-note">* Données de démonstration.</p>
         </div>
-        <div className="account-secondary">
-          <button>Aide & contact</button>
-          <button>Informations personnelles</button>
-          <button>Adresses</button>
-          <button onClick={() => go("admin")}>Aperçu administration</button>
-          <button>Se déconnecter</button>
-        </div>
-        <p className="demo-note">* Données de démonstration.</p>
       </main>
     </>
+  )
+}
+
+// Données de démonstration : 1 € = 1 point, un tampon tous les 50 points,
+// 10 tampons = un échantillon offert (500 points)
+const loyalty = {
+  name: "Camille Martin",
+  points: 420,
+  stamps: 8,
+  goal: 10,
+  number: "VN-0482-91CM",
+}
+
+// Compte de 0 à la valeur cible une fois `start` vrai
+function useCountUp(target: number, start: boolean, duration = 1400) {
+  const [value, setValue] = useState(0)
+  useEffect(() => {
+    if (!start) return
+    let frame = 0
+    const begin = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min((now - begin) / duration, 1)
+      setValue(Math.round(target * (1 - Math.pow(1 - t, 3))))
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, start, duration])
+  return value
+}
+
+// Carte de fidélité : recto travertin et monogramme gravé, verso points et tampons.
+// Elle se retourne seule à l'arrivée sur la page, puis à chaque toucher.
+function LoyaltyCard() {
+  const [flipped, setFlipped] = useState(false)
+  const [revealed, setRevealed] = useState(false)
+  const [shining, setShining] = useState(false)
+  const shineTimer = useRef(0)
+  const card = useRef<HTMLButtonElement>(null)
+  // Relance le passage de lumière : la classe est retirée puis remise à l'image suivante
+  const shine = () => {
+    setShining(false)
+    clearTimeout(shineTimer.current)
+    requestAnimationFrame(() => {
+      setShining(true)
+      shineTimer.current = window.setTimeout(() => setShining(false), 2600)
+    })
+  }
+  const points = useCountUp(loyalty.points, revealed)
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const flip = setTimeout(() => {
+      setFlipped(true)
+      if (!reduced) shine()
+    }, reduced ? 0 : 900)
+    const reveal = setTimeout(() => setRevealed(true), reduced ? 0 : 1500)
+    return () => {
+      clearTimeout(flip)
+      clearTimeout(reveal)
+      clearTimeout(shineTimer.current)
+    }
+  }, [])
+  // Reflet qui suit le doigt ou la souris
+  const tilt = (e: ReactPointerEvent) => {
+    const el = card.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    el.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`)
+    el.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`)
+    el.style.setProperty("--tx", `${((e.clientY - r.top) / r.height - 0.5) * -8}deg`)
+    el.style.setProperty("--ty", `${((e.clientX - r.left) / r.width - 0.5) * 10}deg`)
+  }
+  const untilt = () => {
+    card.current?.style.setProperty("--tx", "0deg")
+    card.current?.style.setProperty("--ty", "0deg")
+  }
+  return (
+    <div className="loyalty-stage">
+      <button
+        ref={card}
+        type="button"
+        className={`loyalty-card${flipped ? " is-flipped" : ""}${revealed ? " is-revealed" : ""}${shining ? " is-shining" : ""}`}
+        aria-label={flipped ? "Voir le recto de la carte" : "Voir mes points"}
+        onClick={() => {
+          tapFeedback()
+          setFlipped((f) => !f)
+          setRevealed(true)
+          shine()
+        }}
+        onPointerMove={tilt}
+        onPointerLeave={untilt}
+      >
+        <span className="loyalty-card-body">
+          <span className="loyalty-face loyalty-front">
+            <span className="loyalty-label">CARTE MEMBRE</span>
+            <img className="engraved-logo loyalty-mark" src="/vanora/logo.png" alt="VANORA" />
+            <span className="loyalty-front-name">{loyalty.name.toUpperCase()}</span>
+            <span className="loyalty-gloss" />
+            <span className="loyalty-sweep" />
+          </span>
+          <span className="loyalty-face loyalty-back">
+            <span className="loyalty-back-top">
+              <img className="loyalty-back-mark" src="/vanora/logo-mark.png" alt="" />
+              <span className="loyalty-points">
+                <b>{points}</b> pts
+              </span>
+            </span>
+            <span className="loyalty-title">CARTE DE FIDÉLITÉ</span>
+            <span className="loyalty-number">VANORA •••• •••• {loyalty.number}</span>
+            <span className="loyalty-stamps">
+              {Array.from({ length: loyalty.goal }, (_, i) => (
+                <i
+                  key={i}
+                  className={i < loyalty.stamps ? "is-stamped" : ""}
+                  style={{ "--s": i } as CSSProperties}
+                >
+                  {i >= loyalty.stamps && (i + 1) % 5 === 0 ? i + 1 : ""}
+                </i>
+              ))}
+            </span>
+            <span className="loyalty-back-bottom">
+              <span>
+                <small>Membre</small>
+                <b>{loyalty.name}</b>
+              </span>
+              <span className="loyalty-seal">
+                <img src="/vanora/logo-mark.png" alt="" />
+              </span>
+            </span>
+            <span className="loyalty-gloss" />
+            <span className="loyalty-sweep" />
+          </span>
+        </span>
+      </button>
+      <p className="loyalty-hint">Touchez la carte pour la retourner</p>
+    </div>
+  )
+}
+
+function StampsPanel() {
+  const left = loyalty.goal - loyalty.stamps
+  return (
+    <section className="stamps-panel">
+      <div className="stamps-head">
+        <span className="stamps-medal" aria-hidden="true">
+          <img src="/vanora/logo-mark.png" alt="" />
+        </span>
+        <div>
+          <p className="stamps-count">
+            <b>{loyalty.stamps}</b> / {loyalty.goal} tampons
+          </p>
+          <p className="stamps-rule">
+            {loyalty.points} points · 1 € d’articles = 1 point, en boutique comme en ligne
+          </p>
+          <p className="stamps-goal">
+            Plus que {left} tampon{left > 1 ? "s" : ""} → 1 échantillon offert
+          </p>
+        </div>
+      </div>
+      <div className="stamps-grid">
+        {Array.from({ length: loyalty.goal }, (_, i) => (
+          <span
+            key={i}
+            className={
+              i < loyalty.stamps
+                ? "stamp is-stamped"
+                : i === loyalty.stamps
+                  ? "stamp is-next"
+                  : i === loyalty.goal - 1
+                    ? "stamp is-reward"
+                    : "stamp"
+            }
+            style={{ "--s": i } as CSSProperties}
+          >
+            {i < loyalty.stamps ? (
+              <img src="/vanora/logo-mark.png" alt="" />
+            ) : i === loyalty.goal - 1 ? (
+              <Icon name="gift" size={18} />
+            ) : (
+              i + 1
+            )}
+          </span>
+        ))}
+      </div>
+      <div className="stamps-legend">
+        <span><i className="is-stamped" /> obtenu</span>
+        <span><i /> à venir</span>
+      </div>
+    </section>
   )
 }
 
@@ -3166,36 +3859,25 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page loyalty-page">
-        <article className="member-card">
-          <div className="card-top">
-            <span>CARTE MEMBRE</span>
-            <span>FIDÉLITÉ</span>
-          </div>
-          <img
-            className="card-monogram engraved-logo"
-            src="/vanora/logo.png"
-            alt=""
-          />
-          <div className="card-bottom">
-            <div>
-              <span>CAMILLE MARTIN</span>
-              <small>MEMBRE · VN 048 291</small>
-            </div>
-            <Icon name="scan" size={38} />
-          </div>
-        </article>
-        <div className="points-grid">
-          <div>
-            <span>DISPONIBLES</span>
-            <strong>420</strong>
-            <small>points</small>
-          </div>
-          <div>
-            <span>EN ATTENTE</span>
-            <strong>80</strong>
-            <small>points</small>
-          </div>
-        </div>
+        <LoyaltyCard />
+        <StampsPanel />
+        <button className="wallet-button" type="button">
+          <svg viewBox="0 0 32 24" width="30" height="22" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="22" rx="4" fill="#f4f1ea" />
+            <rect x="1" y="4" width="30" height="5" fill="#d9b26b" />
+            <rect x="1" y="8" width="30" height="5" fill="#b56b55" />
+            <rect x="1" y="12" width="30" height="5" fill="#6f8a7c" />
+            <path d="M1 15h9.5a5.5 5.5 0 0 0 11 0H31v4a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4v-4Z" fill="#e8e2d6" />
+          </svg>
+          <span>
+            <small>Ajouter à</small>
+            <b>Apple Wallet</b>
+          </span>
+        </button>
+        <p className="wallet-note">
+          Vos tampons s’y mettent à jour tout seuls, et la carte s’affiche sur
+          votre écran verrouillé quand vous passez en boutique.
+        </p>
         <section className="tier">
           <div>
             <span>Progression statut</span>
@@ -3242,7 +3924,6 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
             <small>28 février 2025</small>
           </div>
         </div>
-        <Button variant="outline">Ajouter à Apple Wallet</Button>
         <p className="demo-note">
           * Seuils et avantages présentés comme exemples, à valider.
         </p>
@@ -4014,7 +4695,10 @@ function EntryPreloader() {
 }
 
 function App() {
-  const [screen, setScreen] = useState<Screen>("home")
+  // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
+  const [screen, setScreen] = useState<Screen>(() =>
+    window.location.hash === "#inscription" ? "onboarding" : "home",
+  )
   const [productHandle, setProductHandle] = useState(products[0].handle)
   const [collection, setCollection] = useState("nouveautes")
   const [articleId, setArticleId] = useState(journal[0].id)
@@ -4090,7 +4774,8 @@ function App() {
       />
     ),
     launch: <Launch go={go} />,
-    account: <Account go={go} />,
+    account: <Account go={go} openProduct={openProduct} />,
+    onboarding: <Onboarding go={go} />,
     loyalty: <Loyalty go={go} />,
     vip: <Vip go={go} />,
     gift: <Gift go={go} />,
@@ -4100,6 +4785,7 @@ function App() {
     admin: <Admin go={go} />,
   }
   const noNav: Screen[] = [
+    "onboarding",
     "article",
     "cart",
     "checkout",
