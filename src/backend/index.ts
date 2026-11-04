@@ -482,7 +482,11 @@ export async function adminSave(table: TableName, row: Row) {
     const next = { ...row, id }
     localWrite(table, exists ? rows.map((r) => (r.id === id ? next : r)) : [...rows, next])
   } else {
-    const { error } = await supabase!.from(table).upsert(row)
+    // Les réglages tiennent sur une seule ligne, créée à l'installation : on la modifie seulement
+    const { error } =
+      table === "settings"
+        ? await supabase!.from(table).update(row).eq("id", 1)
+        : await supabase!.from(table).upsert(row)
     if (error) throw new Error(error.message)
   }
   await refreshContent()
