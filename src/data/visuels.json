@@ -1,0 +1,77 @@
+{
+ "editorial": {
+  "rue-dalger": "/vanora/editorial/produits/rue-dalger.jpg",
+  "gris-solaire": "/vanora/editorial/produits/gris-solaire.jpg",
+  "creponne": "/vanora/editorial/produits/creponne.jpg",
+  "dernier-metro": "/vanora/editorial/produits/dernier-metro.jpg",
+  "nouveau-riche": "/vanora/editorial/produits/nouveau-riche.jpg",
+  "belle-etoile": "/vanora/editorial/produits/belle-etoile.jpg",
+  "misserghin": "/vanora/editorial/produits/misserghin.jpg",
+  "jalila": "/vanora/editorial/produits/jalila.jpg",
+  "bianco-latte": "/vanora/editorial/produits/bianco-latte.jpg",
+  "golden-boa": "/vanora/editorial/magistral-golden-boa.jpg",
+  "black-sativa": "/vanora/editorial/magistral-black-sativa.jpg",
+  "sweet-venin": "/vanora/editorial/magistral-sweet-venin.jpg"
+ },
+ "notes": {
+  "ambre-papier-atelier-materi": "/vanora/notes/ambre-papier.jpg",
+  "bois-d-ambrette-atelier-materi": "/vanora/notes/bois-d-ambrette.jpg",
+  "burgundy-oud-atelier-materi": "/vanora/notes/burgundy-oud.jpg",
+  "cedre-figalia-atelier-materi": "/vanora/notes/cedre-figalia.jpg",
+  "cuir-nilam-atelier-materi": "/vanora/notes/cuir-nilam.jpg",
+  "narcisse-taiji-atelier-materi": "/vanora/notes/narcisse-taiji.jpg",
+  "neroli-hasbaya-atelier-materi": "/vanora/notes/neroli-hasbaya.jpg",
+  "poivre-pomelo-atelier-materi": "/vanora/notes/poivre-pomelo.jpg",
+  "santal-blond-atelier-materi": "/vanora/notes/santal-blond.jpg",
+  "tonka-kumaru": "/vanora/notes/tonka-kumaru.jpg",
+  "vanille-carbone-atelier-materi": "/vanora/notes/vanille-carbone.jpg"
+ },
+ "films": {
+  "fascent": {
+   "video": "/vanora/films/fascent.mp4",
+   "poster": "/vanora/films/fascent.jpg"
+  },
+  "giardini-di-toscana": {
+   "video": "/vanora/films/giardini-di-toscana.mp4",
+   "poster": "/vanora/films/giardini-di-toscana.jpg"
+  },
+  "goldfield-banks": {
+   "video": "/vanora/films/goldfield-banks.mp4",
+   "poster": "/vanora/films/goldfield-banks.jpg"
+  },
+  "les-eaux-primordiales": {
+   "video": "/vanora/films/les-eaux-primordiales.mp4",
+   "poster": "/vanora/films/les-eaux-primordiales.jpg"
+  },
+  "obvious": {
+   "video": "/vanora/films/obvious.mp4",
+   "poster": "/vanora/films/obvious.jpg"
+  },
+  "plume-impression": {
+   "video": "/vanora/films/plume-impression.mp4",
+   "poster": "/vanora/films/plume-impression.jpg"
+  },
+  "simone-andreoli": {
+   "video": "/vanora/films/simone-andreoli.mp4",
+   "poster": "/vanora/films/simone-andreoli.jpg"
+  },
+  "maison-magistral": {
+   "video": "/vanora/editorial/magistral-hero.mp4",
+   "poster": "/vanora/editorial/magistral-hero.jpg"
+  }
+ },
+ "productFilms": {
+  "golden-boa": {
+   "video": "/vanora/films/golden-boa.mp4",
+   "poster": "/vanora/editorial/magistral-golden-boa.jpg"
+  },
+  "black-sativa": {
+   "video": "/vanora/films/black-sativa.mp4",
+   "poster": "/vanora/editorial/magistral-black-sativa.jpg"
+  },
+  "sweet-venin": {
+   "video": "/vanora/films/sweet-venin.mp4",
+   "poster": "/vanora/editorial/magistral-sweet-venin.jpg"
+  }
+ }
+}
