@@ -1343,3 +1343,4 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .icon-button.is-favorite .icon { fill: #9c3b2e; stroke: #9c3b2e; }
 .filter-row select { max-width: 55%; border: 0; background: none; font: inherit; font-size: 12px; color: var(--bronze); text-align: right; }
 .filter-row { cursor: pointer; }
+.contact-legal-title { font-size: 19px; margin: 28px 0 6px; }

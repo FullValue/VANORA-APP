@@ -4380,6 +4380,18 @@ function Favorites({
   )
 }
 
+// Pages légales publiées sur la boutique Shopify : elles restent à jour sans republier l'app
+const legalLinks = [
+  ["Livraison", "/policies/shipping-policy"],
+  ["Retours et remboursements", "/policies/refund-policy"],
+  ["Conditions générales de vente", "/policies/terms-of-sale"],
+  ["Conditions d’utilisation", "/policies/terms-of-service"],
+  ["Politique de confidentialité", "/policies/privacy-policy"],
+  ["Mentions légales", "/policies/legal-notice"],
+  ["Renoncer au contrat", "/pages/renoncer-au-contrat-ici"],
+  ["Médiation de la consommation", "/pages/mediation-de-la-consommation"],
+]
+
 function Contact({ go }: { go: (s: Screen) => void }) {
   const { settings, loaded } = useContent()
   const empty =
@@ -4415,6 +4427,14 @@ function Contact({ go }: { go: (s: Screen) => void }) {
             <a href={`mailto:${settings.email}`}>{settings.email}</a>
           </p>
         )}
+        <h2 className="contact-legal-title">Informations</h2>
+        {legalLinks.map(([label, path]) => (
+          <p key={path}>
+            <a href={`https://vanora-parfums.com${path}`} target="_blank" rel="noreferrer">
+              {label}
+            </a>
+          </p>
+        ))}
       </main>
     </>
   )
