@@ -159,7 +159,7 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
       cartCreate(input: $input) {
         cart {
           discountCodes { code applicable }
-          lines(first: 50) { nodes { cost { subtotalAmount { amount } totalAmount { amount } } } }
+          lines(first: 50) { nodes { quantity cost { subtotalAmount { amount } totalAmount { amount } } } }
           deliveryGroups(first: 5) {
             nodes { deliveryOptions { handle title estimatedCost { amount } } }
           }
@@ -196,7 +196,15 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
   )
   const cart = data.cartCreate.cart
   if (!cart) throw new Refusal(data.cartCreate.userErrors[0]?.message ?? "Adresse de livraison refusée.")
-  const nodes = cart.lines.nodes as { cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } } }[]
+  const nodes = cart.lines.nodes as {
+    quantity: number
+    cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } }
+  }[]
+  // Shopify réduit les quantités au stock restant : le client paierait moins que ce qui serait préparé
+  const count = (items: { quantity: number }[]) => items.reduce((n, l) => n + l.quantity, 0)
+  if (count(nodes) !== count(lines)) {
+    throw new Refusal("Le stock restant ne permet pas cette quantité. Merci de modifier votre panier.")
+  }
   const before = nodes.reduce((n, l) => n + Number(l.cost.subtotalAmount.amount), 0)
   const merchandise = nodes.reduce((n, l) => n + Number(l.cost.totalAmount.amount), 0)
   const options = (cart.deliveryGroups.nodes[0]?.deliveryOptions ?? [])
@@ -286,7 +294,9 @@ Deno.serve(async (req) => {
         amount,
         currency: "eur",
         automatic_payment_methods: { enabled: true },
-        description: "Commande VANORA",
+        // Le numéro figure sur le reçu Stripe : il sert à retrouver une commande passée sans compte.
+        // Même calcul que dans stripe-webhook.
+        description: `Commande VANORA VN-${checkout.id.replaceAll("-", "").slice(0, 8).toUpperCase()}`,
         receipt_email: address.email,
         metadata: { checkout_id: checkout.id },
       },

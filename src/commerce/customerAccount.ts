@@ -153,11 +153,16 @@ const guestBookings = (): GuestBooking[] => {
   }
 }
 
+// Une réponse arrivée après un changement de compte ne doit jamais s'afficher
+const accountChanged = (email: string | undefined) => state.customer?.email !== email
+
 async function refreshBookings() {
+  const who = state.customer?.email
   const [mine, ...guests] = await Promise.allSettled([
     state.customer ? fetchMyBookings() : Promise.resolve([]),
     ...guestBookings().map((r) => trackBooking(r.code, r.email)),
   ])
+  if (accountChanged(who)) return
   const own = mine.status === "fulfilled" ? (mine.value as MyBooking[]) : []
   const found = guests.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value as MyBooking] : []))
   const seen = new Set<string>()
@@ -179,11 +184,16 @@ export function rememberBooking(code: string, email: string) {
 
 export async function refreshOrders() {
   const references = guestReferences()
+  const who = state.customer?.email
   void refreshBookings()
   if (state.customer) {
     fetchLoyaltyPoints().then(
-      (loyaltyPoints) => setOrdersState({ loyaltyPoints }),
-      () => setOrdersState({ loyaltyPoints: null }),
+      (loyaltyPoints) => {
+        if (!accountChanged(who)) setOrdersState({ loyaltyPoints })
+      },
+      () => {
+        if (!accountChanged(who)) setOrdersState({ loyaltyPoints: null })
+      },
     )
   } else {
     setOrdersState({ loyaltyPoints: null })
@@ -192,6 +202,7 @@ export async function refreshOrders() {
     state.customer ? fetchMyOrders() : Promise.resolve([]),
     ...references.map((r) => trackOrder(r.reference, r.email)),
   ])
+  if (accountChanged(who)) return
   if (mine.status === "fulfilled") accountOrders = (mine.value ?? []).map(fromTrackedOrder)
   guestOrders = guests.flatMap((r) =>
     r.status === "fulfilled" && r.value ? [fromTrackedOrder(r.value as never)] : [],
@@ -351,13 +362,26 @@ export async function updateProfile(profile: CustomerProfile) {
 }
 
 export async function signOut() {
-  await client().auth.signOut()
   // Le téléphone peut changer de main : plus aucune commande ni réservation n'y reste
   safe.remove(GUESTS_KEY)
   safe.remove(GUEST_BOOKINGS_KEY)
   guestOrders = []
   setOrdersState({ bookings: [] })
   applyUser(null)
+  // Sans réseau, Supabase garde la session : le client serait reconnecté à la prochaine ouverture
+  const failed = await client().auth.signOut().then(
+    ({ error }) => Boolean(error),
+    () => true,
+  )
+  if (failed) {
+    try {
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("sb-") && key.endsWith("-auth-token"))
+        .forEach(safe.remove)
+    } catch {
+      // Sans stockage, la session ne survit pas à la fermeture de l'app
+    }
+  }
 }
 
 // Lien d'un e-mail de confirmation ou de nouveau mot de passe

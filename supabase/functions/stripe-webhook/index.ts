@@ -169,25 +169,25 @@ Deno.serve(async (req) => {
       : new Response("déjà traité")
   }
 
+  // Une écriture perdue ferait disparaître une commande payée : l'échec doit faire rappeler Stripe
+  const save = async (fields: Record<string, unknown>) => {
+    const { error } = await db.from("checkouts").update(fields).eq("id", checkoutId)
+    if (error) throw new Error(error.message)
+  }
+
   try {
     if (intent.amount_received !== claimed.amount_cents) {
       throw new Error(`Montant reçu ${intent.amount_received}, attendu ${claimed.amount_cents}`)
     }
     // La commande est visible par Vanora et le client dès maintenant, même si Shopify échoue ensuite
-    await db
-      .from("checkouts")
-      .update({
-        order_code: claimed.order_code ?? `VN-${checkoutId.replaceAll("-", "").slice(0, 8).toUpperCase()}`,
-        order_status: claimed.order_status ?? "confirmee",
-      })
-      .eq("id", checkoutId)
+    await save({
+      order_code: claimed.order_code ?? `VN-${checkoutId.replaceAll("-", "").slice(0, 8).toUpperCase()}`,
+      order_status: claimed.order_status ?? "confirmee",
+    })
     const order = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
       ? await createShopifyOrder(claimed.payload, claimed.amount_cents, intent.id, !intent.livemode)
       : null
-    await db
-      .from("checkouts")
-      .update({ status: "commandee", shopify_order: order?.name ?? null })
-      .eq("id", checkoutId)
+    await save({ status: "commandee", shopify_order: order?.name ?? null })
     return new Response("ok")
   } catch (error) {
     // Commande enregistrée mais absente de Shopify : signalée dans l'admin, et Stripe réessaiera
