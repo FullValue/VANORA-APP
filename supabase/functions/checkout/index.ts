@@ -102,7 +102,7 @@ function readLines(value: unknown): Line[] {
   })
 }
 
-function readAddress(value: Record<string, unknown> | undefined): Address {
+function readAddress(value: Record<string, unknown> | undefined, pickup: boolean): Address {
   const address: Address = {
     email: text(value?.email, 320).toLowerCase(),
     firstName: text(value?.firstName),
@@ -117,7 +117,12 @@ function readAddress(value: Record<string, unknown> | undefined): Address {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address.email)) {
     throw new Refusal("Merci d’indiquer une adresse e-mail valide.")
   }
-  if (!address.firstName || !address.lastName || !address.address1 || !address.zip || !address.city) {
+  if (!address.firstName || !address.lastName) {
+    throw new Refusal("Merci d’indiquer votre prénom et votre nom.")
+  }
+  // Retrait en boutique : aucune adresse n'est nécessaire
+  if (pickup) return { ...address, countryCode: "FR" }
+  if (!address.address1 || !address.zip || !address.city) {
     throw new Refusal("Merci de compléter votre adresse de livraison.")
   }
   if (address.countryCode.length !== 2) throw new Refusal("Merci de choisir un pays.")
@@ -147,7 +152,7 @@ async function variantIds(lines: Line[]) {
   })
 }
 
-async function quote(lines: Line[], address: Address, code: string) {
+async function quote(lines: Line[], address: Address, code: string, pickup: boolean) {
   const resolved = await variantIds(lines)
   const data = await storefront(
     `mutation Quote($input: CartInput!) @inContext(country: FR, language: FR) {
@@ -167,7 +172,7 @@ async function quote(lines: Line[], address: Address, code: string) {
         lines: resolved.map(({ merchandiseId, quantity }) => ({ merchandiseId, quantity })),
         discountCodes: code ? [code] : [],
         buyerIdentity: { countryCode: address.countryCode, email: address.email },
-        delivery: {
+        delivery: pickup ? undefined : {
           addresses: [
             {
               selected: true,
@@ -202,10 +207,14 @@ async function quote(lines: Line[], address: Address, code: string) {
       title: o.title,
       cost: Number(o.estimatedCost.amount),
     }))
-  const relay = await relayOption(merchandise, address.countryCode)
-  if (relay) options.push(relay)
-  // Retrait gratuit à la boutique : aucun transporteur, Vanora prévient quand la commande est prête
-  options.push({ handle: PICKUP_HANDLE, title: "Retrait en boutique", cost: 0, pickup: true })
+  if (pickup) {
+    // Retrait gratuit à la boutique : aucun transporteur, Vanora prévient quand la commande est prête
+    options.length = 0
+    options.push({ handle: PICKUP_HANDLE, title: "Retrait en boutique", cost: 0, pickup: true })
+  } else {
+    const relay = await relayOption(merchandise, address.countryCode)
+    if (relay) options.push(relay)
+  }
   const discountAccepted = code
     ? cart.discountCodes.some((d: { code: string; applicable: boolean }) => d.applicable)
     : false
@@ -226,9 +235,10 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json()
     const lines = readLines(body.lines)
-    const address = readAddress(body.address)
+    const pickup = body.mode === "pickup"
+    const address = readAddress(body.address, pickup)
     const code = text(body.discountCode, 100)
-    const result = await quote(lines, address, code)
+    const result = await quote(lines, address, code, pickup)
 
     if (body.action === "quote") {
       const { resolved: _resolved, ...publicQuote } = result

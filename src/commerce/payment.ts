@@ -47,9 +47,17 @@ export type Quote = {
 const toLines = (entries: CartEntry[]) =>
   entries.map(({ handle, variant, quantity }) => ({ handle, variant, quantity }))
 
-export function getQuote(entries: CartEntry[], address: ShippingAddress, discountCode: string) {
+export type FulfillmentMode = "delivery" | "pickup"
+
+export function getQuote(
+  entries: CartEntry[],
+  address: ShippingAddress,
+  discountCode: string,
+  mode: FulfillmentMode,
+) {
   return invokeFunction<Quote>("checkout", {
     action: "quote",
+    mode,
     lines: toLines(entries),
     address,
     discountCode,
@@ -70,12 +78,14 @@ export async function payInApp(
   discountCode: string,
   deliveryHandle: string,
   relayPoint: RelayPoint | null,
+  mode: FulfillmentMode,
 ): Promise<string | null> {
   const { clientSecret, checkoutId } = await invokeFunction<{
     clientSecret: string
     checkoutId: string
   }>("checkout", {
     action: "pay",
+    mode,
     lines: toLines(entries),
     address,
     discountCode,

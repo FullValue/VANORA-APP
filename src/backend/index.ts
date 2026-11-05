@@ -114,6 +114,8 @@ export type Settings = {
   loyalty_intro: string | null
   vip_intro: string | null
   vip_benefits: string | null
+  loyalty_enabled?: boolean
+  loyalty_points_per_euro?: number | null
   relay_enabled?: boolean
   relay_price?: number | null
   relay_free_above?: number | null
@@ -511,6 +513,38 @@ export async function trackOrder(reference: string, email: string): Promise<Trac
   })
   if (error) throw new Error("Le suivi est momentanément indisponible.")
   return (data as TrackedOrder[])[0] ?? null
+}
+
+export type MyBooking = {
+  code: string
+  status: Booking["status"]
+  participants: number
+  starts_at: string
+  title: string
+  duration_min: number | null
+  location: string | null
+  payment_note: string | null
+}
+
+export async function fetchMyBookings(): Promise<MyBooking[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.rpc("my_bookings")
+  if (error) throw new Error(error.message)
+  return data as MyBooking[]
+}
+
+export async function trackBooking(code: string, email: string): Promise<MyBooking | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc("track_booking", { p_code: code, p_email: email })
+  if (error) throw new Error(error.message)
+  return (data as MyBooking[])[0] ?? null
+}
+
+export async function fetchLoyaltyPoints(): Promise<number | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc("my_loyalty_points")
+  if (error) throw new Error(error.message)
+  return data as number | null
 }
 
 export async function fetchMyOrders(): Promise<TrackedOrder[]> {

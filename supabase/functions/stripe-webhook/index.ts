@@ -59,8 +59,7 @@ async function createShopifyOrder(
       },
     },
     // Retrait en boutique : rien à expédier, seule l'adresse de facturation est utile
-    ...(shipping.pickup ? {} : { shippingAddress: deliveryAddress }),
-    billingAddress: shippingAddress,
+    ...(shipping.pickup ? {} : { shippingAddress: deliveryAddress, billingAddress: shippingAddress }),
     shippingLines: [{ title: shipping.title, code: shipping.code, priceSet: money(shipping.price) }],
     financialStatus: "PAID",
     taxesIncluded: true,
@@ -139,15 +138,36 @@ Deno.serve(async (req) => {
   if (!checkoutId) return new Response("sans commande")
 
   // Stripe peut renvoyer le même événement : une seule exécution prend la main
-  const { data: claimed, error: claimError } = await db
+  const now = new Date()
+  const claim = { status: "creation", stripe_intent: intent.id, error: null, claimed_at: now.toISOString() }
+  let { data: claimed, error: claimError } = await db
     .from("checkouts")
-    .update({ status: "creation", stripe_intent: intent.id, error: null })
+    .update(claim)
     .eq("id", checkoutId)
     .in("status", ["en_attente", "erreur"])
     .select("*")
     .maybeSingle()
   if (claimError) return new Response("base indisponible", { status: 500 })
-  if (!claimed) return new Response("déjà traité")
+  if (!claimed) {
+    // Prise en charge restée sans suite depuis 2 minutes : le serveur a planté, on reprend
+    const retry = await db
+      .from("checkouts")
+      .update(claim)
+      .eq("id", checkoutId)
+      .eq("status", "creation")
+      .lt("claimed_at", new Date(now.getTime() - 2 * 60 * 1000).toISOString())
+      .select("*")
+      .maybeSingle()
+    if (retry.error) return new Response("base indisponible", { status: 500 })
+    claimed = retry.data
+  }
+  if (!claimed) {
+    const { data: current } = await db.from("checkouts").select("status").eq("id", checkoutId).maybeSingle()
+    // Traitement en cours ailleurs : Stripe doit rappeler plus tard. Déjà commandée : terminé.
+    return current?.status === "creation"
+      ? new Response("en cours", { status: 503 })
+      : new Response("déjà traité")
+  }
 
   try {
     if (intent.amount_received !== claimed.amount_cents) {

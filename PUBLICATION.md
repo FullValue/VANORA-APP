@@ -42,7 +42,7 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 
 ## Ordre de mise en production
 
-1. Exécuter `supabase/002_paiement_et_compte.sql`, `supabase/003_commandes.sql`, puis `supabase/004_comptes_et_remboursements.sql`, dans Supabase.
+1. Exécuter `supabase/002_paiement_et_compte.sql`, `supabase/003_commandes.sql`, `supabase/004_comptes_et_remboursements.sql`, puis `supabase/005_fidelite_et_reservations.sql`, dans Supabase.
 2. Ajouter dans Supabase les secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` et `SHOPIFY_STORE_DOMAIN`. `SHOPIFY_ADMIN_TOKEN` est facultatif : il crée aussi la commande dans Shopify et décompte le stock. Pour Mondial Relay, `MONDIAL_RELAY_ENSEIGNE` et `MONDIAL_RELAY_PRIVATE_KEY`.
 3. Installer les fonctions serveur `checkout`, `stripe-webhook` et `relay-points`, avec `--no-verify-jwt`.
    Activer ensuite Mondial Relay et son tarif dans l'admin, onglet Réglages.

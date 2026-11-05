@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -41,6 +41,7 @@ import {
   openExternalCheckout,
   payInApp,
   findRelayPoints,
+  type FulfillmentMode,
   type Quote,
   type RelayPoint,
   type ShippingAddress,
@@ -52,6 +53,7 @@ import {
   customerSignUp,
   findOrder,
   markNotificationsRead,
+  rememberBooking,
   rememberCheckout,
   notificationsLastRead,
   sendPasswordReset,
@@ -2577,6 +2579,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
     phone: customer?.phone ?? "",
   })
   const [code, setCode] = useState("")
+  const [mode, setMode] = useState<FulfillmentMode>("delivery")
   const [quote, setQuote] = useState<Quote | null>(null)
   const [delivery, setDelivery] = useState<string | null>(null)
   const [relayZip, setRelayZip] = useState("")
@@ -2622,7 +2625,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
   }
   const showOptions = () =>
     run(async () => {
-      const next = await getQuote(entries, address, code.trim())
+      const next = await getQuote(entries, address, code.trim(), mode)
       setQuote(next)
       setDelivery(next.options[0]?.handle ?? null)
       setRelayZip(address.zip)
@@ -2649,6 +2652,32 @@ function Payment({ go }: { go: (s: Screen) => void }) {
           </button>
         )}
         <section className="form-section">
+          <h2>Comment recevoir votre commande ?</h2>
+          <div className="choice-row">
+            {(
+              [
+                ["delivery", "Livraison"],
+                ["pickup", "Retrait en boutique"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                className={mode === value ? "choice selected" : "choice"}
+                aria-pressed={mode === value}
+                onClick={() => {
+                  setMode(value)
+                  setQuote(null)
+                  setDelivery(null)
+                  setRelayPoint(null)
+                  setError(null)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="form-section">
           <h2>Vos coordonnées</h2>
           {field("email", "Adresse e-mail", "email", "email")}
           <div className="two-cols">
@@ -2657,6 +2686,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
           </div>
           {field("phone", "Téléphone (facultatif)", "tel", "tel")}
         </section>
+        {mode === "delivery" && (
         <section className="form-section">
           <h2>Adresse de livraison</h2>
           {field("address1", "Adresse", "text", "address-line1")}
@@ -2678,6 +2708,9 @@ function Payment({ go }: { go: (s: Screen) => void }) {
               ))}
             </select>
           </label>
+        </section>
+        )}
+        <section className="form-section">
           <label>
             Code promotionnel (facultatif)
             <input
@@ -2692,16 +2725,16 @@ function Payment({ go }: { go: (s: Screen) => void }) {
         </section>
         {!quote && (
           <Button disabled={busy} onClick={showOptions} icon="arrow">
-            {busy ? "Calcul…" : "Voir les modes de livraison"}
+            {busy ? "Calcul…" : mode === "pickup" ? "Voir le total" : "Voir les modes de livraison"}
           </Button>
         )}
         {quote && (
           <section className="checkout-panel">
-            <h2>Mode de livraison</h2>
+            <h2>{mode === "pickup" ? "Retrait en boutique" : "Mode de livraison"}</h2>
             {quote.options.length === 0 && (
               <p>Aucune livraison n’est disponible pour cette adresse.</p>
             )}
-            {quote.options.map((o) => (
+            {mode === "delivery" && quote.options.map((o) => (
               <button
                 key={o.handle}
                 className={delivery === o.handle ? "delivery selected" : "delivery"}
@@ -2783,6 +2816,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                     code.trim(),
                     delivery!,
                     option?.relay ? relayPoint : null,
+                    mode,
                   )
                   if (checkoutId) {
                     rememberCheckout(checkoutId, address.email)
@@ -3202,9 +3236,12 @@ function Booking({
   const [day, setDay] = useState<string | null>(null)
   const [slotId, setSlotId] = useState<string | null>(null)
   const [participants, setParticipants] = useState(1)
-  const [name, setName] = useState("")
-  const [email, setEmail] = useState("")
-  const [phone, setPhone] = useState("")
+  const { customer } = useOrders()
+  const [name, setName] = useState(
+    customer ? [customer.firstName, customer.lastName].filter(Boolean).join(" ") : "",
+  )
+  const [email, setEmail] = useState(customer?.email ?? "")
+  const [phone, setPhone] = useState(customer?.phone ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const activeDay = day && days.includes(day) ? day : days[0]
@@ -3236,6 +3273,7 @@ function Booking({
     setError(null)
     try {
       const booked = await bookSlot({ slotId: slot.id, name, email, phone, participants: count })
+      rememberBooking(booked.code, email)
       onBooked({ ...booked, experience })
     } catch (e) {
       setError(e instanceof Error ? e.message : "La réservation a échoué.")
@@ -3972,7 +4010,7 @@ function Account({
   const ordersState = useOrders()
   const feed = useFeed()
   const favoriteCount = useFavorites().length
-  const { rewards, settings: shop, vipEvents } = useContent()
+  const { settings: shop, vipEvents } = useContent()
   const signedIn = ordersState.status === "ready"
   const [isAdmin, setIsAdmin] = useState(false)
   useEffect(() => {
@@ -4001,7 +4039,16 @@ function Account({
               ? `${orderCount} commande${orderCount > 1 ? "s" : ""}`
               : "Aucune commande",
     },
-    { icon: "calendar", label: "Expériences", note: "Réserver un moment", screen: "experiences" },
+    {
+      icon: "calendar",
+      label: "Réservations",
+      screen: "bookings",
+      note:
+        ordersState.bookings.length > 0
+          ? `${ordersState.bookings.length} réservation${ordersState.bookings.length > 1 ? "s" : ""}`
+          : "Aucune pour l’instant",
+    },
+    { icon: "spark", label: "Expériences", note: "Réserver un moment", screen: "experiences" },
     {
       icon: "heart",
       label: "Favoris",
@@ -4060,13 +4107,18 @@ function Account({
               )}
             </div>
           </div>
-          {(rewards.length > 0 || shop.loyalty_intro) && (
+          {shop.loyalty_enabled && (
             <button className="account-pass" onClick={() => go("loyalty")}>
               <span className="account-pass-top">
                 <img src="/vanora/logo-mark.png" alt="" />
                 <span>PROGRAMME DE FIDÉLITÉ</span>
                 <Icon name="arrow" size={16} />
               </span>
+              {ordersState.loyaltyPoints != null && (
+                <span className="account-pass-points">
+                  <b>{ordersState.loyaltyPoints}</b> pts
+                </span>
+              )}
             </button>
           )}
         </section>
@@ -4247,8 +4299,7 @@ function LoyaltyCard({ name }: { name: string | null }) {
 
 function Loyalty({ go }: { go: (s: Screen) => void }) {
   const { settings, rewards, loaded } = useContent()
-  const { customerName } = useOrders()
-  const empty = loaded && !settings.loyalty_intro && rewards.length === 0
+  const { customerName, customer, loyaltyPoints } = useOrders()
   return (
     <>
       <Header
@@ -4258,12 +4309,24 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page loyalty-page">
-        <LoyaltyCard name={customerName} />
-        {settings.loyalty_intro && <p className="content-text">{settings.loyalty_intro}</p>}
-        {empty && (
-          <p className="orders-message">Le programme de fidélité sera bientôt présenté ici.</p>
+        {loaded && !settings.loyalty_enabled && (
+          <p className="orders-message">Le programme de fidélité n’est pas disponible pour le moment.</p>
         )}
-        {rewards.length > 0 && (
+        {settings.loyalty_enabled && <LoyaltyCard name={customerName} />}
+        {settings.loyalty_enabled && customer && loyaltyPoints != null && (
+          <p className="loyalty-balance">
+            <b>{loyaltyPoints}</b> point{loyaltyPoints > 1 ? "s" : ""}
+          </p>
+        )}
+        {settings.loyalty_enabled && !customer && (
+          <Button variant="outline" onClick={() => go("auth")}>
+            Se connecter pour voir mes points
+          </Button>
+        )}
+        {settings.loyalty_enabled && settings.loyalty_intro && (
+          <p className="content-text">{settings.loyalty_intro}</p>
+        )}
+        {settings.loyalty_enabled && rewards.length > 0 && (
           <>
             <SectionTitle eyebrow="VOS AVANTAGES" title="Récompenses" />
             {rewards.map((reward) => (
@@ -5064,6 +5127,63 @@ function RefundRequest({ order }: { order: CustomerOrder }) {
   )
 }
 
+const bookingStatusLabels = {
+  confirmee: "Confirmée",
+  annulee: "Annulée",
+  honoree: "Honorée",
+}
+
+function Reservations({ go }: { go: (s: Screen) => void }) {
+  const { bookings } = useOrders()
+  const { settings } = useContent()
+  const now = new Date().toISOString()
+  return (
+    <>
+      <Header title="Mes réservations" onBack={() => go("account")} onNavigate={go} cart={false} />
+      <main className="page bookings-page">
+        {bookings.length === 0 && (
+          <div className="orders-message">
+            <p>Vous n’avez pas encore de réservation.</p>
+            <Button onClick={() => go("experiences")} icon="arrow">
+              Découvrir les expériences
+            </Button>
+          </div>
+        )}
+        {bookings.map((b) => (
+          <article className="booking-card" key={b.code}>
+            <span className="eyebrow">
+              {b.status === "confirmee" && b.starts_at < now ? "Passée" : bookingStatusLabels[b.status]}
+            </span>
+            <h2>{b.title}</h2>
+            <p>
+              {slotLongDate(b.starts_at)} à {slotTime(b.starts_at)}
+            </p>
+            <p>
+              {[
+                `${b.participants} personne${b.participants > 1 ? "s" : ""}`,
+                b.duration_min != null && `${b.duration_min} min`,
+                b.location,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            {b.payment_note && <p>{b.payment_note}</p>}
+            <small>Réservation {b.code}</small>
+          </article>
+        ))}
+        {bookings.length > 0 && (settings.email || settings.phone) && (
+          <p className="booking-change">
+            Pour déplacer ou annuler, contactez-nous :{" "}
+            {settings.email && <a href={`mailto:${settings.email}`}>{settings.email}</a>}
+            {settings.email && settings.phone && " · "}
+            {settings.phone && <a href={`tel:${settings.phone}`}>{settings.phone}</a>}
+          </p>
+        )}
+      </main>
+    </>
+  )
+}
+
 function Favorites({
   go,
   openProduct,
@@ -5324,6 +5444,7 @@ function App() {
     contact: <Contact go={go} />,
     auth: <AuthScreen go={go} />,
     profile: <Profile go={go} />,
+    bookings: <Reservations go={go} />,
     favorites: <Favorites go={go} openProduct={openProduct} />,
     admin: (
       <Admin
@@ -5349,6 +5470,7 @@ function App() {
     "favorites",
     "auth",
     "profile",
+    "bookings",
     "launch",
     "loyalty",
     "vip",

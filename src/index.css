@@ -1387,3 +1387,11 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 /* Retrait en boutique */
 .pickup-info { display: grid; gap: 5px; margin: 12px 0; padding: 14px; border-radius: 12px; background: #f6f2ec; font-size: 12px; line-height: 1.5; }
 .pickup-info small { font-size: 11px; color: var(--muted); white-space: pre-line; }
+
+/* Réservations et fidélité */
+.booking-card { display: grid; gap: 5px; margin-bottom: 14px; padding: 18px; border-radius: 16px; background: #f8f7f4; }
+.booking-card h2 { font-size: 19px; }
+.booking-card p { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.booking-card small { margin-top: 4px; font-size: 10px; letter-spacing: .08em; color: var(--muted); }
+.loyalty-balance { margin: 8px 0 16px; text-align: center; font-size: 14px; }
+.loyalty-balance b { font-size: 34px; font-weight: 500; }

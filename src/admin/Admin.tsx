@@ -173,7 +173,7 @@ const sections: Record<string, Section> = {
   Récompenses: {
     table: "rewards",
     title: "Récompenses",
-    intro: "Ce que le programme de fidélité permet d’obtenir. L’introduction se règle dans « Réglages ».",
+    intro: "Ce que le programme de fidélité permet d’obtenir. Son activation et les points par euro se règlent dans « Réglages ».",
     singular: "une récompense",
     defaults: { published: false, position: 0 },
     summary: (r) => String(r.title),
@@ -198,6 +198,13 @@ const settingsFields: Field[] = [
   { key: "relay_enabled", label: "Proposer Mondial Relay au paiement", type: "bool" },
   { key: "relay_price", label: "Tarif Mondial Relay (€)", type: "number" },
   { key: "relay_free_above", label: "Mondial Relay offert à partir de (€)", type: "number" },
+  { key: "loyalty_enabled", label: "Activer le programme de fidélité dans l’app", type: "bool" },
+  {
+    key: "loyalty_points_per_euro",
+    label: "Points gagnés par euro dépensé",
+    type: "number",
+    help: "Le solde se calcule sur les commandes passées avec un compte. Une commande annulée ne rapporte rien.",
+  },
   { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
   { key: "vip_intro", label: "Présentation du Cercle VIP", type: "textarea" },
   { key: "vip_benefits", label: "Avantages VIP", type: "textarea", help: "Un avantage par ligne." },

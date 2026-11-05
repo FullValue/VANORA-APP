@@ -2,7 +2,16 @@ import { useSyncExternalStore } from "react"
 import { App as NativeApp } from "@capacitor/app"
 import { Capacitor } from "@capacitor/core"
 import type { User } from "@supabase/supabase-js"
-import { fetchMyOrders, requestRefund, supabase, trackOrder } from "../backend"
+import {
+  fetchLoyaltyPoints,
+  fetchMyBookings,
+  fetchMyOrders,
+  requestRefund,
+  supabase,
+  trackBooking,
+  trackOrder,
+  type MyBooking,
+} from "../backend"
 import {
   buildNotifications,
   fromTrackedOrder,
@@ -16,6 +25,7 @@ const isNative = Capacitor.isNativePlatform()
 const AUTH_RETURN = "shop.96571490650.app://auth"
 const LAST_READ_KEY = "vanora.notifications.read.v1"
 const GUESTS_KEY = "vanora.guest.orders.v1"
+const GUEST_BOOKINGS_KEY = "vanora.guest.bookings.v1"
 
 export type CustomerProfile = {
   firstName: string
@@ -33,6 +43,8 @@ export type Customer = CustomerProfile & { email: string }
 export type OrdersState = {
   status: "unavailable" | "signedOut" | "loading" | "ready" | "error"
   orders: CustomerOrder[]
+  bookings: MyBooking[]
+  loyaltyPoints: number | null
   notifications: OrderNotification[]
   unread: number
   customerName: string | null
@@ -49,6 +61,13 @@ const safe = {
       return null
     }
   },
+  remove(key: string) {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // Rien à retirer
+    }
+  },
   set(key: string, value: string) {
     try {
       localStorage.setItem(key, value)
@@ -61,6 +80,8 @@ const safe = {
 let state: OrdersState = {
   status: supabase ? "loading" : "unavailable",
   orders: [],
+  bookings: [],
+  loyaltyPoints: null,
   notifications: [],
   unread: 0,
   customerName: null,
@@ -121,8 +142,52 @@ function publishOrders(next: Partial<OrdersState> = {}) {
   setOrdersState({ ...next, orders, notifications, unread: unreadOf(notifications) })
 }
 
+type GuestBooking = { code: string; email: string }
+
+const guestBookings = (): GuestBooking[] => {
+  try {
+    const stored = JSON.parse(safe.get(GUEST_BOOKINGS_KEY) ?? "[]")
+    return Array.isArray(stored) ? stored.filter((r) => r?.code && r?.email) : []
+  } catch {
+    return []
+  }
+}
+
+async function refreshBookings() {
+  const [mine, ...guests] = await Promise.allSettled([
+    state.customer ? fetchMyBookings() : Promise.resolve([]),
+    ...guestBookings().map((r) => trackBooking(r.code, r.email)),
+  ])
+  const own = mine.status === "fulfilled" ? (mine.value as MyBooking[]) : []
+  const found = guests.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value as MyBooking] : []))
+  const seen = new Set<string>()
+  setOrdersState({
+    bookings: [...own, ...found]
+      .filter((b) => !seen.has(b.code) && Boolean(seen.add(b.code)))
+      .sort((a, b) => b.starts_at.localeCompare(a.starts_at)),
+  })
+}
+
+// Après une réservation : un client connecté la retrouve par son compte
+export function rememberBooking(code: string, email: string) {
+  if (!state.customer) {
+    const others = guestBookings().filter((r) => r.code !== code)
+    safe.set(GUEST_BOOKINGS_KEY, JSON.stringify([...others, { code, email: email.trim().toLowerCase() }]))
+  }
+  void refreshBookings()
+}
+
 export async function refreshOrders() {
   const references = guestReferences()
+  void refreshBookings()
+  if (state.customer) {
+    fetchLoyaltyPoints().then(
+      (loyaltyPoints) => setOrdersState({ loyaltyPoints }),
+      () => setOrdersState({ loyaltyPoints: null }),
+    )
+  } else {
+    setOrdersState({ loyaltyPoints: null })
+  }
   const [mine, ...guests] = await Promise.allSettled([
     state.customer ? fetchMyOrders() : Promise.resolve([]),
     ...references.map((r) => trackOrder(r.reference, r.email)),
@@ -144,7 +209,10 @@ function rememberReference(reference: GuestReference) {
 
 // Après un paiement dans l'app : la commande apparaît dès que le serveur l'a enregistrée
 export function rememberCheckout(checkoutId: string, email: string) {
-  rememberReference({ reference: checkoutId, email: email.trim().toLowerCase() })
+  // Connecté, la commande est liée au compte : rien ne doit rester sur l'appareil
+  if (!state.customer) {
+    rememberReference({ reference: checkoutId, email: email.trim().toLowerCase() })
+  }
   for (const delay of [3000, 8000, 20000]) {
     setTimeout(() => void refreshOrders(), delay)
   }
@@ -284,6 +352,11 @@ export async function updateProfile(profile: CustomerProfile) {
 
 export async function signOut() {
   await client().auth.signOut()
+  // Le téléphone peut changer de main : plus aucune commande ni réservation n'y reste
+  safe.remove(GUESTS_KEY)
+  safe.remove(GUEST_BOOKINGS_KEY)
+  guestOrders = []
+  setOrdersState({ bookings: [] })
   applyUser(null)
 }
 
