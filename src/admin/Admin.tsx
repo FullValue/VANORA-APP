@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
+import { Capacitor } from "@capacitor/core"
 import {
+  adminAdjustGiftCard,
+  adminAdjustPoints,
+  adminFindMember,
+  adminIssueGiftCard,
   adminList,
   adminRemove,
   adminSave,
   adminSession,
+  adminSetGiftCardStatus,
+  adminSetRedemptionStatus,
   adminSignIn,
   adminSignOut,
   adminUpload,
   backendMode,
+  type AdminGiftCard,
+  type AdminMember,
+  type AdminRedemption,
   type AdminSession,
+  type GiftCardMovement,
   type Booking,
   type Checkout,
   type DeletionRequest,
@@ -180,7 +191,13 @@ const sections: Record<string, Section> = {
     detail: (r) => (r.points != null ? `${r.points} points` : ""),
     fields: [
       { key: "title", label: "Titre", required: true },
-      { key: "points", label: "Points nécessaires", type: "number" },
+      { key: "points", label: "Points nécessaires", type: "number", help: "Sans nombre de points, la récompense s’affiche sans pouvoir être échangée." },
+      {
+        key: "credit_euros",
+        label: "Avoir offert (€)",
+        type: "number",
+        help: "Facultatif. Le client reçoit aussitôt un code utilisable au paiement. Sans montant, il présente sa récompense en boutique.",
+      },
       { key: "description", label: "Description", type: "textarea" },
       position,
       published,
@@ -203,9 +220,21 @@ const settingsFields: Field[] = [
     key: "loyalty_points_per_euro",
     label: "Points gagnés par euro dépensé",
     type: "number",
-    help: "Le solde se calcule sur les commandes passées avec un compte. Une commande annulée ne rapporte rien.",
+    help: "Appliqué aux nouvelles commandes passées avec un compte : changer ce nombre ne modifie pas les points déjà gagnés. Une commande annulée ne rapporte rien.",
   },
   { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
+  { key: "gift_cards_enabled", label: "Vendre des cartes cadeaux dans l’app", type: "bool" },
+  {
+    key: "gift_card_amounts",
+    label: "Montants proposés (€)",
+    help: "Séparés par des virgules, par exemple : 50, 100, 150. Aucune carte n’est en vente sans montant.",
+  },
+  {
+    key: "gift_card_validity_months",
+    label: "Validité des cartes (mois)",
+    type: "number",
+    help: "Vide : sans limite. S’applique aux cartes émises ensuite.",
+  },
   { key: "vip_intro", label: "Présentation du Cercle VIP", type: "textarea" },
   { key: "vip_benefits", label: "Avantages VIP", type: "textarea", help: "Un avantage par ligne." },
 ]
@@ -792,6 +821,13 @@ function Orders() {
                   </p>
                   <p>
                     {shipping.title} · {euros(Math.round(shipping.price * 100))}
+                    {order.payload.giftCard && (
+                      <>
+                        <br />
+                        Dont carte cadeau : {euros(order.payload.giftCard.cents)}. En cas de remboursement,
+                        recréditez-la dans « Cartes cadeaux ».
+                      </>
+                    )}
                     {discount && (
                       <>
                         <br />
@@ -818,6 +854,336 @@ function Orders() {
             </article>
           )
         })}
+      </div>
+    </>
+  )
+}
+
+const formatGiftCode = (code: string) =>
+  `${code.slice(0, 2)}-${(code.slice(2).match(/.{1,4}/g) ?? []).join("-")}`
+
+const originLabels: Record<AdminGiftCard["origin"], string> = {
+  achat: "Achetée dans l’app",
+  recompense: "Avoir fidélité",
+  boutique: "Émise en boutique",
+}
+
+const movementLabels: Record<GiftCardMovement["kind"], string> = {
+  emission: "Émission",
+  utilisation: "Utilisation",
+  liberation: "Paiement abandonné, montant rendu",
+  ajustement: "Ajustement",
+}
+
+const signedEuros = (cents: number) => `${cents > 0 ? "+" : ""}${euros(cents)}`
+
+function GiftCardAdjust({ card, onDone }: { card: AdminGiftCard; onDone: () => Promise<void> }) {
+  const [amount, setAmount] = useState("")
+  const [note, setNote] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <form
+      className="adm-form"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setError(null)
+        try {
+          await adminAdjustGiftCard(card.id, Math.round(Number(amount.replace(",", ".")) * 100), note)
+          setAmount("")
+          setNote("")
+          await onDone()
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "L’ajustement a échoué.")
+        }
+      }}
+    >
+      <label className="adm-field">
+        <span>Modifier le solde (€)</span>
+        <input inputMode="text" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <small>Par exemple 25 pour recréditer après un remboursement, ou -10 pour retirer.</small>
+      </label>
+      <label className="adm-field">
+        <span>Motif</span>
+        <input required value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-actions">
+        <button className="adm-primary">Appliquer</button>
+      </div>
+    </form>
+  )
+}
+
+function GiftCards() {
+  const { rows, error, reload } = useRows<AdminGiftCard>("gift_cards")
+  const movements = useRows<GiftCardMovement>("gift_card_movements")
+  const [open, setOpen] = useState<string | null>(null)
+  const [amount, setAmount] = useState("")
+  const [note, setNote] = useState("")
+  const [issued, setIssued] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const refresh = async () => {
+    await Promise.all([reload(), movements.reload()])
+  }
+  const list = [...(rows ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return (
+    <>
+      <p className="adm-intro">
+        Les cartes vendues dans l’app apparaissent ici. Elles s’utilisent uniquement dans l’app, pas sur le site.
+        La vente se règle dans « Réglages ».
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      {actionError && <p className="adm-error">{actionError}</p>}
+      <form
+        className="adm-panel adm-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setActionError(null)
+          setIssued(null)
+          try {
+            setIssued(await adminIssueGiftCard(Math.round(Number(amount.replace(",", ".")) * 100), note))
+            setAmount("")
+            setNote("")
+            await refresh()
+          } catch (err) {
+            setActionError(err instanceof Error ? err.message : "L’émission a échoué.")
+          }
+        }}
+      >
+        <h2>Émettre une carte</h2>
+        <label className="adm-field">
+          <span>Montant (€)</span>
+          <input inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <small>Pour une vente en boutique ou un geste commercial : aucun paiement n’est encaissé ici.</small>
+        </label>
+        <label className="adm-field">
+          <span>Motif (facultatif)</span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        {issued && <p className="adm-ok">Carte émise. Code à transmettre au client : {formatGiftCode(issued)}</p>}
+        <div className="adm-actions">
+          <button className="adm-primary">Émettre</button>
+        </div>
+      </form>
+      <div className="adm-panel adm-orders">
+        {list.length === 0 && <p className="adm-empty">Aucune carte pour le moment.</p>}
+        {list.map((card) => (
+          <article key={card.id}>
+            <div className="adm-order-head">
+              <button onClick={() => setOpen(open === card.id ? null : card.id)}>
+                <b>
+                  {formatGiftCode(card.code)} · {euros(card.balance_cents)} / {euros(card.initial_cents)}
+                </b>
+                <small>
+                  {originLabels[card.origin]}
+                  {card.buyer_email && ` · ${card.buyer_email}`} · {dateTime(card.created_at)}
+                </small>
+              </button>
+              <em className={card.status === "active" ? "is-on" : ""}>
+                {card.status === "active" ? "Active" : "Désactivée"}
+              </em>
+            </div>
+            {open === card.id && (
+              <div className="adm-order-detail">
+                {card.recipient_name && <p>Pour : {card.recipient_name}</p>}
+                {card.message && <p>Message : {card.message}</p>}
+                {card.note && <p>Motif : {card.note}</p>}
+                <p>{card.expires_at ? `Valable jusqu’au ${dateTime(card.expires_at)}` : "Sans limite de validité"}</p>
+                <p>
+                  {(movements.rows ?? [])
+                    .filter((m) => m.gift_card_id === card.id)
+                    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                    .map((m) => (
+                      <span key={m.id}>
+                        {dateTime(m.created_at)} · {movementLabels[m.kind]} · {signedEuros(m.amount_cents)}
+                        {m.note && ` · ${m.note}`}
+                        <br />
+                      </span>
+                    ))}
+                </p>
+                <GiftCardAdjust card={card} onDone={refresh} />
+                <div className="adm-actions">
+                  <button
+                    className="adm-secondary"
+                    onClick={async () => {
+                      setActionError(null)
+                      try {
+                        await adminSetGiftCardStatus(card.id, card.status === "active" ? "desactivee" : "active")
+                        await refresh()
+                      } catch (err) {
+                        setActionError(err instanceof Error ? err.message : "Le changement a échoué.")
+                      }
+                    }}
+                  >
+                    {card.status === "active" ? "Désactiver cette carte" : "Réactiver cette carte"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function LoyaltyMembers() {
+  const redemptions = useRows<AdminRedemption>("reward_redemptions")
+  const [query, setQuery] = useState("")
+  const [member, setMember] = useState<AdminMember | null>(null)
+  const [points, setPoints] = useState("")
+  const [note, setNote] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const [searched, setSearched] = useState(false)
+  const find = async (value: string) => {
+    setError(null)
+    setSearched(false)
+    try {
+      setMember(await adminFindMember(value))
+      setSearched(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "La recherche a échoué.")
+    }
+  }
+  const scan = async () => {
+    setError(null)
+    try {
+      const { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } = await import("@capacitor/barcode-scanner")
+      const { ScanResult } = await CapacitorBarcodeScanner.scanBarcode({
+        hint: CapacitorBarcodeScannerTypeHint.QR_CODE,
+        scanInstructions: "Visez le QR code de la carte de fidélité",
+      })
+      if (ScanResult) {
+        setQuery(ScanResult)
+        await find(ScanResult)
+      }
+    } catch {
+      setError("Le scan n’a pas abouti. Saisissez le numéro de membre.")
+    }
+  }
+  const setStatus = async (id: string, status: "utilisee" | "annulee") => {
+    setError(null)
+    try {
+      await adminSetRedemptionStatus(id, status)
+      await redemptions.reload()
+      if (member) await find(member.email)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Le changement a échoué.")
+    }
+  }
+  const pending = (redemptions.rows ?? [])
+    .filter((r) => r.status === "en_attente")
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+  return (
+    <>
+      <p className="adm-intro">
+        Scannez la carte du client ou cherchez-le par numéro de membre ou e-mail, pour ajouter les points d’un achat
+        en boutique ou remettre une récompense.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <form
+        className="adm-panel adm-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void find(query)
+        }}
+      >
+        <label className="adm-field">
+          <span>Numéro de membre ou e-mail</span>
+          <input
+            required
+            autoCapitalize="none"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Chercher</button>
+          {Capacitor.isNativePlatform() && (
+            <button type="button" className="adm-secondary" onClick={() => void scan()}>
+              Scanner le QR code
+            </button>
+          )}
+        </div>
+        {searched && !member && <p className="adm-empty">Aucun client ne correspond.</p>}
+      </form>
+      {member && (
+        <div className="adm-panel adm-order-detail">
+          <h2>
+            {[member.first_name, member.last_name].filter(Boolean).join(" ") || member.email} · {member.points} points
+          </h2>
+          <p>
+            {member.email} · {member.member_code}
+          </p>
+          <form
+            className="adm-form"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setError(null)
+              try {
+                await adminAdjustPoints(member.user_id, Math.trunc(Number(points)), note)
+                setPoints("")
+                setNote("")
+                await find(member.email)
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "L’ajout a échoué.")
+              }
+            }}
+          >
+            <label className="adm-field">
+              <span>Ajouter ou retirer des points</span>
+              <input required value={points} onChange={(e) => setPoints(e.target.value)} />
+              <small>Par exemple 120, ou -50 pour retirer.</small>
+            </label>
+            <label className="adm-field">
+              <span>Motif, visible par le client</span>
+              <input required value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <div className="adm-actions">
+              <button className="adm-primary">Appliquer</button>
+            </div>
+          </form>
+          <p>
+            {member.history.slice(0, 20).map((h, i) => (
+              <span key={`${h.at}/${i}`}>
+                {dateTime(h.at)} · {h.label} · {h.points > 0 ? "+" : ""}
+                {h.points}
+                <br />
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
+      <div className="adm-panel adm-list">
+        <h2>Récompenses à remettre</h2>
+        {pending.length === 0 && <p className="adm-empty">Aucune récompense en attente.</p>}
+        {pending.map((r) => (
+          <div key={r.id} className="adm-row">
+            <span>
+              <b>
+                {r.title} · {r.points} points
+              </b>
+              <small>
+                Code {r.code} · {dateTime(r.created_at)}
+              </small>
+            </span>
+            <div className="adm-actions">
+              <button className="adm-primary" onClick={() => void setStatus(r.id, "utilisee")}>
+                Remise
+              </button>
+              <button
+                className="adm-secondary"
+                onClick={() => {
+                  if (window.confirm("Annuler cette récompense et rendre les points au client ?")) {
+                    void setStatus(r.id, "annulee")
+                  }
+                }}
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </>
   )
@@ -932,7 +1298,6 @@ function ShopifyLinks() {
     ["Collections et maisons", `${SHOP}/collections`],
         ["Clients", `${SHOP}/customers`],
     ["Codes promotionnels", `${SHOP}/discounts`],
-    ["Cartes cadeaux", `${SHOP}/gift_cards`],
     ["Livraison et transporteurs", `${SHOP}/settings/shipping`],
   ]
   return (
@@ -1022,6 +1387,8 @@ const tabs = [
   "Événements VIP",
   "Annonces",
   "Récompenses",
+  "Fidélité clients",
+  "Cartes cadeaux",
   "Demandes de suppression",
   "Réglages",
   "Shopify",
@@ -1091,6 +1458,8 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Créneaux" && <Slots />}
         {tab === "Alertes sorties" && <Alerts />}
         {tab === "Commandes" && <Orders />}
+        {tab === "Fidélité clients" && <LoyaltyMembers />}
+        {tab === "Cartes cadeaux" && <GiftCards />}
         {tab === "Demandes de suppression" && <DeletionRequests />}
         {tab === "Réglages" && <SettingsPanel />}
         {tab === "Shopify" && <ShopifyLinks />}

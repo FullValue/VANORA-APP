@@ -1,124 +1,13 @@
-// Appelée par Stripe après un paiement réussi : enregistre la commande, que Vanora suit dans l'admin.
+// Appelée par Stripe après un paiement réussi : enregistre la commande, que Vanora suit dans l'admin,
+// ou émet la carte cadeau achetée.
 // Si SHOPIFY_ADMIN_TOKEN est renseigné, la commande est aussi créée dans Shopify pour décompter le stock.
 // Déploiement : supabase functions deploy stripe-webhook --no-verify-jwt
 import Stripe from "npm:stripe@17"
 import { createClient } from "npm:@supabase/supabase-js@2"
+import { finishOrder } from "../_shared/order.ts"
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!)
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
-
-const money = (amount: number) => ({
-  shopMoney: { amount: amount.toFixed(2), currencyCode: "EUR" },
-})
-
-async function createShopifyOrder(
-  // deno-lint-ignore no-explicit-any
-  payload: any,
-  amountCents: number,
-  intentId: string,
-  test: boolean,
-) {
-  const { address, lines, shipping, discount } = payload
-  const shippingAddress = {
-    firstName: address.firstName,
-    lastName: address.lastName,
-    address1: address.address1,
-    address2: address.address2,
-    zip: address.zip,
-    city: address.city,
-    countryCode: address.countryCode,
-    phone: address.phone,
-  }
-  // Point relais : le colis part à l'adresse du point, le client reste le destinataire
-  const relay = shipping.relayPoint
-  const deliveryAddress = relay
-    ? {
-        firstName: address.firstName,
-        lastName: address.lastName,
-        company: relay.name,
-        address1: relay.address1,
-        zip: relay.zip,
-        city: relay.city,
-        countryCode: relay.countryCode,
-        phone: address.phone,
-      }
-    : shippingAddress
-  const order: Record<string, unknown> = {
-    currency: "EUR",
-    email: address.email,
-    phone: address.phone,
-    lineItems: lines.map((l: { merchandiseId: string; quantity: number }) => ({
-      variantId: l.merchandiseId,
-      quantity: l.quantity,
-    })),
-    customer: {
-      toUpsert: {
-        email: address.email,
-        firstName: address.firstName,
-        lastName: address.lastName,
-      },
-    },
-    // Retrait en boutique : rien à expédier, seule l'adresse de facturation est utile
-    ...(shipping.pickup ? {} : { shippingAddress: deliveryAddress, billingAddress: shippingAddress }),
-    shippingLines: [{ title: shipping.title, code: shipping.code, priceSet: money(shipping.price) }],
-    financialStatus: "PAID",
-    taxesIncluded: true,
-    transactions: [
-      {
-        kind: "SALE",
-        status: "SUCCESS",
-        gateway: "Stripe",
-        authorizationCode: intentId,
-        test,
-        amountSet: money(amountCents / 100),
-      },
-    ],
-    tags: ["app-vanora"],
-    note: [`Paiement Stripe ${intentId}`, relay && `Point Relais Mondial Relay n° ${relay.id} (${relay.name})`]
-      .filter(Boolean)
-      .join("\n"),
-    test,
-  }
-  if (discount) {
-    order.discountCode = {
-      itemFixedDiscountCode: { code: discount.code, amountSet: money(discount.amount) },
-    }
-  }
-  const res = await fetch(
-    `https://${Deno.env.get("SHOPIFY_STORE_DOMAIN")}/admin/api/2026-10/graphql.json`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Shopify-Access-Token": Deno.env.get("SHOPIFY_ADMIN_TOKEN")!,
-      },
-      body: JSON.stringify({
-        query: `mutation CreateOrder($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
-          orderCreate(order: $order, options: $options) {
-            order { id name }
-            userErrors { field message }
-          }
-        }`,
-        variables: {
-          order,
-          options: {
-            // Le client a déjà payé : la commande doit exister, même si le stock vient de tomber à zéro
-            inventoryBehaviour: "DECREMENT_IGNORING_POLICY",
-            // Stripe envoie déjà le reçu au client
-            sendReceipt: false,
-            sendFulfillmentReceipt: false,
-          },
-        },
-      }),
-    },
-  )
-  const body = await res.json()
-  const result = body.data?.orderCreate
-  if (!res.ok || body.errors?.length || result?.userErrors?.length || !result?.order) {
-    throw new Error(JSON.stringify(body.errors ?? result?.userErrors ?? res.status))
-  }
-  return result.order as { id: string; name: string }
-}
 
 Deno.serve(async (req) => {
   let event: Stripe.Event
@@ -169,25 +58,20 @@ Deno.serve(async (req) => {
       : new Response("déjà traité")
   }
 
-  // Une écriture perdue ferait disparaître une commande payée : l'échec doit faire rappeler Stripe
-  const save = async (fields: Record<string, unknown>) => {
-    const { error } = await db.from("checkouts").update(fields).eq("id", checkoutId)
-    if (error) throw new Error(error.message)
-  }
-
   try {
-    if (intent.amount_received !== claimed.amount_cents) {
-      throw new Error(`Montant reçu ${intent.amount_received}, attendu ${claimed.amount_cents}`)
+    // La part réglée par carte cadeau ne passe pas par Stripe
+    const expected = claimed.amount_cents - (claimed.gift_card_cents ?? 0)
+    if (intent.amount_received !== expected) {
+      throw new Error(`Montant reçu ${intent.amount_received}, attendu ${expected}`)
     }
-    // La commande est visible par Vanora et le client dès maintenant, même si Shopify échoue ensuite
-    await save({
-      order_code: claimed.order_code ?? `VN-${checkoutId.replaceAll("-", "").slice(0, 8).toUpperCase()}`,
-      order_status: claimed.order_status ?? "confirmee",
-    })
-    const order = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
-      ? await createShopifyOrder(claimed.payload, claimed.amount_cents, intent.id, !intent.livemode)
-      : null
-    await save({ status: "commandee", shopify_order: order?.name ?? null })
+    if (claimed.payload.kind === "gift_card") {
+      const { error: issueError } = await db.rpc("issue_gift_card", { p_checkout: checkoutId })
+      if (issueError) throw new Error(issueError.message)
+      const { error: saveError } = await db.from("checkouts").update({ status: "commandee" }).eq("id", checkoutId)
+      if (saveError) throw new Error(saveError.message)
+    } else {
+      await finishOrder(db, claimed, intent.id, !intent.livemode)
+    }
     return new Response("ok")
   } catch (error) {
     // Commande enregistrée mais absente de Shopify : signalée dans l'admin, et Stripe réessaiera

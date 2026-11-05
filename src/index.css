@@ -1395,3 +1395,26 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .booking-card small { margin-top: 4px; font-size: 10px; letter-spacing: .08em; color: var(--muted); }
 .loyalty-balance { margin: 8px 0 16px; text-align: center; font-size: 14px; }
 .loyalty-balance b { font-size: 34px; font-weight: 500; }
+
+/* Fidélité : numéro de membre, échanges et historique */
+.member-pass { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; margin: 14px 0; padding: 14px; border-radius: 12px; background: #f6f2ec; }
+.member-pass > div { display: grid; gap: 4px; min-width: 0; }
+.member-pass b { font-size: 15px; letter-spacing: .04em; overflow-wrap: anywhere; }
+.member-pass small { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.qr-code { width: 96px; height: 96px; padding: 4px; border-radius: 8px; background: #fff; color: #1f1d1a; }
+.reward-card > button.reward-redeem { padding: 8px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; text-decoration: none; white-space: nowrap; }
+.reward-card > button.reward-redeem:disabled { opacity: .35; }
+.loyalty-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--soft-line); font-size: 13px; }
+.loyalty-line > div { display: grid; gap: 3px; min-width: 0; }
+.loyalty-line small { color: var(--muted); font-size: 11px; }
+
+/* Carte cadeau : code remis au client */
+.gift-ticket { display: grid; gap: 8px; margin: 12px 0; padding: 16px; border: 1px solid var(--soft-line); border-radius: 12px; font-size: 13px; }
+.gift-ticket-code { font-size: 16px; letter-spacing: .05em; overflow-wrap: anywhere; user-select: all; }
+.gift-ticket-actions { display: flex; flex-wrap: wrap; gap: 16px; }
+.gift-purchased { display: grid; gap: 10px; justify-items: center; text-align: center; padding: 24px 0; }
+.gift-purchased .gift-ticket { width: 100%; text-align: left; }
+.gift-page textarea { width: 100%; }
+.adm-order-head em { flex: none; padding: 3px 9px; border-radius: 99px; background: #eee9df; font-style: normal; font-size: 11px; color: var(--muted); }
+.adm-order-head em.is-on { background: #e4ecdc; color: #48612f; }
+.adm-row .adm-actions { flex: none; margin: 0; }

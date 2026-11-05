@@ -24,19 +24,26 @@ import {
   type JournalArticle,
   type JournalCategory,
 } from "./data/journal"
+import qrcode from "qrcode-generator"
 import Admin from "./admin/Admin"
 import {
   addLaunchAlert,
   adminSession,
   bookSlot,
+  fetchGiftCardForCheckout,
+  lookupGiftCard,
   requestAccountDeletion,
   useContent,
   type Experience,
+  type GiftCardRow,
+  type Settings,
   type Launch as LaunchRow,
 } from "./backend"
 import { useCart } from "./commerce/cart"
 import {
+  buyGiftCard,
   getQuote,
+  giftCardShare,
   inAppPayment,
   openExternalCheckout,
   payInApp,
@@ -53,8 +60,10 @@ import {
   customerSignUp,
   findOrder,
   markNotificationsRead,
+  redeemLoyaltyReward,
   rememberBooking,
   rememberCheckout,
+  rememberGiftPurchase,
   notificationsLastRead,
   sendPasswordReset,
   signOut,
@@ -825,7 +834,7 @@ function Home({
   const openSearch = useContext(SearchContext)
   const experience = experiences[0]
   const launch = launches[0]
-  const gift = giftProduct()
+  const gift = giftAmounts(settings).length > 0
   return (
     <>
       <main>
@@ -1401,10 +1410,10 @@ function Shop({
     setInStock(false)
     setSort("")
   }
-  const { experiences } = useContent()
+  const { experiences, settings: shopSettings } = useContent()
   const inserts = (query || filtersActive ? [] : shopInserts(collection, list)).filter(
     (i) =>
-      (i.kind !== "gift" || giftProduct()) &&
+      (i.kind !== "gift" || giftAmounts(shopSettings).length > 0) &&
       (i.kind !== "experience" || experiences.length > 0),
   )
   const current = query
@@ -2542,7 +2551,9 @@ function Cart({
               )}
               <p>
                 {shopifyConfigured
-                  ? "Paiement sécurisé par Shopify. Code promo et carte cadeau à saisir à l’étape suivante."
+                  ? inAppPayment
+                    ? "Paiement sécurisé par Stripe. Code promo et carte cadeau à saisir à l’étape suivante."
+                    : "Paiement sécurisé par Shopify. Code promo à saisir à l’étape suivante."
                   : "La boutique n’est pas encore connectée : aucune commande ne peut être passée."}
               </p>
             </div>
@@ -2579,6 +2590,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
     phone: customer?.phone ?? "",
   })
   const [code, setCode] = useState("")
+  const [giftCode, setGiftCode] = useState("")
   const [mode, setMode] = useState<FulfillmentMode>("delivery")
   const [quote, setQuote] = useState<Quote | null>(null)
   const [delivery, setDelivery] = useState<string | null>(null)
@@ -2625,7 +2637,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
   }
   const showOptions = () =>
     run(async () => {
-      const next = await getQuote(entries, address, code.trim(), mode)
+      const next = await getQuote(entries, address, code.trim(), mode, giftCode.trim())
       setQuote(next)
       setDelivery(next.options[0]?.handle ?? null)
       setRelayZip(address.zip)
@@ -2637,6 +2649,11 @@ function Payment({ go }: { go: (s: Screen) => void }) {
     })
   const option = quote?.options.find((o) => o.handle === delivery)
   const total = quote && option ? quote.merchandise + option.cost : null
+  const giftCents =
+    total !== null && quote?.giftCardBalanceCents != null
+      ? giftCardShare(Math.round(total * 100), quote.giftCardBalanceCents)
+      : 0
+  const due = total !== null ? (Math.round(total * 100) - giftCents) / 100 : null
   return (
     <>
       <Header
@@ -2722,6 +2739,20 @@ function Payment({ go }: { go: (s: Screen) => void }) {
               }}
             />
           </label>
+          {inAppPayment && (
+            <label>
+              Carte cadeau VANORA (facultatif)
+              <input
+                value={giftCode}
+                autoCapitalize="characters"
+                autoComplete="off"
+                onChange={(e) => {
+                  setGiftCode(e.target.value)
+                  setQuote(null)
+                }}
+              />
+            </label>
+          )}
         </section>
         {!quote && (
           <Button disabled={busy} onClick={showOptions} icon="arrow">
@@ -2785,6 +2816,9 @@ function Payment({ go }: { go: (s: Screen) => void }) {
             {quote.discountRefused && (
               <p className="checkout-error">Ce code promotionnel n’est pas valable pour ce panier.</p>
             )}
+            {quote.giftCardRefused && (
+              <p className="checkout-error">Cette carte cadeau n’est pas valable ou son solde est épuisé.</p>
+            )}
             <div className="summary">
               <div>
                 <span>Articles</span>
@@ -2800,9 +2834,15 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                 <span>{option?.pickup ? "Retrait" : "Livraison"}</span>
                 <span>{option ? (option.cost === 0 ? (option.pickup ? "Gratuit" : "Offerte") : euro(option.cost)) : "—"}</span>
               </div>
+              {giftCents > 0 && (
+                <div>
+                  <span>Carte cadeau</span>
+                  <b>− {euro(giftCents / 100)}</b>
+                </div>
+              )}
               <div className="total">
-                <span>Total TTC</span>
-                <strong>{total !== null ? euro(total) : "—"}</strong>
+                <span>{giftCents > 0 ? "Reste à payer" : "Total TTC"}</span>
+                <strong>{due !== null ? euro(due) : "—"}</strong>
               </div>
             </div>
             <Button
@@ -2817,6 +2857,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                     delivery!,
                     option?.relay ? relayPoint : null,
                     mode,
+                    quote.giftCardBalanceCents != null ? giftCode.trim() : "",
                   )
                   if (checkoutId) {
                     rememberCheckout(checkoutId, address.email)
@@ -2826,7 +2867,13 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                 })
               }
             >
-              {busy ? "Préparation…" : total !== null ? `Payer ${euro(total)}` : "Payer"}
+              {busy
+                ? "Préparation…"
+                : due === 0
+                  ? "Régler avec ma carte cadeau"
+                  : due !== null
+                    ? `Payer ${euro(due)}`
+                    : "Payer"}
             </Button>
             <p className="legal">
               En payant, vous acceptez les{" "}
@@ -3110,6 +3157,12 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
                   <span>Total TTC</span>
                   <b>{euro(Number(order.totalPrice.amount))}</b>
                 </div>
+                {Boolean(order.giftCardCents) && (
+                  <div>
+                    <span>Dont carte cadeau</span>
+                    <span>{euro((order.giftCardCents ?? 0) / 100)}</span>
+                  </div>
+                )}
               </div>
               {order.manualEvents && <RefundRequest order={order} />}
               {order.statusPageUrl && <a
@@ -4055,8 +4108,16 @@ function Account({
       screen: "favorites",
       note: favoriteCount > 0 ? `${favoriteCount} parfum${favoriteCount > 1 ? "s" : ""}` : "Aucun pour l’instant",
     },
-    ...(giftProduct()
-      ? [{ icon: "gift" as const, label: "Cartes cadeaux", note: "Offrir", screen: "gift" as const }]
+    ...(giftAmounts(shop).length > 0 || ordersState.giftCards.length > 0
+      ? [{
+          icon: "gift" as const,
+          label: "Cartes cadeaux",
+          note:
+            ordersState.giftCards.length > 0
+              ? `${ordersState.giftCards.length} carte${ordersState.giftCards.length > 1 ? "s" : ""}`
+              : "Offrir",
+          screen: "gift" as const,
+        }]
       : []),
   ]
   const settings: { icon: IconName; label: string; note?: string; screen?: Screen }[] = [
@@ -4114,9 +4175,9 @@ function Account({
                 <span>PROGRAMME DE FIDÉLITÉ</span>
                 <Icon name="arrow" size={16} />
               </span>
-              {ordersState.loyaltyPoints != null && (
+              {ordersState.loyalty && (
                 <span className="account-pass-points">
-                  <b>{ordersState.loyaltyPoints}</b> pts
+                  <b>{ordersState.loyalty.points}</b> pts
                 </span>
               )}
             </button>
@@ -4297,9 +4358,48 @@ function LoyaltyCard({ name }: { name: string | null }) {
   )
 }
 
+// QR code dessiné en vecteurs : net à toutes les tailles, sans image à télécharger
+function QrCode({ value }: { value: string }) {
+  const qr = qrcode(0, "M")
+  qr.addData(value)
+  qr.make()
+  const size = qr.getModuleCount()
+  let path = ""
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (qr.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`
+    }
+  }
+  return (
+    <svg className="qr-code" viewBox={`-2 -2 ${size + 4} ${size + 4}`} role="img" aria-label={`QR code ${value}`}>
+      <path d={path} fill="currentColor" />
+    </svg>
+  )
+}
+
+const redemptionLabels = {
+  en_attente: "À présenter en boutique",
+  utilisee: "Utilisée",
+  annulee: "Annulée",
+}
+
 function Loyalty({ go }: { go: (s: Screen) => void }) {
   const { settings, rewards, loaded } = useContent()
-  const { customerName, customer, loyaltyPoints } = useOrders()
+  const { customerName, customer, loyalty } = useOrders()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const redeem = async (reward: { id: string; title: string; points: number | null }) => {
+    if (!window.confirm(`Échanger ${reward.points} points contre « ${reward.title} » ?`)) return
+    setBusy(reward.id)
+    setError(null)
+    try {
+      await redeemLoyaltyReward(reward.id)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "L’échange a échoué. Merci de réessayer.")
+    } finally {
+      setBusy(null)
+    }
+  }
   return (
     <>
       <Header
@@ -4313,10 +4413,20 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
           <p className="orders-message">Le programme de fidélité n’est pas disponible pour le moment.</p>
         )}
         {settings.loyalty_enabled && <LoyaltyCard name={customerName} />}
-        {settings.loyalty_enabled && customer && loyaltyPoints != null && (
-          <p className="loyalty-balance">
-            <b>{loyaltyPoints}</b> point{loyaltyPoints > 1 ? "s" : ""}
-          </p>
+        {settings.loyalty_enabled && customer && loyalty && (
+          <>
+            <p className="loyalty-balance">
+              <b>{loyalty.points}</b> point{loyalty.points > 1 ? "s" : ""}
+            </p>
+            <section className="member-pass">
+              <QrCode value={loyalty.member_code} />
+              <div>
+                <span className="eyebrow">VOTRE NUMÉRO DE MEMBRE</span>
+                <b>{loyalty.member_code}</b>
+                <small>Présentez-le en boutique pour cumuler vos points sur vos achats.</small>
+              </div>
+            </section>
+          </>
         )}
         {settings.loyalty_enabled && !customer && (
           <Button variant="outline" onClick={() => go("auth")}>
@@ -4329,6 +4439,11 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         {settings.loyalty_enabled && rewards.length > 0 && (
           <>
             <SectionTitle eyebrow="VOS AVANTAGES" title="Récompenses" />
+            {error && (
+              <p className="checkout-error" role="alert">
+                {error}
+              </p>
+            )}
             {rewards.map((reward) => (
               <article className="reward-card" key={reward.id}>
                 <div className="reward-icon">
@@ -4338,7 +4453,57 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
                   {reward.points != null && <span>{reward.points} POINTS</span>}
                   <h3>{reward.title}</h3>
                   {reward.description && <p>{reward.description}</p>}
+                  {reward.credit_euros != null && (
+                    <p>Un avoir de {euro(Number(reward.credit_euros))}, utilisable au paiement.</p>
+                  )}
                 </div>
+                {customer && loyalty && reward.points != null && reward.points > 0 && (
+                  <button
+                    className="reward-redeem"
+                    disabled={busy !== null || loyalty.points < reward.points}
+                    onClick={() => void redeem(reward)}
+                  >
+                    {busy === reward.id ? "…" : "Échanger"}
+                  </button>
+                )}
+              </article>
+            ))}
+          </>
+        )}
+        {settings.loyalty_enabled && loyalty && loyalty.redemptions.length > 0 && (
+          <>
+            <SectionTitle title="Mes récompenses" />
+            {loyalty.redemptions.map((r) => (
+              <article className="loyalty-line" key={r.id}>
+                <div>
+                  <b>{r.title}</b>
+                  <small>
+                    {r.gift_code ? "Avoir disponible dans vos cartes cadeaux" : redemptionLabels[r.status]}
+                    {r.status === "en_attente" && ` · code ${r.code}`}
+                  </small>
+                </div>
+                {r.gift_code && (
+                  <button className="inline-link" onClick={() => go("gift")}>
+                    Voir
+                  </button>
+                )}
+              </article>
+            ))}
+          </>
+        )}
+        {settings.loyalty_enabled && loyalty && loyalty.history.length > 0 && (
+          <>
+            <SectionTitle title="Historique des points" />
+            {loyalty.history.map((h, i) => (
+              <article className="loyalty-line" key={`${h.at}/${i}`}>
+                <div>
+                  <b>{h.label}</b>
+                  <small>{orderDate(h.at)}</small>
+                </div>
+                <strong>
+                  {h.points > 0 ? "+" : "−"}
+                  {Math.abs(h.points)}
+                </strong>
               </article>
             ))}
           </>
@@ -4468,15 +4633,121 @@ function GiftCard({
   )
 }
 
-// Une carte cadeau créée dans Shopify apparaît ici toute seule ; sinon l'entrée reste masquée
-const giftProduct = () =>
-  catalogue.products.find((p) => (p as { isGiftCard?: boolean }).isGiftCard)
+// Montants réglés par Vanora dans l'admin ; sans montant, l'offre reste masquée
+const giftAmounts = (settings: Pick<Settings, "gift_cards_enabled" | "gift_card_amounts">) =>
+  settings.gift_cards_enabled
+    ? String(settings.gift_card_amounts ?? "")
+        .split(/[^0-9]+/)
+        .map(Number)
+        .filter((n) => n > 0)
+    : []
+
+const formatGiftCode = (code: string) =>
+  `${code.slice(0, 2)}-${(code.slice(2).match(/.{1,4}/g) ?? []).join("-")}`
+
+function GiftCardTicket({ card }: { card: GiftCardRow }) {
+  const [copied, setCopied] = useState(false)
+  const code = formatGiftCode(card.code)
+  const usable = card.status === "active" && (!card.expires_at || card.expires_at > new Date().toISOString())
+  return (
+    <article className="gift-ticket">
+      <span className="eyebrow">
+        {card.origin === "recompense" ? "AVOIR FIDÉLITÉ" : "CARTE CADEAU"}
+        {card.recipient_name && ` · POUR ${card.recipient_name.toUpperCase()}`}
+      </span>
+      <b className="gift-ticket-code">{code}</b>
+      <p>
+        Solde : <strong>{euro(card.balance_cents / 100)}</strong> sur {euro(card.initial_cents / 100)}
+        {card.expires_at && ` · valable jusqu’au ${orderDate(card.expires_at)}`}
+      </p>
+      {!usable && <p className="checkout-error">Cette carte n’est plus utilisable.</p>}
+      <div className="gift-ticket-actions">
+        <button
+          className="inline-link"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(code)
+              setCopied(true)
+            } catch {
+              setCopied(false)
+            }
+          }}
+        >
+          {copied ? "Code copié" : "Copier le code"}
+        </button>
+        <a
+          className="inline-link"
+          href={`mailto:?subject=${encodeURIComponent("Votre carte cadeau VANORA")}&body=${encodeURIComponent(
+            `Voici votre carte cadeau VANORA de ${euro(card.balance_cents / 100)} : ${code}\n\nÀ saisir au moment du paiement dans l’app VANORA.`,
+          )}`}
+        >
+          Envoyer par e-mail
+        </a>
+      </div>
+    </article>
+  )
+}
+
+// La carte est émise par le serveur dès que Stripe confirme le paiement, en quelques secondes
+function GiftPurchased({ checkoutId, email }: { checkoutId: string; email: string }) {
+  const [card, setCard] = useState<GiftCardRow | null>(null)
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    let tries = 0
+    const timer = window.setInterval(async () => {
+      tries += 1
+      if (tries > 20) setLate(true)
+      if (tries > 40) window.clearInterval(timer)
+      const found = await fetchGiftCardForCheckout(checkoutId, email).catch(() => null)
+      if (found) {
+        setCard(found)
+        window.clearInterval(timer)
+      }
+    }, 3000)
+    return () => window.clearInterval(timer)
+  }, [checkoutId, email])
+  return (
+    <section className="gift-purchased">
+      <div className="success-icon">
+        <Icon name="check" size={30} />
+      </div>
+      <span className="eyebrow">PAIEMENT CONFIRMÉ</span>
+      {card ? (
+        <>
+          <h1>Votre carte est prête.</h1>
+          <p>Gardez bien ce code : il sert à régler une commande dans l’app VANORA.</p>
+          <GiftCardTicket card={card} />
+        </>
+      ) : (
+        <>
+          <h1>Votre carte arrive…</h1>
+          <p>
+            {late
+              ? "L’émission prend plus de temps que prévu. Votre carte apparaîtra sur cet écran dès qu’elle sera prête. En cas de doute, contactez VANORA avec votre reçu."
+              : "Encore quelques secondes."}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
 
 function Gift({ go }: { go: (s: Screen) => void }) {
-  const product = giftProduct()
-  const cart = useCart()
-  const [index, setIndex] = useState(0)
-  const variant = product?.variants[index] ?? product?.variants[0]
+  const { settings, loaded } = useContent()
+  const { customer, giftCards } = useOrders()
+  const amounts = giftAmounts(settings)
+  const [amount, setAmount] = useState<number | null>(null)
+  const [email, setEmail] = useState(customer?.email ?? "")
+  const [firstName, setFirstName] = useState(customer?.firstName ?? "")
+  const [lastName, setLastName] = useState(customer?.lastName ?? "")
+  const [recipientName, setRecipientName] = useState("")
+  const [message, setMessage] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [purchase, setPurchase] = useState<{ checkoutId: string; email: string } | null>(null)
+  const [checkCode, setCheckCode] = useState("")
+  const [checkResult, setCheckResult] = useState<string | null>(null)
+  const chosen = amount ?? amounts[0] ?? null
   return (
     <>
       <Header
@@ -4486,38 +4757,147 @@ function Gift({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page gift-page">
-        {!product || !variant ? (
-          <p className="orders-message">Les cartes cadeaux ne sont pas disponibles pour le moment.</p>
+        {purchase ? (
+          <GiftPurchased checkoutId={purchase.checkoutId} email={purchase.email} />
         ) : (
           <>
-            <div className="gift-stage">
-              <GiftCard amount={euro(variant.price)} />
-            </div>
-            <section className="form-section">
-              <h2>Choisissez votre montant</h2>
-              <div className="choice-row gift-amounts">
-                {product.variants.map((v, i) => (
-                  <button
-                    key={v.label}
-                    className={i === index ? "choice selected" : "choice"}
-                    disabled={!v.available}
-                    onClick={() => setIndex(i)}
-                  >
-                    {euro(v.price)}
-                  </button>
+            {loaded && amounts.length === 0 && (
+              <p className="orders-message">Les cartes cadeaux ne sont pas en vente pour le moment.</p>
+            )}
+            {chosen !== null && (
+              <>
+                <div className="gift-stage">
+                  <GiftCard
+                    amount={euro(chosen)}
+                    to={recipientName || undefined}
+                    message={message || undefined}
+                    from={firstName || undefined}
+                  />
+                </div>
+                <form
+                  className="form-section"
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    setBusy(true)
+                    setError(null)
+                    try {
+                      const checkoutId = await buyGiftCard({
+                        amount: chosen,
+                        address: { email, firstName, lastName },
+                        recipientName,
+                        message,
+                      })
+                      if (checkoutId) {
+                        rememberGiftPurchase(checkoutId, email)
+                        setPurchase({ checkoutId, email: email.trim().toLowerCase() })
+                      }
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Le paiement n’a pas abouti.")
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                >
+                  <h2>Choisissez votre montant</h2>
+                  <div className="choice-row gift-amounts">
+                    {amounts.map((value) => (
+                      <button
+                        type="button"
+                        key={value}
+                        className={value === chosen ? "choice selected" : "choice"}
+                        aria-pressed={value === chosen}
+                        onClick={() => setAmount(value)}
+                      >
+                        {euro(value)}
+                      </button>
+                    ))}
+                  </div>
+                  <h2>Pour qui ?</h2>
+                  <label>
+                    Prénom du destinataire (facultatif)
+                    <input maxLength={100} value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
+                  </label>
+                  <label>
+                    Votre message (facultatif)
+                    <textarea maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
+                  </label>
+                  <h2>Vos coordonnées</h2>
+                  <label>
+                    Adresse e-mail
+                    <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  </label>
+                  <div className="two-cols">
+                    <label>
+                      Prénom
+                      <input required autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+                    </label>
+                    <label>
+                      Nom
+                      <input required autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                    </label>
+                  </div>
+                  {error && (
+                    <p className="checkout-error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  {inAppPayment ? (
+                    <Button type="submit" disabled={busy} icon="arrow">
+                      {busy ? "Préparation…" : `Payer ${euro(chosen)}`}
+                    </Button>
+                  ) : (
+                    <p className="orders-message">L’achat d’une carte cadeau se fait depuis l’app mobile.</p>
+                  )}
+                  <p className="legal">
+                    Le code s’affiche ici après le paiement. Il s’utilise dans l’app VANORA, pas sur le site.
+                  </p>
+                </form>
+              </>
+            )}
+            {giftCards.length > 0 && (
+              <>
+                <SectionTitle title="Mes cartes" />
+                {giftCards.map((card) => (
+                  <GiftCardTicket key={card.code} card={card} />
                 ))}
-              </div>
-              <Button
-                disabled={!variant.available}
-                onClick={() => {
-                  cart.add(product.handle, variant.label)
-                  go("cart")
-                }}
-                icon="arrow"
-              >
-                Ajouter au panier · {euro(variant.price)}
+              </>
+            )}
+            <form
+              className="form-section"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                setCheckResult(null)
+                try {
+                  const found = await lookupGiftCard(checkCode)
+                  setCheckResult(
+                    found
+                      ? `Solde disponible : ${euro(found.balance_cents / 100)}${found.expires_at ? `, jusqu’au ${orderDate(found.expires_at)}` : ""}.`
+                      : "Cette carte n’est pas valable.",
+                  )
+                } catch (err) {
+                  setCheckResult(err instanceof Error ? err.message : "La vérification a échoué.")
+                }
+              }}
+            >
+              <h2>Vérifier le solde d’une carte</h2>
+              <label>
+                Code de la carte
+                <input
+                  required
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  value={checkCode}
+                  onChange={(e) => {
+                    setCheckCode(e.target.value)
+                    setCheckResult(null)
+                  }}
+                />
+              </label>
+              {checkResult && <p role="status">{checkResult}</p>}
+              <Button type="submit" variant="outline">
+                Vérifier
               </Button>
-            </section>
+            </form>
           </>
         )}
       </main>

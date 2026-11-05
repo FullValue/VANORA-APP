@@ -42,6 +42,15 @@ export type Quote = {
   discountCode: string | null
   discountRefused: boolean
   options: DeliveryOption[]
+  giftCardBalanceCents: number | null
+  giftCardRefused: boolean
+}
+
+// Même règle que le serveur : Stripe refuse moins de 50 centimes, la carte laisse ce minimum
+export const giftCardShare = (totalCents: number, balanceCents: number) => {
+  const share = Math.min(totalCents, balanceCents)
+  const rest = totalCents - share
+  return rest > 0 && rest < 50 ? Math.max(totalCents - 50, 0) : share
 }
 
 const toLines = (entries: CartEntry[]) =>
@@ -54,6 +63,7 @@ export function getQuote(
   address: ShippingAddress,
   discountCode: string,
   mode: FulfillmentMode,
+  giftCardCode: string,
 ) {
   return invokeFunction<Quote>("checkout", {
     action: "quote",
@@ -61,6 +71,7 @@ export function getQuote(
     lines: toLines(entries),
     address,
     discountCode,
+    giftCardCode,
   })
 }
 
@@ -71,27 +82,7 @@ export async function findRelayPoints(zip: string, countryCode: string) {
 
 let initialized = false
 
-// Renvoie la référence du paiement si le client a payé, rien s'il a fermé la fiche
-export async function payInApp(
-  entries: CartEntry[],
-  address: ShippingAddress,
-  discountCode: string,
-  deliveryHandle: string,
-  relayPoint: RelayPoint | null,
-  mode: FulfillmentMode,
-): Promise<string | null> {
-  const { clientSecret, checkoutId } = await invokeFunction<{
-    clientSecret: string
-    checkoutId: string
-  }>("checkout", {
-    action: "pay",
-    mode,
-    lines: toLines(entries),
-    address,
-    discountCode,
-    deliveryHandle,
-    relayPoint,
-  })
+async function presentSheet(clientSecret: string) {
   if (!initialized) {
     await Stripe.initialize({ publishableKey: publishableKey! })
     initialized = true
@@ -110,7 +101,61 @@ export async function payInApp(
   if (paymentResult === PaymentSheetEventsEnum.Failed) {
     throw new Error("Le paiement a échoué. Aucun montant n’a été débité.")
   }
-  return paymentResult === PaymentSheetEventsEnum.Completed ? checkoutId : null
+  return paymentResult === PaymentSheetEventsEnum.Completed
+}
+
+// Achat d'une carte cadeau : renvoie la référence du paiement, rien si le client a fermé la fiche
+export async function buyGiftCard(input: {
+  amount: number
+  address: Pick<ShippingAddress, "email" | "firstName" | "lastName">
+  recipientName: string
+  message: string
+}): Promise<string | null> {
+  const { clientSecret, checkoutId } = await invokeFunction<{ clientSecret: string; checkoutId: string }>(
+    "checkout",
+    { action: "gift_buy", ...input },
+  )
+  return (await presentSheet(clientSecret)) ? checkoutId : null
+}
+
+// Renvoie la référence du paiement si le client a payé, rien s'il a fermé la fiche
+export async function payInApp(
+  entries: CartEntry[],
+  address: ShippingAddress,
+  discountCode: string,
+  deliveryHandle: string,
+  relayPoint: RelayPoint | null,
+  mode: FulfillmentMode,
+  giftCardCode: string,
+): Promise<string | null> {
+  const { clientSecret, checkoutId } = await invokeFunction<{
+    clientSecret: string | null
+    checkoutId: string
+  }>("checkout", {
+    action: "pay",
+    mode,
+    lines: toLines(entries),
+    address,
+    discountCode,
+    deliveryHandle,
+    relayPoint,
+    giftCardCode,
+  })
+  // Tout est réglé par la carte cadeau : la commande est déjà enregistrée
+  if (!clientSecret) return checkoutId
+  // Paiement non abouti : le montant revient tout de suite sur la carte. Sinon, le serveur le rend sous 30 minutes.
+  const giveBack = () =>
+    giftCardCode
+      ? invokeFunction("checkout", { action: "cancel", checkoutId, email: address.email }).catch(() => null)
+      : Promise.resolve(null)
+  try {
+    if (await presentSheet(clientSecret)) return checkoutId
+  } catch (error) {
+    await giveBack()
+    throw error
+  }
+  await giveBack()
+  return null
 }
 
 // Sans Stripe configuré, le paiement passe par la page sécurisée de la boutique

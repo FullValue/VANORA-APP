@@ -3,13 +3,18 @@ import { App as NativeApp } from "@capacitor/app"
 import { Capacitor } from "@capacitor/core"
 import type { User } from "@supabase/supabase-js"
 import {
-  fetchLoyaltyPoints,
+  fetchGiftCardForCheckout,
+  fetchLoyalty,
   fetchMyBookings,
+  fetchMyGiftCards,
   fetchMyOrders,
+  redeemReward,
   requestRefund,
   supabase,
   trackBooking,
   trackOrder,
+  type GiftCardRow,
+  type Loyalty,
   type MyBooking,
 } from "../backend"
 import {
@@ -26,6 +31,7 @@ const AUTH_RETURN = "shop.96571490650.app://auth"
 const LAST_READ_KEY = "vanora.notifications.read.v1"
 const GUESTS_KEY = "vanora.guest.orders.v1"
 const GUEST_BOOKINGS_KEY = "vanora.guest.bookings.v1"
+const GUEST_GIFTS_KEY = "vanora.guest.gifts.v1"
 
 export type CustomerProfile = {
   firstName: string
@@ -44,7 +50,8 @@ export type OrdersState = {
   status: "unavailable" | "signedOut" | "loading" | "ready" | "error"
   orders: CustomerOrder[]
   bookings: MyBooking[]
-  loyaltyPoints: number | null
+  loyalty: Loyalty | null
+  giftCards: GiftCardRow[]
   notifications: OrderNotification[]
   unread: number
   customerName: string | null
@@ -81,7 +88,8 @@ let state: OrdersState = {
   status: supabase ? "loading" : "unavailable",
   orders: [],
   bookings: [],
-  loyaltyPoints: null,
+  loyalty: null,
+  giftCards: [],
   notifications: [],
   unread: 0,
   customerName: null,
@@ -173,6 +181,50 @@ async function refreshBookings() {
   })
 }
 
+type GuestGift = { checkoutId: string; email: string }
+
+const guestGifts = (): GuestGift[] => {
+  try {
+    const stored = JSON.parse(safe.get(GUEST_GIFTS_KEY) ?? "[]")
+    return Array.isArray(stored) ? stored.filter((r) => r?.checkoutId && r?.email) : []
+  } catch {
+    return []
+  }
+}
+
+async function refreshGiftCards() {
+  const who = state.customer?.email
+  const [mine, ...guests] = await Promise.allSettled([
+    state.customer ? fetchMyGiftCards() : Promise.resolve([]),
+    ...guestGifts().map((r) => fetchGiftCardForCheckout(r.checkoutId, r.email)),
+  ])
+  if (accountChanged(who)) return
+  const own = mine.status === "fulfilled" ? (mine.value as GiftCardRow[]) : []
+  const found = guests.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value as GiftCardRow] : []))
+  const seen = new Set<string>()
+  setOrdersState({
+    giftCards: [...own, ...found]
+      .filter((c) => !seen.has(c.code) && Boolean(seen.add(c.code)))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+  })
+}
+
+// Après l'achat d'une carte : un client connecté la retrouve par son compte
+export function rememberGiftPurchase(checkoutId: string, email: string) {
+  if (!state.customer) {
+    const others = guestGifts().filter((r) => r.checkoutId !== checkoutId)
+    safe.set(GUEST_GIFTS_KEY, JSON.stringify([...others, { checkoutId, email: email.trim().toLowerCase() }]))
+  }
+  for (const delay of [3000, 8000, 20000]) {
+    setTimeout(() => void refreshGiftCards(), delay)
+  }
+}
+
+export async function redeemLoyaltyReward(rewardId: string) {
+  setOrdersState({ loyalty: await redeemReward(rewardId) })
+  await refreshGiftCards()
+}
+
 // Après une réservation : un client connecté la retrouve par son compte
 export function rememberBooking(code: string, email: string) {
   if (!state.customer) {
@@ -186,17 +238,18 @@ export async function refreshOrders() {
   const references = guestReferences()
   const who = state.customer?.email
   void refreshBookings()
+  void refreshGiftCards()
   if (state.customer) {
-    fetchLoyaltyPoints().then(
-      (loyaltyPoints) => {
-        if (!accountChanged(who)) setOrdersState({ loyaltyPoints })
+    fetchLoyalty().then(
+      (loyalty) => {
+        if (!accountChanged(who)) setOrdersState({ loyalty })
       },
       () => {
-        if (!accountChanged(who)) setOrdersState({ loyaltyPoints: null })
+        if (!accountChanged(who)) setOrdersState({ loyalty: null })
       },
     )
   } else {
-    setOrdersState({ loyaltyPoints: null })
+    setOrdersState({ loyalty: null })
   }
   const [mine, ...guests] = await Promise.allSettled([
     state.customer ? fetchMyOrders() : Promise.resolve([]),
@@ -365,8 +418,9 @@ export async function signOut() {
   // Le téléphone peut changer de main : plus aucune commande ni réservation n'y reste
   safe.remove(GUESTS_KEY)
   safe.remove(GUEST_BOOKINGS_KEY)
+  safe.remove(GUEST_GIFTS_KEY)
   guestOrders = []
-  setOrdersState({ bookings: [] })
+  setOrdersState({ bookings: [], giftCards: [] })
   applyUser(null)
   // Sans réseau, Supabase garde la session : le client serait reconnecté à la prochaine ouverture
   const failed = await client().auth.signOut().then(

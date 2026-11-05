@@ -85,6 +85,7 @@ export type Reward = {
   title: string
   points: number | null
   description: string | null
+  credit_euros?: number | null
   position: number
   published: boolean
 }
@@ -119,6 +120,9 @@ export type Settings = {
   relay_enabled?: boolean
   relay_price?: number | null
   relay_free_above?: number | null
+  gift_cards_enabled?: boolean
+  gift_card_amounts?: string | null
+  gift_card_validity_months?: number | null
 }
 
 export type OrderStatus = "confirmee" | "preparation" | "expediee" | "livree" | "annulee"
@@ -127,7 +131,8 @@ export type Checkout = {
   id: string
   email: string
   amount_cents: number
-  status: "en_attente" | "creation" | "commandee" | "erreur"
+  status: "en_attente" | "creation" | "commandee" | "erreur" | "abandonnee"
+  gift_card_cents?: number
   order_code: string | null
   order_status: OrderStatus | null
   refund_requested_at: string | null
@@ -154,6 +159,7 @@ export type Checkout = {
       relayPoint?: { id: string; name: string; address1: string; zip: string; city: string } | null
     }
     discount: { code: string; amount: number } | null
+    giftCard?: { cents: number } | null
   }
 }
 export type DeletionRequest = {
@@ -176,6 +182,9 @@ export type TableName =
   | "articles"
   | "checkouts"
   | "account_deletion_requests"
+  | "gift_cards"
+  | "gift_card_movements"
+  | "reward_redemptions"
 
 export type Row = Record<string, unknown> & { id?: string | number }
 
@@ -502,6 +511,7 @@ export type TrackedOrder = {
       pickup?: boolean
       relayPoint?: { id: string; name: string; city: string } | null
     }
+    giftCard?: { cents: number } | null
   }
 }
 
@@ -540,11 +550,82 @@ export async function trackBooking(code: string, email: string): Promise<MyBooki
   return (data as MyBooking[])[0] ?? null
 }
 
-export async function fetchLoyaltyPoints(): Promise<number | null> {
+export type LoyaltyRedemption = {
+  id: string
+  code: string
+  title: string
+  points: number
+  status: "en_attente" | "utilisee" | "annulee"
+  created_at: string
+  gift_code: string | null
+}
+
+export type Loyalty = {
+  points: number
+  member_code: string
+  history: { at: string; label: string; points: number }[]
+  redemptions: LoyaltyRedemption[]
+}
+
+export async function fetchLoyalty(): Promise<Loyalty | null> {
   if (!supabase) return null
-  const { data, error } = await supabase.rpc("my_loyalty_points")
+  const { data, error } = await supabase.rpc("my_loyalty")
   if (error) throw new Error(error.message)
-  return data as number | null
+  return data as Loyalty | null
+}
+
+const loyaltyMessages: Record<string, string> = {
+  POINTS_INSUFFISANTS: "Vous n’avez pas assez de points pour cette récompense.",
+  RECOMPENSE_INDISPONIBLE: "Cette récompense n’est plus disponible.",
+  FIDELITE_INACTIVE: "Le programme de fidélité n’est pas disponible pour le moment.",
+  CONNEXION_REQUISE: "Connectez-vous pour échanger vos points.",
+}
+
+export async function redeemReward(rewardId: string): Promise<Loyalty> {
+  if (!supabase) throw new Error(loyaltyMessages.FIDELITE_INACTIVE)
+  const { data, error } = await supabase.rpc("redeem_reward", { p_reward_id: rewardId })
+  if (error) {
+    const known = Object.keys(loyaltyMessages).find((key) => error.message.includes(key))
+    throw new Error(known ? loyaltyMessages[known] : "L’échange a échoué. Merci de réessayer.")
+  }
+  return data as Loyalty
+}
+
+export type GiftCardRow = {
+  code: string
+  initial_cents: number
+  balance_cents: number
+  status: "active" | "desactivee"
+  origin: "achat" | "recompense" | "boutique"
+  recipient_name: string | null
+  expires_at: string | null
+  created_at: string
+}
+
+export async function fetchMyGiftCards(): Promise<GiftCardRow[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.rpc("my_gift_cards")
+  if (error) throw new Error(error.message)
+  return data as GiftCardRow[]
+}
+
+export async function fetchGiftCardForCheckout(checkoutId: string, email: string): Promise<GiftCardRow | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc("gift_card_for_checkout", {
+    p_checkout: checkoutId,
+    p_email: email,
+  })
+  if (error) throw new Error(error.message)
+  return (data as GiftCardRow[])[0] ?? null
+}
+
+export async function lookupGiftCard(
+  code: string,
+): Promise<{ code: string; balance_cents: number; expires_at: string | null } | null> {
+  if (!supabase) throw new Error("La vérification n’est pas disponible pour le moment.")
+  const { data, error } = await supabase.rpc("gift_card_lookup", { p_code: code })
+  if (error) throw new Error("La vérification a échoué. Merci de réessayer.")
+  return data[0] ?? null
 }
 
 export async function fetchMyOrders(): Promise<TrackedOrder[]> {
@@ -584,6 +665,59 @@ export async function invokeFunction<T>(name: string, body: Record<string, unkno
 }
 
 // --- Administration : la base refuse elle-même tout accès à un compte non administrateur
+const adminMessages: Record<string, string> = {
+  SOLDE_INSUFFISANT: "Le solde de la carte ne peut pas devenir négatif.",
+  AJUSTEMENT_INVALIDE: "Indiquez un montant et un motif.",
+  MONTANT_INVALIDE: "Indiquez un montant valide.",
+  RECOMPENSE_DEJA_TRAITEE: "Cette récompense a déjà été traitée.",
+  ACCES_REFUSE: "Ce compte n’a pas accès à l’administration.",
+}
+
+async function adminCall<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error("L’administration n’est pas reliée à sa base.")
+  const { data, error } = await supabase.rpc(name, args)
+  if (error) {
+    const known = Object.keys(adminMessages).find((key) => error.message.includes(key))
+    throw new Error(known ? adminMessages[known] : error.message)
+  }
+  return data as T
+}
+
+export type AdminGiftCard = GiftCardRow & {
+  id: string
+  buyer_email: string | null
+  message: string | null
+  note: string | null
+}
+export type GiftCardMovement = {
+  id: string
+  gift_card_id: string
+  amount_cents: number
+  kind: "emission" | "utilisation" | "liberation" | "ajustement"
+  note: string | null
+  created_at: string
+}
+export type AdminRedemption = LoyaltyRedemption & { user_id: string }
+export type AdminMember = Loyalty & {
+  user_id: string
+  email: string
+  first_name: string | null
+  last_name: string | null
+}
+
+export const adminIssueGiftCard = (cents: number, note: string) =>
+  adminCall<string>("admin_issue_gift_card", { p_cents: cents, p_note: note })
+export const adminAdjustGiftCard = (id: string, cents: number, note: string) =>
+  adminCall<void>("admin_adjust_gift_card", { p_id: id, p_cents: cents, p_note: note })
+export const adminSetGiftCardStatus = (id: string, status: GiftCardRow["status"]) =>
+  adminCall<void>("admin_set_gift_card_status", { p_id: id, p_status: status })
+export const adminFindMember = (query: string) =>
+  adminCall<AdminMember | null>("admin_loyalty_member", { p_query: query })
+export const adminAdjustPoints = (userId: string, points: number, note: string) =>
+  adminCall<void>("admin_adjust_points", { p_user: userId, p_points: points, p_note: note })
+export const adminSetRedemptionStatus = (id: string, status: "utilisee" | "annulee") =>
+  adminCall<void>("admin_set_redemption_status", { p_id: id, p_status: status })
+
 export type AdminSession = { email: string } | null
 
 export async function adminSession(): Promise<AdminSession> {

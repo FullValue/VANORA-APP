@@ -3,6 +3,7 @@
 // Déploiement : supabase functions deploy checkout --no-verify-jwt
 import Stripe from "npm:stripe@17"
 import { createClient } from "npm:@supabase/supabase-js@2"
+import { finishOrder, orderCode } from "../_shared/order.ts"
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -33,6 +34,8 @@ type Address = {
 
 const db = () =>
   createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
+
+const stripeClient = () => new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!)
 
 const RELAY_HANDLE = "mondial-relay"
 const PICKUP_HANDLE = "retrait-boutique"
@@ -152,6 +155,113 @@ async function variantIds(lines: Line[]) {
   })
 }
 
+// Stripe refuse moins de 50 centimes : la carte laisse ce minimum plutôt qu'un reste impayable
+const giftCardShare = (totalCents: number, balanceCents: number) => {
+  const share = Math.min(totalCents, balanceCents)
+  const rest = totalCents - share
+  return rest > 0 && rest < 50 ? Math.max(totalCents - 50, 0) : share
+}
+
+// Annule le paiement Stripe, puis rend le montant à la carte. Si le client a payé entre-temps, rien ne bouge.
+// deno-lint-ignore no-explicit-any
+async function abandonCheckout(client: any, checkout: { id: string; stripe_intent: string | null }) {
+  if (checkout.stripe_intent) {
+    const stripe = stripeClient()
+    try {
+      await stripe.paymentIntents.cancel(checkout.stripe_intent)
+    } catch {
+      const intent = await stripe.paymentIntents.retrieve(checkout.stripe_intent)
+      if (intent.status !== "canceled") return false
+    }
+  }
+  const { data, error } = await client.rpc("gift_card_release", { p_checkout: checkout.id })
+  if (error) throw error
+  return Boolean(data)
+}
+
+// Une app fermée en plein paiement ne doit pas bloquer le solde : au bout de 30 minutes, il est rendu
+// deno-lint-ignore no-explicit-any
+async function releaseStaleHolds(client: any, code: string) {
+  const clean = code.toUpperCase().replace(/[^0-9A-Z]/g, "")
+  const { data: card } = await client.from("gift_cards").select("id").eq("code", clean).maybeSingle()
+  if (!card) return
+  const { data: stale } = await client
+    .from("checkouts")
+    .select("id, stripe_intent")
+    .eq("gift_card_id", card.id)
+    .eq("status", "en_attente")
+    .lt("created_at", new Date(Date.now() - 30 * 60 * 1000).toISOString())
+  for (const checkout of stale ?? []) await abandonCheckout(client, checkout)
+}
+
+// deno-lint-ignore no-explicit-any
+async function giftCardBalance(client: any, code: string) {
+  await releaseStaleHolds(client, code)
+  const { data, error } = await client.rpc("gift_card_lookup", { p_code: code })
+  if (error) throw error
+  return (data?.[0]?.balance_cents ?? null) as number | null
+}
+
+// deno-lint-ignore no-explicit-any
+async function currentUserId(client: any, req: Request) {
+  // Le compte vient du jeton vérifié par Supabase, jamais d'une valeur envoyée par l'app
+  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""
+  const { data } = token ? await client.auth.getUser(token) : { data: { user: null } }
+  return (data.user?.id ?? null) as string | null
+}
+
+// Achat d'une carte cadeau : les montants possibles sont ceux réglés par Vanora dans l'admin
+// deno-lint-ignore no-explicit-any
+async function buyGiftCard(body: any, req: Request) {
+  const client = db()
+  const { data: settings, error: settingsError } = await client
+    .from("settings")
+    .select("gift_cards_enabled, gift_card_amounts")
+    .eq("id", 1)
+    .single()
+  if (settingsError) throw settingsError
+  const amounts = String(settings.gift_card_amounts ?? "")
+    .split(/[^0-9]+/)
+    .map(Number)
+    .filter((n) => n > 0)
+  const euros = Number(body.amount)
+  if (!settings.gift_cards_enabled || !amounts.includes(euros)) {
+    throw new Refusal("Ce montant n’est pas disponible.")
+  }
+  const address = readAddress(body.address, true)
+  const { data: checkout, error } = await client
+    .from("checkouts")
+    .insert({
+      user_id: await currentUserId(client, req),
+      email: address.email,
+      amount_cents: euros * 100,
+      payload: {
+        kind: "gift_card",
+        address,
+        lines: [{ title: `Carte cadeau VANORA ${euros} €`, quantity: 1 }],
+        shipping: { title: "Envoi numérique", code: "carte-cadeau", price: 0 },
+        discount: null,
+        gift: { recipientName: text(body.recipientName) || null, message: text(body.message, 300) || null },
+      },
+    })
+    .select("id")
+    .single()
+  if (error) throw error
+  const intent = await stripeClient().paymentIntents.create(
+    {
+      amount: euros * 100,
+      currency: "eur",
+      automatic_payment_methods: { enabled: true },
+      description: `Carte cadeau VANORA ${euros} €`,
+      receipt_email: address.email,
+      metadata: { checkout_id: checkout.id },
+    },
+    { idempotencyKey: checkout.id },
+  )
+  await client.from("checkouts").update({ stripe_intent: intent.id }).eq("id", checkout.id)
+  return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id })
+}
+
 async function quote(lines: Line[], address: Address, code: string, pickup: boolean) {
   const resolved = await variantIds(lines)
   const data = await storefront(
@@ -242,15 +352,37 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return reply({ error: "Méthode non autorisée." }, 405)
   try {
     const body = await req.json()
+    if (body.action === "gift_buy") return await buyGiftCard(body, req)
+    if (body.action === "cancel") {
+      // Le client a fermé la fiche de paiement : le montant revient sur sa carte tout de suite
+      const client = db()
+      const id = text(body.checkoutId, 36)
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return reply({ released: false })
+      const { data: checkout } = await client
+        .from("checkouts")
+        .select("id, stripe_intent")
+        .eq("id", id)
+        .eq("email", text(body.email, 320).toLowerCase())
+        .eq("status", "en_attente")
+        .not("gift_card_id", "is", null)
+        .maybeSingle()
+      return reply({ released: checkout ? await abandonCheckout(client, checkout) : false })
+    }
     const lines = readLines(body.lines)
     const pickup = body.mode === "pickup"
     const address = readAddress(body.address, pickup)
     const code = text(body.discountCode, 100)
+    const giftCardCode = text(body.giftCardCode, 40)
     const result = await quote(lines, address, code, pickup)
 
     if (body.action === "quote") {
       const { resolved: _resolved, ...publicQuote } = result
-      return reply(publicQuote)
+      const balance = giftCardCode ? await giftCardBalance(db(), giftCardCode) : null
+      return reply({
+        ...publicQuote,
+        giftCardBalanceCents: balance,
+        giftCardRefused: Boolean(giftCardCode) && balance === null,
+      })
     }
     if (body.action !== "pay") return reply({ error: "Action inconnue." }, 400)
 
@@ -258,17 +390,23 @@ Deno.serve(async (req) => {
     if (!option) throw new Refusal("Merci de choisir un mode de livraison.")
     const total = result.merchandise + option.cost
     const amount = Math.round(total * 100)
-    if (amount < 50) throw new Refusal("Le montant de cette commande est trop faible.")
+    if (amount <= 0) throw new Refusal("Le montant de cette commande est trop faible.")
+
+    const client = db()
+    let giftCents = 0
+    if (giftCardCode) {
+      const balance = await giftCardBalance(client, giftCardCode)
+      if (balance === null) throw new Refusal("Cette carte cadeau n’est pas valable.")
+      giftCents = giftCardShare(amount, balance)
+    }
+    const due = amount - giftCents
+    if (due > 0 && due < 50) throw new Refusal("Le montant de cette commande est trop faible.")
 
     const relayPoint = option.handle === RELAY_HANDLE ? readRelayPoint(body.relayPoint) : null
-    const client = db()
-    // Le compte vient du jeton vérifié par Supabase, jamais d'une valeur envoyée par l'app
-    const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""
-    const { data: auth } = token ? await client.auth.getUser(token) : { data: { user: null } }
     const { data: checkout, error } = await client
       .from("checkouts")
       .insert({
-        user_id: auth.user?.id ?? null,
+        user_id: await currentUserId(client, req),
         email: address.email,
         amount_cents: amount,
         payload: {
@@ -282,28 +420,77 @@ Deno.serve(async (req) => {
             pickup: option.handle === PICKUP_HANDLE,
           },
           discount: result.discountCode ? { code: result.discountCode, amount: result.discount } : null,
+          giftCard: giftCents > 0 ? { cents: giftCents } : null,
         },
       })
       .select("id")
       .single()
     if (error) throw error
 
-    const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!)
-    const intent = await stripe.paymentIntents.create(
-      {
-        amount,
-        currency: "eur",
-        automatic_payment_methods: { enabled: true },
-        // Le numéro figure sur le reçu Stripe : il sert à retrouver une commande passée sans compte.
-        // Même calcul que dans stripe-webhook.
-        description: `Commande VANORA VN-${checkout.id.replaceAll("-", "").slice(0, 8).toUpperCase()}`,
-        receipt_email: address.email,
-        metadata: { checkout_id: checkout.id },
-      },
-      { idempotencyKey: checkout.id },
-    )
+    if (giftCents > 0) {
+      const { error: holdError } = await client.rpc("gift_card_hold", {
+        p_code: giftCardCode,
+        p_checkout: checkout.id,
+        p_cents: giftCents,
+      })
+      if (holdError) {
+        await client.from("checkouts").update({ status: "abandonnee" }).eq("id", checkout.id)
+        if (holdError.message.includes("CARTE_INSUFFISANTE")) {
+          throw new Refusal("Le solde de cette carte a changé. Merci de recalculer votre total.")
+        }
+        throw holdError
+      }
+    }
+
+    // Tout est réglé par la carte : aucun paiement Stripe, la commande est enregistrée ici
+    if (due === 0) {
+      const { data: claimed, error: claimError } = await client
+        .from("checkouts")
+        .update({ status: "creation", claimed_at: new Date().toISOString() })
+        .eq("id", checkout.id)
+        .select("*")
+        .single()
+      if (claimError) throw claimError
+      try {
+        await finishOrder(client, claimed, null, false)
+      } catch (finishError) {
+        console.error(finishError)
+        const { data: row } = await client.from("checkouts").select("order_code").eq("id", checkout.id).single()
+        if (!row?.order_code) {
+          await client.from("checkouts").update({ status: "en_attente" }).eq("id", checkout.id)
+          await client.rpc("gift_card_release", { p_checkout: checkout.id })
+          throw finishError
+        }
+        // Commande enregistrée mais absente de Shopify : signalée dans l'admin
+        await client
+          .from("checkouts")
+          .update({ status: "erreur", error: String(finishError).slice(0, 1000) })
+          .eq("id", checkout.id)
+      }
+      return reply({ clientSecret: null, checkoutId: checkout.id, total, due: 0 })
+    }
+
+    let intent: Stripe.PaymentIntent
+    try {
+      intent = await stripeClient().paymentIntents.create(
+        {
+          amount: due,
+          currency: "eur",
+          automatic_payment_methods: { enabled: true },
+          // Le numéro figure sur le reçu Stripe : il sert à retrouver une commande passée sans compte
+          description: `Commande VANORA ${orderCode(checkout.id)}`,
+          receipt_email: address.email,
+          metadata: { checkout_id: checkout.id },
+        },
+        { idempotencyKey: checkout.id },
+      )
+    } catch (stripeFailure) {
+      // Sans paiement possible, la carte cadeau ne reste pas débitée
+      if (giftCents > 0) await client.rpc("gift_card_release", { p_checkout: checkout.id })
+      throw stripeFailure
+    }
     await client.from("checkouts").update({ stripe_intent: intent.id }).eq("id", checkout.id)
-    return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id, total })
+    return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id, total, due: due / 100 })
   } catch (error) {
     if (error instanceof Refusal) return reply({ error: error.message }, 400)
     // Le type d'erreur Stripe ne contient ni clé ni donnée client : il permet de diagnostiquer

@@ -16,6 +16,7 @@
     "@capacitor-community/stripe": "^8.3.0",
     "@capacitor/android": "^8.6.0",
     "@capacitor/app": "^8.1.2",
+    "@capacitor/barcode-scanner": "^3.1.3",
     "@capacitor/browser": "^8.0.5",
     "@capacitor/core": "^8.6.0",
     "@capacitor/ios": "^8.6.0",
@@ -23,6 +24,7 @@
     "@capacitor/status-bar": "^8.0.4",
     "@stripe/stripe-js": "^10.2.1",
     "@supabase/supabase-js": "^2.118.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "stripe-pwa-elements": "^4.0.3"

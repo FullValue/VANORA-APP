@@ -50,6 +50,7 @@ export type CustomerOrder = {
   contactEmail?: string
   pickup?: boolean
   refundRequestedAt?: string | null
+  giftCardCents?: number
 }
 
 // Commande suivie par Vanora : même présentation qu'une commande Shopify
@@ -99,6 +100,7 @@ export function fromTrackedOrder(row: TrackedOrder): CustomerOrder {
     contactEmail: row.email,
     pickup: Boolean(row.payload.shipping.pickup),
     refundRequestedAt: row.refund_requested_at,
+    giftCardCents: row.payload.giftCard?.cents ?? 0,
   }
 }
 
