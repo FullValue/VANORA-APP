@@ -14,6 +14,7 @@ import {
   type DeletionRequest,
   type Experience,
   type LaunchAlert,
+  type OrderStatus,
   type Launch,
   type Row,
   type Slot,
@@ -692,43 +693,112 @@ function Alerts() {
   )
 }
 
-const paymentLabels: Record<Checkout["status"], string> = {
-  en_attente: "Non payé",
-  creation: "Création en cours",
-  commandee: "Commande créée",
-  erreur: "À traiter",
+const orderStatusLabels: Record<OrderStatus, string> = {
+  confirmee: "Confirmée",
+  preparation: "En préparation",
+  expediee: "Expédiée",
+  livree: "Livrée",
+  annulee: "Annulée",
 }
 
-function Payments() {
-  const { rows, error } = useRows<Checkout>("checkouts")
-  // Un panier abandonné reste « Non payé » : seuls les paiements utiles sont listés
+const euros = (cents: number) =>
+  (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })
+
+function Orders() {
+  const { rows, error, reload } = useRows<Checkout>("checkouts")
+  const [open, setOpen] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  // Un paiement abandonné n'a pas de numéro de commande
   const list = [...(rows ?? [])]
-    .filter((c) => c.status !== "en_attente")
+    .filter((c) => c.order_code)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const change = async (order: Checkout, order_status: OrderStatus) => {
+    setSaveError(null)
+    try {
+      await adminSave("checkouts", { id: order.id, order_status })
+      await reload()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Le statut n’a pas été enregistré.")
+    }
+  }
   return (
     <>
       <p className="adm-intro">
-        Les paiements Stripe de l’app. « À traiter » signifie que le client a payé mais que la
-        commande n’a pas pu être créée dans Shopify.
+        Changez le statut d’une commande : le client le voit dans l’app, avec une notification.
       </p>
       {error && <p className="adm-error">{error}</p>}
-      <div className="adm-panel adm-list">
-        {list.length === 0 && <p className="adm-empty">Aucun paiement pour le moment.</p>}
-        {list.map((c) => (
-          <div key={c.id} className="adm-row">
-            <span>
-              <b>
-                {(c.amount_cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}
-                {c.shopify_order && ` · ${c.shopify_order}`}
-              </b>
-              <small>
-                {c.email} · {dateTime(c.created_at)}
-              </small>
-              {c.error && <small className="adm-error">{c.error}</small>}
-            </span>
-            <em className={c.status === "commandee" ? "is-on" : ""}>{paymentLabels[c.status]}</em>
-          </div>
-        ))}
+      {saveError && <p className="adm-error">{saveError}</p>}
+      <div className="adm-panel adm-orders">
+        {list.length === 0 && <p className="adm-empty">Aucune commande pour le moment.</p>}
+        {list.map((order) => {
+          const { address, lines, shipping, discount } = order.payload
+          const relay = shipping.relayPoint
+          return (
+            <article key={order.id}>
+              <div className="adm-order-head">
+                <button onClick={() => setOpen(open === order.id ? null : order.id)}>
+                  <b>
+                    {order.order_code} · {euros(order.amount_cents)}
+                  </b>
+                  <small>
+                    {address.firstName} {address.lastName} · {dateTime(order.created_at)}
+                  </small>
+                </button>
+                <select
+                  aria-label={`Statut de la commande ${order.order_code}`}
+                  value={order.order_status ?? "confirmee"}
+                  onChange={(e) => void change(order, e.target.value as OrderStatus)}
+                >
+                  {Object.entries(orderStatusLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {order.status === "erreur" && order.error && (
+                <p className="adm-error">Commande non créée dans Shopify : {order.error}</p>
+              )}
+              {open === order.id && (
+                <div className="adm-order-detail">
+                  <p>
+                    {lines.map((l) => (
+                      <span key={l.title}>
+                        {l.quantity} × {l.title}
+                        <br />
+                      </span>
+                    ))}
+                  </p>
+                  <p>
+                    <a href={`mailto:${order.email}`}>{order.email}</a>
+                    {address.phone && ` · ${address.phone}`}
+                  </p>
+                  <p>
+                    {shipping.title} · {euros(Math.round(shipping.price * 100))}
+                    {discount && (
+                      <>
+                        <br />
+                        Code {discount.code} : − {discount.amount} €
+                      </>
+                    )}
+                  </p>
+                  {relay ? (
+                    <p>
+                      Point Relais n° {relay.id} : {relay.name}, {relay.address1}, {relay.zip} {relay.city}
+                    </p>
+                  ) : (
+                    <p>
+                      {address.address1}
+                      {address.address2 && `, ${address.address2}`}
+                      <br />
+                      {address.zip} {address.city}, {address.countryCode}
+                    </p>
+                  )}
+                </div>
+              )}
+            </article>
+          )
+        })}
       </div>
     </>
   )
@@ -841,8 +911,7 @@ function ShopifyLinks() {
   const links = [
     ["Produits, prix et stocks", `${SHOP}/products`],
     ["Collections et maisons", `${SHOP}/collections`],
-    ["Commandes et suivi", `${SHOP}/orders`],
-    ["Clients", `${SHOP}/customers`],
+        ["Clients", `${SHOP}/customers`],
     ["Codes promotionnels", `${SHOP}/discounts`],
     ["Cartes cadeaux", `${SHOP}/gift_cards`],
     ["Livraison et transporteurs", `${SHOP}/settings/shipping`],
@@ -924,6 +993,7 @@ function SignIn({ onDone }: { onDone: (s: AdminSession) => void }) {
 
 const tabs = [
   "Tableau de bord",
+  "Commandes",
   "Réservations",
   "Créneaux",
   "Expériences",
@@ -933,7 +1003,6 @@ const tabs = [
   "Événements VIP",
   "Annonces",
   "Récompenses",
-  "Paiements",
   "Demandes de suppression",
   "Réglages",
   "Shopify",
@@ -1002,7 +1071,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots />}
         {tab === "Alertes sorties" && <Alerts />}
-        {tab === "Paiements" && <Payments />}
+        {tab === "Commandes" && <Orders />}
         {tab === "Demandes de suppression" && <DeletionRequests />}
         {tab === "Réglages" && <SettingsPanel />}
         {tab === "Shopify" && <ShopifyLinks />}

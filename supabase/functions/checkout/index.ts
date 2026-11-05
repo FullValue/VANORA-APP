@@ -264,6 +264,7 @@ Deno.serve(async (req) => {
         currency: "eur",
         automatic_payment_methods: { enabled: true },
         description: "Commande VANORA",
+        receipt_email: address.email,
         metadata: { checkout_id: checkout.id },
       },
       { idempotencyKey: checkout.id },

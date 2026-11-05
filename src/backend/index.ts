@@ -118,15 +118,34 @@ export type Settings = {
   relay_free_above?: number | null
 }
 
+export type OrderStatus = "confirmee" | "preparation" | "expediee" | "livree" | "annulee"
+
 export type Checkout = {
   id: string
   email: string
   amount_cents: number
   status: "en_attente" | "creation" | "commandee" | "erreur"
+  order_code: string | null
+  order_status: OrderStatus | null
   stripe_intent: string | null
   shopify_order: string | null
   error: string | null
   created_at: string
+  payload: {
+    address: {
+      firstName: string
+      lastName: string
+      address1: string
+      address2?: string
+      zip: string
+      city: string
+      countryCode: string
+      phone?: string
+    }
+    lines: { title: string; quantity: number }[]
+    shipping: { title: string; price: number; relayPoint?: { id: string; name: string; address1: string; zip: string; city: string } | null }
+    discount: { code: string; amount: number } | null
+  }
 }
 export type DeletionRequest = {
   id: string
@@ -456,6 +475,30 @@ export async function addLaunchAlert(launchId: string, email: string) {
   if (error) throw new Error(friendly(error.message))
 }
 
+export type TrackedOrder = {
+  id: string
+  order_code: string
+  order_status: OrderStatus
+  status_history: { status: OrderStatus; at: string }[]
+  amount_cents: number
+  created_at: string
+  payload: {
+    address: { zip?: string; city?: string }
+    lines: { title: string; quantity: number }[]
+    shipping: { title: string; price: number; relayPoint?: { id: string; name: string; city: string } | null }
+  }
+}
+
+export async function trackOrder(reference: string, email: string): Promise<TrackedOrder | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc("track_order", {
+    p_reference: reference,
+    p_email: email,
+  })
+  if (error) throw new Error("Le suivi est momentanément indisponible.")
+  return (data as TrackedOrder[])[0] ?? null
+}
+
 export async function requestAccountDeletion(email: string) {
   if (!EMAIL_PATTERN.test(email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
   if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
@@ -527,7 +570,9 @@ export async function adminSave(table: TableName, row: Row) {
     const { error } =
       table === "settings"
         ? await supabase!.from(table).update(row).eq("id", 1)
-        : await supabase!.from(table).upsert(row)
+        : table === "checkouts"
+          ? await supabase!.from(table).update(row).eq("id", row.id!)
+          : await supabase!.from(table).upsert(row)
     if (error) throw new Error(error.message)
   }
   await refreshContent()

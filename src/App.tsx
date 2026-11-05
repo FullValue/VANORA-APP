@@ -2995,7 +2995,7 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
                 {progress.detail && <p className="order-detail">{progress.detail}</p>}
                 <OrderTrack order={order} />
               </article>
-              {order.fulfillments.nodes.map((shipment, i) => {
+              {!order.manualEvents && order.fulfillments.nodes.map((shipment, i) => {
                 const expected = shipment.estimatedDeliveryAt
                 return (
                   <article className="shipment-card" key={shipment.id}>
@@ -3053,14 +3053,14 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
                   <b>{euro(Number(order.totalPrice.amount))}</b>
                 </div>
               </div>
-              <a
+              {order.statusPageUrl && <a
                 className="order-status-link"
                 href={order.statusPageUrl}
                 target="_blank"
                 rel="noreferrer"
               >
                 Voir le détail sur Shopify
-              </a>
+              </a>}
             </>
           )}
         </>

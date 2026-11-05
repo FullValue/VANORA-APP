@@ -1,3 +1,5 @@
+import type { TrackedOrder } from "../backend"
+
 // Traduit les données de commande Shopify en étapes de suivi et en notifications.
 // Aucune donnée n'est inventée : sans événement du transporteur, on en reste au dernier état connu.
 export type ShipmentStatus =
@@ -43,6 +45,61 @@ export type CustomerOrder = {
   }
   shippingAddress: { city: string | null; zip: string | null } | null
   fulfillments: { nodes: Fulfillment[] }
+  // Statuts saisis par Vanora dans l'admin
+  manualEvents?: { status: TrackedOrder["order_status"]; at: string }[]
+}
+
+// Commande suivie par Vanora : même présentation qu'une commande Shopify
+export function fromTrackedOrder(row: TrackedOrder): CustomerOrder {
+  const atOf = (status: TrackedOrder["order_status"]) =>
+    row.status_history.filter((e) => e.status === status).pop()?.at ?? row.created_at
+  const shipped = row.order_status === "expediee" || row.order_status === "livree"
+  const relay = row.payload.shipping.relayPoint
+  return {
+    id: row.id,
+    name: row.order_code,
+    processedAt: row.created_at,
+    cancelledAt: row.order_status === "annulee" ? atOf("annulee") : null,
+    financialStatus: "PAID",
+    fulfillmentStatus: shipped ? "FULFILLED" : row.order_status === "preparation" ? "IN_PROGRESS" : "UNFULFILLED",
+    statusPageUrl: "",
+    totalPrice: { amount: String(row.amount_cents / 100), currencyCode: "EUR" },
+    shippingAddress: relay
+      ? { city: `${relay.name}, ${relay.city}`, zip: null }
+      : { city: row.payload.address.city ?? null, zip: row.payload.address.zip ?? null },
+    lineItems: {
+      nodes: row.payload.lines.map((l) => ({
+        name: l.title,
+        quantity: l.quantity,
+        variantTitle: null,
+        image: null,
+      })),
+    },
+    fulfillments: {
+      nodes: shipped
+        ? [
+            {
+              id: `${row.id}/expedition`,
+              status: "SUCCESS",
+              createdAt: atOf("expediee"),
+              estimatedDeliveryAt: null,
+              latestShipmentStatus: row.order_status === "livree" ? "DELIVERED" : null,
+              trackingInformation: [],
+              events: { nodes: [] },
+            },
+          ]
+        : [],
+    },
+    manualEvents: row.status_history,
+  }
+}
+
+const manualCopy: Record<TrackedOrder["order_status"], [string, string]> = {
+  confirmee: ["Commande confirmée", "est bien enregistrée."],
+  preparation: ["Commande en préparation", "est en cours de préparation."],
+  expediee: ["Commande expédiée", "a été expédiée."],
+  livree: ["Commande livrée", "a été livrée."],
+  annulee: ["Commande annulée", "a été annulée."],
 }
 
 export const orderSteps = ["Confirmée", "Préparation", "Expédiée", "Livrée"]
@@ -109,6 +166,19 @@ export type OrderNotification = {
 export function buildNotifications(orders: CustomerOrder[]): OrderNotification[] {
   const items: OrderNotification[] = []
   for (const order of orders) {
+    if (order.manualEvents) {
+      for (const event of order.manualEvents) {
+        const [title, end] = manualCopy[event.status]
+        items.push({
+          id: `${order.id}/${event.status}/${event.at}`,
+          orderId: order.id,
+          title,
+          body: `Votre commande ${order.name} ${end}`,
+          at: event.at,
+        })
+      }
+      continue
+    }
     items.push({
       id: `${order.id}/placed`,
       orderId: order.id,

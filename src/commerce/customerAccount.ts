@@ -2,9 +2,10 @@ import { useSyncExternalStore } from "react"
 import { App as NativeApp } from "@capacitor/app"
 import { Browser } from "@capacitor/browser"
 import { Capacitor, CapacitorHttp } from "@capacitor/core"
-import { invokeFunction } from "../backend"
+import { trackOrder } from "../backend"
 import {
   buildNotifications,
+  fromTrackedOrder,
   type CustomerOrder,
   type OrderNotification,
 } from "./orderTracking"
@@ -126,7 +127,7 @@ export function useOrders() {
 export const notificationsLastRead = () => safe.get(LAST_READ_KEY) ?? ""
 
 // --- Commandes retrouvées sans compte : gardées sur l'appareil, relues auprès du serveur
-type GuestReference = { email: string; orderName?: string; checkoutId?: string }
+type GuestReference = { email: string; reference: string }
 const GUESTS_KEY = "vanora.guest.orders.v1"
 let accountOrders: CustomerOrder[] = []
 let guestOrders: CustomerOrder[] = []
@@ -156,12 +157,10 @@ function forgetAccount(status: OrdersState["status"]) {
 export async function refreshGuestOrders() {
   const references = guestReferences()
   if (references.length === 0) return
-  const results = await Promise.allSettled(
-    references.map((reference) =>
-      invokeFunction<{ order: CustomerOrder | null }>("order-tracking", reference),
-    ),
+  const results = await Promise.allSettled(references.map((r) => trackOrder(r.reference, r.email)))
+  guestOrders = results.flatMap((r) =>
+    r.status === "fulfilled" && r.value ? [fromTrackedOrder(r.value)] : [],
   )
-  guestOrders = results.flatMap((r) => (r.status === "fulfilled" && r.value.order ? [r.value.order] : []))
   publishOrders()
 }
 
@@ -171,18 +170,19 @@ function rememberReference(reference: GuestReference) {
 
 // Après un paiement dans l'app : la commande apparaît dès que Shopify l'a créée
 export function rememberCheckout(checkoutId: string, email: string) {
-  rememberReference({ checkoutId, email: email.trim().toLowerCase() })
+  rememberReference({ reference: checkoutId, email: email.trim().toLowerCase() })
   for (const delay of [4000, 12000, 30000]) {
     setTimeout(() => void refreshGuestOrders(), delay)
   }
 }
 
 export async function findOrder(orderName: string, email: string) {
-  const reference = { orderName: orderName.trim(), email: email.trim().toLowerCase() }
-  const { order } = await invokeFunction<{ order: CustomerOrder | null }>("order-tracking", reference)
-  if (!order) throw new Error("Aucune commande ne correspond à ce numéro et à cet e-mail.")
+  const reference = { reference: orderName.trim(), email: email.trim().toLowerCase() }
+  const row = await trackOrder(reference.reference, reference.email)
+  if (!row) throw new Error("Aucune commande ne correspond à ce numéro et à cet e-mail.")
+  const order = fromTrackedOrder(row)
   rememberReference(reference)
-  guestOrders = [...guestOrders, order]
+  guestOrders = [...guestOrders.filter((o) => o.id !== order.id), order]
   publishOrders()
   return order
 }

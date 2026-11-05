@@ -1,5 +1,5 @@
-// Appelée par Stripe après un paiement réussi : crée la commande dans Shopify.
-// C'est Shopify qui envoie ensuite la confirmation et gère l'expédition et le suivi.
+// Appelée par Stripe après un paiement réussi : enregistre la commande, que Vanora suit dans l'admin.
+// Si SHOPIFY_ADMIN_TOKEN est renseigné, la commande est aussi créée dans Shopify pour décompter le stock.
 // Déploiement : supabase functions deploy stripe-webhook --no-verify-jwt
 import Stripe from "npm:stripe@17"
 import { createClient } from "npm:@supabase/supabase-js@2"
@@ -104,8 +104,9 @@ async function createShopifyOrder(
           options: {
             // Le client a déjà payé : la commande doit exister, même si le stock vient de tomber à zéro
             inventoryBehaviour: "DECREMENT_IGNORING_POLICY",
-            sendReceipt: true,
-            sendFulfillmentReceipt: true,
+            // Stripe envoie déjà le reçu au client
+            sendReceipt: false,
+            sendFulfillmentReceipt: false,
           },
         },
       }),
@@ -151,19 +152,24 @@ Deno.serve(async (req) => {
     if (intent.amount_received !== claimed.amount_cents) {
       throw new Error(`Montant reçu ${intent.amount_received}, attendu ${claimed.amount_cents}`)
     }
-    const order = await createShopifyOrder(
-      claimed.payload,
-      claimed.amount_cents,
-      intent.id,
-      !intent.livemode,
-    )
+    // La commande est visible par Vanora et le client dès maintenant, même si Shopify échoue ensuite
     await db
       .from("checkouts")
-      .update({ status: "commandee", shopify_order: order.name })
+      .update({
+        order_code: claimed.order_code ?? `VN-${checkoutId.replaceAll("-", "").slice(0, 8).toUpperCase()}`,
+        order_status: claimed.order_status ?? "confirmee",
+      })
+      .eq("id", checkoutId)
+    const order = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
+      ? await createShopifyOrder(claimed.payload, claimed.amount_cents, intent.id, !intent.livemode)
+      : null
+    await db
+      .from("checkouts")
+      .update({ status: "commandee", shopify_order: order?.name ?? null })
       .eq("id", checkoutId)
     return new Response("ok")
   } catch (error) {
-    // Paiement encaissé sans commande : visible dans l'admin, et Stripe réessaiera
+    // Commande enregistrée mais absente de Shopify : signalée dans l'admin, et Stripe réessaiera
     console.error(error)
     await db
       .from("checkouts")
