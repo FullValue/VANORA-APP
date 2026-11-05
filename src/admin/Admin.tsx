@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
 import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
 import catalogue from "../data/catalogue.json"
+import { NotificationCenter, type CenterItem, type NotificationCategory } from "../notifications/NotificationCenter"
 import {
   adminAddAdmin,
   adminAdjustGiftCard,
@@ -11,6 +12,13 @@ import {
   adminFindMember,
   adminIssueGiftCard,
   adminList,
+  adminNotifyLaunch,
+  adminSendMessage,
+  deleteNotification,
+  fetchNotifications,
+  readNotifications,
+  watchNotifications,
+  type NotificationRow,
   adminRemoveAdmin,
   adminTeam,
   adminRemove,
@@ -177,7 +185,7 @@ const sections: Record<string, Section> = {
   Annonces: {
     table: "announcements",
     title: "Annonces",
-    intro: "Elles apparaissent dans les notifications de l’app. Aucun envoi sur le téléphone pour l’instant.",
+    intro: "Elles arrivent dans les notifications de tous les clients, à la date choisie. Pour écrire à un seul client, passez par « Clients ».",
     singular: "une annonce",
     defaults: { published: false },
     summary: (r) => String(r.title),
@@ -776,23 +784,66 @@ function Bookings() {
 }
 
 function Alerts() {
-  const alerts = useRows<LaunchAlert>("launch_alerts")
+  const alerts = useRows<LaunchAlert & { user_id: string | null }>("launch_alerts")
   const launches = useRows<Launch>("launches")
+  const [busy, setBusy] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const list = alerts.rows ?? []
+  const launchIds = [...new Set(list.map((a) => a.launch_id))]
+  const notify = async (launchId: string, count: number) => {
+    if (!window.confirm(`Envoyer une notification à ${count} client${count > 1 ? "s" : ""} ?`)) return
+    setBusy(launchId)
+    setMessage(null)
+    setError(null)
+    try {
+      const sent = await adminNotifyLaunch(launchId)
+      setMessage(`${sent} client${sent > 1 ? "s" : ""} prévenu${sent > 1 ? "s" : ""}.`)
+      await alerts.reload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "L’envoi a échoué.")
+    } finally {
+      setBusy(null)
+    }
+  }
   return (
-    <div className="adm-panel adm-list">
-      {list.length === 0 && <p className="adm-empty">Aucune demande pour le moment.</p>}
-      {list.map((a) => (
-        <div key={a.id} className="adm-row">
-          <span>
-            <b>
-              <a href={`mailto:${a.email}`}>{a.email}</a>
-            </b>
-            <small>{launches.rows?.find((l) => l.id === a.launch_id)?.title}</small>
-          </span>
-        </div>
-      ))}
-    </div>
+    <>
+      <p className="adm-intro">
+        Quand une sortie arrive, prévenez les clients qui l’ont demandé : chacun reçoit une seule notification, puis sa
+        demande disparaît de cette liste.
+      </p>
+      {message && <p className="adm-ok">{message}</p>}
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-list">
+        {launchIds.length === 0 && <p className="adm-empty">Aucune demande pour le moment.</p>}
+        {launchIds.map((launchId) => {
+          const requests = list.filter((a) => a.launch_id === launchId && a.user_id)
+          const withoutAccount = list.filter((a) => a.launch_id === launchId && !a.user_id).length
+          return (
+            <div key={launchId} className="adm-row">
+              <span>
+                <b>{launches.rows?.find((l) => l.id === launchId)?.title}</b>
+                <small>
+                  {requests.length} client{requests.length > 1 ? "s" : ""} à prévenir
+                  {withoutAccount > 0 && ` · ${withoutAccount} demande${withoutAccount > 1 ? "s" : ""} sans compte, en attente de l’envoi par e-mail`}
+                </small>
+              </span>
+              {requests.length > 0 && (
+                <div className="adm-actions">
+                  <button
+                    className="adm-primary"
+                    disabled={busy !== null}
+                    onClick={() => void notify(launchId, requests.length)}
+                  >
+                    {busy === launchId ? "Envoi…" : "Prévenir"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </>
   )
 }
 
@@ -827,7 +878,7 @@ function Orders() {
   return (
     <>
       <p className="adm-intro">
-        Changez le statut d’une commande : le client le voit dans l’app, avec une notification.
+        Changez le statut d’une commande : le client reçoit aussitôt une notification dans l’app.
       </p>
       {error && <p className="adm-error">{error}</p>}
       {saveError && <p className="adm-error">{saveError}</p>}
@@ -1401,9 +1452,49 @@ function Maisons() {
   )
 }
 
+function CustomerMessage({ customer }: { customer: AdminCustomer }) {
+  const [title, setTitle] = useState("")
+  const [body, setBody] = useState("")
+  const [state, setState] = useState<{ ok?: string; error?: string; busy?: boolean }>({})
+  return (
+    <form
+      className="adm-form adm-customer-message"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setState({ busy: true })
+        try {
+          await adminSendMessage(customer.user_id, title, body)
+          setTitle("")
+          setBody("")
+          setState({ ok: "Message envoyé dans ses notifications." })
+        } catch (err) {
+          setState({ error: err instanceof Error ? err.message : "L’envoi a échoué." })
+        }
+      }}
+    >
+      <label className="adm-field">
+        <span>Titre du message</span>
+        <input required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label className="adm-field">
+        <span>Message</span>
+        <textarea rows={3} maxLength={800} value={body} onChange={(e) => setBody(e.target.value)} />
+      </label>
+      {state.ok && <p className="adm-ok">{state.ok}</p>}
+      {state.error && <p className="adm-error">{state.error}</p>}
+      <div className="adm-actions">
+        <button className="adm-primary" disabled={state.busy}>
+          Envoyer
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function Customers({ onLoyalty }: { onLoyalty: () => void }) {
   const [query, setQuery] = useState("")
   const [rows, setRows] = useState<AdminCustomer[] | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1419,7 +1510,9 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
   }, [query])
   return (
     <>
-      <p className="adm-intro">Les comptes créés dans l’app. Les points se modifient dans « Fidélité clients ».</p>
+      <p className="adm-intro">
+        Les comptes créés dans l’app. Touchez un client pour lui écrire : le message arrive dans ses notifications.
+      </p>
       {error && <p className="adm-error">{error}</p>}
       <div className="adm-panel adm-form">
         <label className="adm-field">
@@ -1427,23 +1520,35 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
           <input autoCapitalize="none" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       </div>
-      <div className="adm-panel adm-list">
+      <div className="adm-panel adm-orders">
         {rows?.length === 0 && <p className="adm-empty">Aucun client.</p>}
         {rows?.map((c) => (
-          <button key={c.user_id} onClick={onLoyalty}>
-            <span>
-              <b>{[c.first_name, c.last_name].filter(Boolean).join(" ") || c.email}</b>
-              <small>
-                {c.email}
-                {c.phone && ` · ${c.phone}`}
-              </small>
-              <small>
-                {c.orders} commande{c.orders > 1 ? "s" : ""} · {euros(c.spent_cents)} · {c.points} points ·{" "}
-                {c.member_code}
-              </small>
-            </span>
-            {c.is_admin && <em className="is-on">Équipe</em>}
-          </button>
+          <article key={c.user_id}>
+            <div className="adm-order-head">
+              <button onClick={() => setOpen(open === c.user_id ? null : c.user_id)}>
+                <b>{[c.first_name, c.last_name].filter(Boolean).join(" ") || c.email}</b>
+                <small>
+                  {c.email}
+                  {c.phone && ` · ${c.phone}`}
+                </small>
+                <small>
+                  {c.orders} commande{c.orders > 1 ? "s" : ""} · {euros(c.spent_cents)} · {c.points} points
+                </small>
+              </button>
+              {c.is_admin && <em className="is-on">Équipe</em>}
+            </div>
+            {open === c.user_id && (
+              <div className="adm-order-detail">
+                <p>Numéro de membre : {c.member_code}</p>
+                <CustomerMessage customer={c} />
+                <div className="adm-actions">
+                  <button className="adm-secondary" onClick={onLoyalty}>
+                    Gérer ses points
+                  </button>
+                </div>
+              </div>
+            )}
+          </article>
         ))}
       </div>
     </>
@@ -1684,6 +1789,74 @@ function SignIn({ onDone }: { onDone: (s: AdminSession) => void }) {
   )
 }
 
+function useTeamNotifications() {
+  const [rows, setRows] = useState<NotificationRow[]>([])
+  const reload = useCallback(async () => {
+    setRows(await fetchNotifications("admin").catch(() => []))
+  }, [])
+  useEffect(() => {
+    void reload()
+    const stop = watchNotifications("equipe", (row) => {
+      if (row.audience === "admin") void reload()
+    })
+    const onVisible = () => {
+      if (!document.hidden) void reload()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      stop()
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [reload])
+  return { rows, reload, setRows }
+}
+
+function TeamNotifications({
+  feed,
+  open,
+}: {
+  feed: ReturnType<typeof useTeamNotifications>
+  open: (tab: string) => void
+}) {
+  const items: (CenterItem & { target: string | null })[] = feed.rows.map((n) => ({
+    id: n.id,
+    category: n.category as NotificationCategory,
+    title: n.title,
+    body: n.body,
+    at: n.created_at,
+    read: Boolean(n.read_at),
+    removable: true,
+    openable: Boolean(n.target),
+    target: n.target,
+  }))
+  return (
+    <NotificationCenter
+      eyebrow="LA BOUTIQUE EN DIRECT"
+      title="Notifications"
+      items={items}
+      categories={["commande", "remboursement", "reservation", "carte_cadeau", "fidelite"]}
+      emptyTitle="Tout est calme"
+      emptyText="Les commandes, les réservations, les remboursements et les récompenses à remettre arriveront ici, dès qu’ils ont lieu."
+      onOpen={(item) => {
+        const row = feed.rows.find((n) => n.id === item.id)
+        if (!item.read) {
+          feed.setRows((all) => all.map((n) => (n.id === item.id ? { ...n, read_at: new Date().toISOString() } : n)))
+          void readNotifications("admin", [item.id]).catch(() => feed.reload())
+        }
+        if (row?.target?.startsWith("admin:")) open(row.target.slice(6))
+      }}
+      onReadAll={() => {
+        feed.setRows((all) => all.map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString() })))
+        void readNotifications("admin", null).catch(() => feed.reload())
+      }}
+      onRemove={(item) => {
+        feed.setRows((all) => all.filter((n) => n.id !== item.id))
+        void deleteNotification(item.id).catch(() => feed.reload())
+      }}
+    />
+  )
+}
+
 const menu: { title: string; tabs: string[] }[] = [
   { title: "Ventes", tabs: ["Commandes", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
   { title: "Catalogue", tabs: ["Produits", "Maisons", "Shopify"] },
@@ -1698,6 +1871,8 @@ const menu: { title: string; tabs: string[] }[] = [
 export default function Admin({ onExit }: { onExit: () => void }) {
   const [session, setSession] = useState<AdminSession | undefined>(undefined)
   const [tab, setTab] = useState<string | null>(null)
+  const notifications = useTeamNotifications()
+  const unreadTeam = notifications.rows.filter((n) => !n.read_at).length
   useEffect(() => {
     adminSession().then(setSession, () => setSession(null))
   }, [])
@@ -1737,6 +1912,17 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         )}
         {tab === null && (
           <>
+            <button className="adm-inbox" onClick={() => setTab("Notifications")}>
+              <span>
+                <b>Notifications</b>
+                <small>
+                  {unreadTeam > 0
+                    ? `${unreadTeam} à regarder`
+                    : "Commandes, réservations, remboursements…"}
+                </small>
+              </span>
+              {unreadTeam > 0 ? <i>{unreadTeam}</i> : <span aria-hidden="true">›</span>}
+            </button>
             <Dashboard open={setTab} />
             {menu.map((group) => (
               <section key={group.title} className="adm-menu">
@@ -1774,6 +1960,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
             </section>
           </>
         )}
+        {tab === "Notifications" && <TeamNotifications feed={notifications} open={setTab} />}
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots />}
         {tab === "Alertes sorties" && <Alerts />}

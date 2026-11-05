@@ -715,6 +715,58 @@ export async function removeLaunchAlert(launchId: string) {
   if (error) throw new Error("Le retrait a échoué. Merci de réessayer.")
 }
 
+// --- Notifications : un fil par client, un fil partagé par l'équipe
+export type NotificationRow = {
+  id: string
+  audience: "client" | "admin"
+  user_id: string | null
+  category: "commande" | "remboursement" | "reservation" | "fidelite" | "carte_cadeau" | "sortie" | "message"
+  title: string
+  body: string | null
+  target: string | null
+  read_at: string | null
+  created_at: string
+}
+
+export async function fetchNotifications(audience: NotificationRow["audience"]): Promise<NotificationRow[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .eq("audience", audience)
+    .order("created_at", { ascending: false })
+    .limit(200)
+  if (error) throw new Error(error.message)
+  return data as NotificationRow[]
+}
+
+export async function readNotifications(audience: NotificationRow["audience"], ids: string[] | null) {
+  if (!supabase) return
+  const { error } = await supabase.rpc("read_notifications", { p_audience: audience, p_ids: ids })
+  if (error) throw new Error(error.message)
+}
+
+export async function deleteNotification(id: string) {
+  if (!supabase) return
+  const { error } = await supabase.rpc("delete_notification", { p_id: id })
+  if (error) throw new Error(error.message)
+}
+
+// Prévient dès qu'une notification arrive ; la base ne transmet que ce que le compte a le droit de lire
+export function watchNotifications(name: string, onChange: (row: NotificationRow) => void) {
+  if (!supabase) return () => undefined
+  const client = supabase
+  const channel = client
+    .channel(`notifications-${name}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, (payload) => {
+      onChange(payload.new as NotificationRow)
+    })
+    .subscribe()
+  return () => {
+    void client.removeChannel(channel)
+  }
+}
+
 // --- Administration : la base refuse elle-même tout accès à un compte non administrateur
 const adminMessages: Record<string, string> = {
   SOLDE_INSUFFISANT: "Le solde de la carte ne peut pas devenir négatif.",
@@ -724,6 +776,7 @@ const adminMessages: Record<string, string> = {
   ACCES_REFUSE: "Ce compte n’a pas accès à l’administration.",
   COMPTE_INTROUVABLE: "Aucun compte avec cet e-mail : la personne doit d’abord créer son compte dans l’app.",
   RETRAIT_DE_SOI: "Vous ne pouvez pas vous retirer vous-même de l’équipe.",
+  MESSAGE_INVALIDE: "Indiquez au moins un titre.",
 }
 
 async function adminCall<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -772,6 +825,11 @@ export type AdminCustomer = {
   is_admin: boolean
 }
 export type TeamMember = { user_id: string; email: string; created_at: string; is_me: boolean }
+
+export const adminSendMessage = (userId: string, title: string, body: string) =>
+  adminCall<void>("admin_send_message", { p_user: userId, p_title: title, p_body: body })
+export const adminNotifyLaunch = (launchId: string) =>
+  adminCall<number>("admin_notify_launch", { p_launch_id: launchId })
 
 export const adminCustomers = (search: string) =>
   adminCall<AdminCustomer[]>("admin_customers", { p_search: search })

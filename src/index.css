@@ -1435,3 +1435,61 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .adm-order-head em { flex: none; }
 .adm-table-wrap { overflow-x: auto; }
 .adm-actions button { min-height: 42px; }
+
+/* Centre de notifications */
+.nc { display: grid; gap: 18px; padding-bottom: 12px; }
+.nc-head { position: relative; overflow: hidden; display: grid; gap: 4px; padding: 22px 20px 18px; border-radius: 18px; background: linear-gradient(rgba(255,255,255,.52), rgba(255,255,255,.72)), var(--vanora-travertine) center / cover; box-shadow: inset 0 0 0 1px rgba(48,39,31,.08); }
+.nc-eyebrow { font-size: 10px; letter-spacing: .16em; font-weight: 600; color: var(--bronze); }
+.nc-head h1 { margin: 0; font-size: 29px; line-height: 1.1; letter-spacing: -.02em; color: var(--brown); }
+.nc-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-top: 6px; }
+.nc-summary p { margin: 0; font-size: 13px; color: #5b5248; }
+.nc-summary button { padding: 0; border: 0; background: none; color: var(--brown); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.nc-filters { display: flex; gap: 7px; margin: 0 -2px; padding: 2px 2px 4px; overflow-x: auto; scrollbar-width: none; }
+.nc-filters::-webkit-scrollbar { display: none; }
+.nc-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--soft-line); border-radius: 999px; background: white; color: var(--ink); font-size: 12px; font-weight: 500; transition: background .2s ease, color .2s ease; }
+.nc-chip i { min-width: 18px; padding: 1px 5px; border-radius: 99px; background: #efe7d8; color: var(--brown); font-size: 10px; font-style: normal; font-weight: 700; text-align: center; }
+.nc-chip.is-active { border-color: var(--brown); background: var(--brown); color: #f6efe3; }
+.nc-chip.is-active i { background: rgba(255,255,255,.2); color: #fff; }
+.nc-group { display: grid; gap: 8px; }
+.nc-group h2 { margin: 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.nc-list { display: grid; gap: 8px; }
+.nc-item { position: relative; display: flex; align-items: stretch; border: 1px solid var(--soft-line); border-radius: 14px; background: white; transition: box-shadow .2s ease; }
+.nc-item.is-unread { border-color: rgba(155,123,78,.45); background: #fdfbf7; box-shadow: 0 6px 18px rgba(48,39,31,.06); }
+.nc-item-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 13px 4px 13px 13px; border: 0; background: none; color: inherit; text-align: left; }
+.nc-item-main:disabled { cursor: default; color: inherit; }
+.nc-item-text { display: grid; gap: 3px; min-width: 0; }
+.nc-item-meta { font-size: 10px; letter-spacing: .02em; color: var(--muted); }
+.nc-item-text b { font-size: 14px; line-height: 1.3; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.nc-item.is-unread .nc-item-text b { font-weight: 700; }
+.nc-item-body { font-size: 12.5px; line-height: 1.45; color: #5f5c56; overflow-wrap: anywhere; }
+.nc-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--bronze); }
+.nc-remove { flex: none; align-self: flex-start; width: 34px; height: 38px; border: 0; background: none; color: var(--taupe); font-size: 18px; line-height: 1; }
+.nc-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: var(--brown); background: #f1ece2; }
+.nc-icon--commande { background: #efe6d6; }
+.nc-icon--remboursement { background: #f4e4dc; color: #8a4a33; }
+.nc-icon--reservation { background: #e6ecdf; color: #4d6236; }
+.nc-icon--fidelite { background: #f4eacb; color: #7f6220; }
+.nc-icon--carte_cadeau { background: #eee2e4; color: #7b4552; }
+.nc-icon--sortie { background: #e4e7ee; color: #434f6b; }
+.nc-icon--message { background: var(--brown); color: #f3e7d3; }
+.nc-empty { display: grid; justify-items: center; gap: 6px; padding: 42px 22px; text-align: center; }
+.nc-empty b { margin-top: 6px; font-size: 16px; }
+.nc-empty p { margin: 0; max-width: 300px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.nc-signin { display: grid; gap: 10px; margin-top: 4px; padding: 16px; border-radius: 14px; background: #f6f2ec; }
+.nc-signin p { margin: 0; font-size: 13px; line-height: 1.45; }
+.nc-toast { position: fixed; z-index: 90; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; width: min(calc(100% - 20px), 410px); padding: 4px; border-radius: 16px; background: white; box-shadow: 0 14px 34px rgba(48,39,31,.2); animation: nc-in .35s cubic-bezier(.2,.9,.3,1.1); }
+.nc-toast-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 7px; border: 0; background: none; color: inherit; text-align: left; }
+.nc-toast-main > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.nc-toast b { font-size: 13px; }
+.nc-toast small { overflow: hidden; font-size: 12px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+@keyframes nc-in { from { opacity: 0; transform: translate(-50%, -14px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .nc-toast { animation: none; } .nc-chip, .nc-item { transition: none; } }
+.adm-inbox { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 14px; padding: 16px; border: 0; border-radius: 14px; background: var(--brown); color: #f6efe3; text-align: left; cursor: pointer; }
+.adm-inbox span { display: grid; gap: 3px; }
+.adm-inbox b { font-size: 16px; font-weight: 600; }
+.adm-inbox small { font-size: 12px; opacity: .78; }
+.adm-inbox i { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 99px; background: #f3e7d3; color: var(--brown); font-size: 12px; font-style: normal; font-weight: 700; }
+.adm-customer-message { margin: 10px 0; }
+.adm-customer-message textarea { width: 100%; }
+.notifications-page { padding-top: 14px; }
+.nc-icon { flex: none; }

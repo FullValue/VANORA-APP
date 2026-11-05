@@ -27,6 +27,12 @@ import {
 import qrcode from "qrcode-generator"
 import Admin from "./admin/Admin"
 import {
+  NotificationCenter,
+  NotificationToast,
+  type CenterItem,
+  type NotificationCategory,
+} from "./notifications/NotificationCenter"
+import {
   addLaunchAlert,
   adminSession,
   bookSlot,
@@ -60,6 +66,9 @@ import {
   customerSignIn,
   customerSignUp,
   deleteAccount,
+  dismissLiveNotification,
+  readInbox,
+  removeFromInbox,
   findOrder,
   markNotificationsRead,
   redeemLoyaltyReward,
@@ -78,7 +87,6 @@ import {
   orderProgress,
   orderSteps,
   pickupSteps,
-  relativeDate,
   type CustomerOrder,
 } from "./commerce/orderTracking"
 import {
@@ -2926,7 +2934,7 @@ function Paid({ go }: { go: (s: Screen) => void }) {
         </div>
         <span className="eyebrow">PAIEMENT CONFIRMÉ</span>
         <h1>Merci.</h1>
-        <p>Votre commande est enregistrée. Vous allez recevoir sa confirmation par e-mail.</p>
+        <p>Votre commande est enregistrée. Son suivi arrive dans vos notifications, et Stripe vous envoie le reçu par e-mail.</p>
         <Button variant="outline" onClick={() => go("orders")}>
           Suivre ma commande
         </Button>
@@ -3543,7 +3551,7 @@ function BookingConfirmed({
         </div>
         <span className="eyebrow">RÉSERVATION CONFIRMÉE</span>
         <h1>À bientôt chez VANORA</h1>
-        <p>Notez bien votre numéro : aucun e-mail de confirmation n’est envoyé pour le moment.</p>
+        <p>Notez bien votre numéro. Avec un compte, votre réservation et ses changements arrivent aussi dans vos notifications.</p>
         <article className="stone-ticket">
           <span>
             {slotLongDate(booking.startsAt).toUpperCase()} · {slotTime(booking.startsAt)}
@@ -3920,14 +3928,23 @@ function Article({
   )
 }
 
-function LaunchCard({ launch }: { launch: LaunchRow }) {
+function LaunchCard({ launch, go }: { launch: LaunchRow; go: (s: Screen) => void }) {
   const { customer, launchAlerts } = useOrders()
-  const [email, setEmail] = useState(customer?.email ?? "")
-  const [justAdded, setJustAdded] = useState(false)
-  const onAccount = launchAlerts.includes(launch.id)
-  const done = justAdded || onAccount
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const done = launchAlerts.includes(launch.id)
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      await refreshOrders()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Une erreur est survenue.")
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <article className="launch-card">
       {launch.image && (
@@ -3942,64 +3959,35 @@ function LaunchCard({ launch }: { launch: LaunchRow }) {
         <p className="launch-date">Arrivée prévisionnelle · {launch.expected_label}</p>
       )}
       {launch.description && <p>{launch.description}</p>}
-      {done ? (
+      {error && (
+        <p className="checkout-error" role="alert">
+          {error}
+        </p>
+      )}
+      {!customer ? (
+        <Button variant="outline" icon="bell" onClick={() => go("auth")}>
+          Se connecter pour être prévenu
+        </Button>
+      ) : done ? (
         <div className="inline-success">
           <Icon name="check" />
-          <span>C’est noté : nous vous préviendrons par e-mail.</span>
-          {onAccount && (
-            <button
-              className="inline-link"
-              onClick={async () => {
-                try {
-                  await removeLaunchAlert(launch.id)
-                  setJustAdded(false)
-                  await refreshOrders()
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "Le retrait a échoué.")
-                }
-              }}
-            >
-              Ne plus me prévenir
-            </button>
-          )}
+          <span>C’est noté : vous recevrez une notification à son arrivée.</span>
+          <button
+            className="inline-link"
+            disabled={busy}
+            onClick={() => void run(() => removeLaunchAlert(launch.id))}
+          >
+            Ne plus me prévenir
+          </button>
         </div>
       ) : (
-        <form
-          className="form-section"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            setBusy(true)
-            setError(null)
-            try {
-              await addLaunchAlert(launch.id, email)
-              setJustAdded(true)
-              void refreshOrders()
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "L’inscription a échoué.")
-            } finally {
-              setBusy(false)
-            }
-          }}
+        <Button
+          disabled={busy}
+          icon="bell"
+          onClick={() => void run(() => addLaunchAlert(launch.id, customer.email))}
         >
-          <label>
-            Votre e-mail, pour être prévenu
-            <input
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          {error && (
-            <p className="checkout-error" role="alert">
-              {error}
-            </p>
-          )}
-          <Button type="submit" disabled={busy} icon="bell">
-            Me prévenir
-          </Button>
-        </form>
+          Me prévenir
+        </Button>
       )}
     </article>
   )
@@ -4020,7 +4008,7 @@ function Launch({ go }: { go: (s: Screen) => void }) {
           <p className="orders-message">Aucune sortie annoncée pour le moment.</p>
         )}
         {launches.map((launch) => (
-          <LaunchCard key={launch.id} launch={launch} />
+          <LaunchCard go={go} key={launch.id} launch={launch} />
         ))}
       </main>
     </>
@@ -5057,22 +5045,61 @@ function AIAdvisor({
   )
 }
 
-// Fil de notifications : événements réels des commandes et annonces publiées par Vanora
+// Fil du client : son compte, le suivi calculé pour les commandes sans compte, et les annonces de Vanora
+type FeedItem = CenterItem & { target: string | null; stored: boolean }
+
 function useFeed() {
-  const { notifications } = useOrders()
+  const { notifications, inbox } = useOrders()
   const { announcements } = useContent()
-  const items = [
-    ...notifications,
+  const lastRead = notificationsLastRead()
+  const items: FeedItem[] = [
+    ...inbox.map((n) => ({
+      id: n.id,
+      category: n.category as NotificationCategory,
+      title: n.title,
+      body: n.body,
+      at: n.created_at,
+      read: Boolean(n.read_at),
+      removable: true,
+      openable: Boolean(n.target),
+      target: n.target,
+      stored: true,
+    })),
+    ...notifications.map((n) => ({
+      id: n.id,
+      category: "commande" as const,
+      title: n.title,
+      body: n.body,
+      at: n.at,
+      read: n.at <= lastRead,
+      removable: false,
+      openable: true,
+      target: `order:${n.orderId}`,
+      stored: false,
+    })),
     ...announcements.map((a) => ({
       id: a.id,
-      orderId: null as string | null,
+      category: "annonce" as const,
       title: a.title,
-      body: a.body ?? "",
+      body: a.body,
       at: a.published_at,
+      read: a.published_at <= lastRead,
+      removable: false,
+      openable: false,
+      target: null,
+      stored: false,
     })),
   ].sort((a, b) => b.at.localeCompare(a.at))
-  const lastRead = notificationsLastRead()
-  return { items, unread: items.filter((n) => n.at > lastRead).length }
+  return { items, unread: items.filter((n) => !n.read).length }
+}
+
+function openNotificationTarget(
+  target: string | null,
+  go: (s: Screen) => void,
+  openOrder: (id: string) => void,
+) {
+  if (target?.startsWith("order:")) openOrder(target.slice(6))
+  else if (target?.startsWith("screen:")) go(target.slice(7) as Screen)
 }
 
 function Notifications({
@@ -5083,12 +5110,7 @@ function Notifications({
   openOrder: (id: string) => void
 }) {
   const { items } = useFeed()
-  const { status } = useOrders()
-  // Les messages non lus restent marqués pendant la visite, puis comptent comme lus
-  const [readBefore] = useState(notificationsLastRead)
-  useEffect(() => {
-    markNotificationsRead()
-  }, [items.length])
+  const { customer } = useOrders()
   return (
     <>
       <Header
@@ -5098,40 +5120,38 @@ function Notifications({
         cart={false}
       />
       <main className="page notifications-page">
-        {items.length === 0 && status !== "signedOut" && (
-          <div className="orders-message">
-            <p>Aucune notification pour le moment.</p>
-          </div>
-        )}
-        {items.length > 0 && (
-          <div className="notification-list">
-            {items.map((n) => (
-              <article
-                className={n.at > readBefore ? "unread" : ""}
-                key={n.id}
-                onClick={() => n.orderId && openOrder(n.orderId)}
-              >
-                <span className="notif-icon">
-                  <Icon name={n.orderId ? "bag" : "bell"} />
-                </span>
-                <div>
-                  <b>{n.title}</b>
-                  {n.body && <p>{n.body}</p>}
-                  <small>{relativeDate(n.at)}</small>
-                </div>
-                {n.at > readBefore && <i />}
-              </article>
-            ))}
-          </div>
-        )}
-        {status === "signedOut" && (
-          <div className="orders-message">
-            <p>Connectez-vous pour recevoir ici le suivi de vos commandes.</p>
-            <Button onClick={() => go("auth")} icon="arrow">
-              Se connecter
-            </Button>
-          </div>
-        )}
+        <NotificationCenter
+          eyebrow="VOTRE FIL VANORA"
+          title="Notifications"
+          items={items}
+          categories={["commande", "remboursement", "reservation", "fidelite", "carte_cadeau", "sortie", "message", "annonce"]}
+          emptyTitle="Rien pour le moment"
+          emptyText="Le suivi de vos commandes, vos réservations, vos points et les nouvelles de VANORA arriveront ici."
+          onOpen={(item) => {
+            const feed = item as FeedItem
+            if (feed.stored) {
+              if (!feed.read) void readInbox([feed.id])
+            } else {
+              markNotificationsRead()
+            }
+            openNotificationTarget(feed.target, go, openOrder)
+          }}
+          onReadAll={() => {
+            markNotificationsRead()
+            if (customer) void readInbox(null)
+          }}
+          onRemove={(item) => void removeFromInbox(item.id)}
+          footer={
+            !customer && (
+              <div className="nc-signin">
+                <p>Avec un compte, vos notifications vous suivent sur tous vos appareils.</p>
+                <Button variant="outline" onClick={() => go("auth")} icon="arrow">
+                  Se connecter
+                </Button>
+              </div>
+            )
+          }
+        />
       </main>
     </>
   )
@@ -5525,7 +5545,7 @@ function Profile({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-// Demande de remboursement : enregistrée pour l'admin, puis e-mail prêt à envoyer à Vanora
+// Demande de remboursement : Vanora la reçoit dans ses notifications et dans ses commandes
 function RefundRequest({ order }: { order: CustomerOrder }) {
   const { settings } = useContent()
   const [busy, setBusy] = useState(false)
@@ -5565,7 +5585,6 @@ function RefundRequest({ order }: { order: CustomerOrder }) {
           setError(null)
           try {
             await askRefund(order)
-            if (mail) window.location.href = mail
           } catch (err) {
             setError(err instanceof Error ? err.message : "La demande n’a pas pu être envoyée.")
           } finally {
@@ -5785,7 +5804,12 @@ function App() {
           ? "onboarding"
           : "home",
   )
-  const { passwordRecovery } = useOrders()
+  const { passwordRecovery, liveNotification } = useOrders()
+  useEffect(() => {
+    if (!liveNotification) return
+    const timer = window.setTimeout(dismissLiveNotification, 6000)
+    return () => clearTimeout(timer)
+  }, [liveNotification])
   const [experienceId, setExperienceId] = useState<string | null>(null)
   const [booking, setBooking] = useState<ConfirmedBooking | null>(null)
   const [orderId, setOrderId] = useState<string | null>(null)
@@ -5948,6 +5972,18 @@ function App() {
         )}
         {!noNav.includes(screen) && (
           <BottomNav current={screen} onNavigate={go} />
+        )}
+        {liveNotification && screen !== "admin" && screen !== "notifications" && (
+          <NotificationToast
+            category={liveNotification.category}
+            title={liveNotification.title}
+            body={liveNotification.body}
+            onClose={dismissLiveNotification}
+            onOpen={() => {
+              dismissLiveNotification()
+              go("notifications")
+            }}
+          />
         )}
         {searchOpen && (
           <SearchSheet

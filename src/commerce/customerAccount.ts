@@ -9,6 +9,11 @@ import {
   fetchMyBookings,
   fetchMyGiftCards,
   fetchMyLaunchAlerts,
+  deleteNotification,
+  fetchNotifications,
+  readNotifications,
+  watchNotifications,
+  type NotificationRow,
   fetchMyOrders,
   redeemReward,
   requestRefund,
@@ -57,6 +62,10 @@ export type OrdersState = {
   loyalty: Loyalty | null
   giftCards: GiftCardRow[]
   launchAlerts: string[]
+  inbox: NotificationRow[]
+  // Fil du compte indisponible : le suivi se calcule alors à partir des commandes
+  inboxReady: boolean
+  liveNotification: NotificationRow | null
   notifications: OrderNotification[]
   unread: number
   customerName: string | null
@@ -96,6 +105,9 @@ let state: OrdersState = {
   loyalty: null,
   giftCards: [],
   launchAlerts: [],
+  inbox: [],
+  inboxReady: false,
+  liveNotification: null,
   notifications: [],
   unread: 0,
   customerName: null,
@@ -155,7 +167,11 @@ function publishOrders(next: Partial<OrdersState> = {}) {
   const orders = [...accountOrders, ...guestOrders]
     .filter((o) => !seen.has(o.id) && Boolean(seen.add(o.id)))
     .sort((a, b) => b.processedAt.localeCompare(a.processedAt))
-  const notifications = buildNotifications(orders)
+  // Connecté, le suivi de ses commandes arrive par le fil du compte : seules les autres se calculent ici
+  const followed = state.customer && state.inboxReady
+    ? orders.filter((o) => !accountOrders.some((own) => own.id === o.id))
+    : orders
+  const notifications = buildNotifications(followed)
   setOrdersState({ ...next, orders, notifications, unread: unreadOf(notifications) })
 }
 
@@ -218,6 +234,54 @@ async function refreshGiftCards() {
   })
 }
 
+async function refreshInbox() {
+  const who = state.customer?.email
+  if (!who) {
+    setOrdersState({ inbox: [], inboxReady: false })
+    return
+  }
+  try {
+    const inbox = await fetchNotifications("client")
+    if (!accountChanged(who)) {
+      setOrdersState({ inbox, inboxReady: true })
+      publishOrders()
+    }
+  } catch {
+    if (!accountChanged(who)) setOrdersState({ inboxReady: false })
+  }
+}
+
+export async function readInbox(ids: string[] | null) {
+  const now = new Date().toISOString()
+  setOrdersState({
+    inbox: state.inbox.map((n) => (!n.read_at && (!ids || ids.includes(n.id)) ? { ...n, read_at: now } : n)),
+  })
+  await readNotifications("client", ids).catch(() => refreshInbox())
+}
+
+export async function removeFromInbox(id: string) {
+  setOrdersState({ inbox: state.inbox.filter((n) => n.id !== id) })
+  await deleteNotification(id).catch(() => refreshInbox())
+}
+
+export function dismissLiveNotification() {
+  setOrdersState({ liveNotification: null })
+}
+
+let stopWatching: (() => void) | null = null
+
+function watchInbox(userId: string | null) {
+  stopWatching?.()
+  stopWatching = null
+  if (!userId) return
+  stopWatching = watchNotifications(userId, (row) => {
+    if (row.audience === "client" && row.user_id === userId) {
+      setOrdersState({ liveNotification: row })
+      void refreshOrders()
+    }
+  })
+}
+
 // Après l'achat d'une carte : un client connecté la retrouve par son compte
 export function rememberGiftPurchase(checkoutId: string, email: string) {
   if (!state.customer) {
@@ -248,6 +312,7 @@ export async function refreshOrders() {
   const who = state.customer?.email
   void refreshBookings()
   void refreshGiftCards()
+  void refreshInbox()
   if (state.customer) {
     fetchMyLaunchAlerts().then(
       (launchAlerts) => {
@@ -344,6 +409,7 @@ function applyUser(user: User | null) {
   void refreshOrders()
   void syncFavorites(user?.id ?? null)
   void syncCart(user?.id ?? null)
+  watchInbox(user?.id ?? null)
 }
 
 const client = () => {
@@ -442,7 +508,7 @@ export async function signOut() {
   safe.remove(GUEST_GIFTS_KEY)
   safe.remove(LAST_READ_KEY)
   guestOrders = []
-  setOrdersState({ bookings: [], giftCards: [] })
+  setOrdersState({ bookings: [], giftCards: [], inbox: [], inboxReady: false, liveNotification: null })
   applyUser(null)
   // Sans réseau, Supabase garde la session : le client serait reconnecté à la prochaine ouverture
   const failed = await client().auth.signOut().then(
