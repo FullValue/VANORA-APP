@@ -18,6 +18,7 @@ import {
   type Loyalty,
   type MyBooking,
 } from "../backend"
+import { syncFavorites } from "./favorites"
 import {
   buildNotifications,
   fromTrackedOrder,
@@ -324,6 +325,7 @@ function applyUser(user: User | null) {
     customerName: customer?.firstName || null,
   })
   void refreshOrders()
+  void syncFavorites(user?.id ?? null)
 }
 
 const client = () => {
