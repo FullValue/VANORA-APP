@@ -145,7 +145,12 @@ export type Checkout = {
       phone?: string
     }
     lines: { title: string; quantity: number }[]
-    shipping: { title: string; price: number; relayPoint?: { id: string; name: string; address1: string; zip: string; city: string } | null }
+    shipping: {
+      title: string
+      price: number
+      pickup?: boolean
+      relayPoint?: { id: string; name: string; address1: string; zip: string; city: string } | null
+    }
     discount: { code: string; amount: number } | null
   }
 }
@@ -489,7 +494,12 @@ export type TrackedOrder = {
   payload: {
     address: { zip?: string; city?: string }
     lines: { title: string; quantity: number }[]
-    shipping: { title: string; price: number; relayPoint?: { id: string; name: string; city: string } | null }
+    shipping: {
+      title: string
+      price: number
+      pickup?: boolean
+      relayPoint?: { id: string; name: string; city: string } | null
+    }
   }
 }
 

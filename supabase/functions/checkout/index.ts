@@ -35,6 +35,7 @@ const db = () =>
   createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
 
 const RELAY_HANDLE = "mondial-relay"
+const PICKUP_HANDLE = "retrait-boutique"
 
 // Tarif réglé par Vanora dans l'admin ; l'option n'existe que si elle est activée
 async function relayOption(merchandise: number, countryCode: string) {
@@ -203,6 +204,8 @@ async function quote(lines: Line[], address: Address, code: string) {
     }))
   const relay = await relayOption(merchandise, address.countryCode)
   if (relay) options.push(relay)
+  // Retrait gratuit à la boutique : aucun transporteur, Vanora prévient quand la commande est prête
+  options.push({ handle: PICKUP_HANDLE, title: "Retrait en boutique", cost: 0, pickup: true })
   const discountAccepted = code
     ? cart.discountCodes.some((d: { code: string; applicable: boolean }) => d.applicable)
     : false
@@ -253,7 +256,13 @@ Deno.serve(async (req) => {
         payload: {
           address,
           lines: result.resolved,
-          shipping: { title: option.title, code: option.handle, price: option.cost, relayPoint },
+          shipping: {
+            title: option.title,
+            code: option.handle,
+            price: option.cost,
+            relayPoint,
+            pickup: option.handle === PICKUP_HANDLE,
+          },
           discount: result.discountCode ? { code: result.discountCode, amount: result.discount } : null,
         },
       })
@@ -277,7 +286,16 @@ Deno.serve(async (req) => {
     return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id, total })
   } catch (error) {
     if (error instanceof Refusal) return reply({ error: error.message }, 400)
-    console.error(error)
-    return reply({ error: "Le paiement n’a pas pu être préparé. Merci de réessayer." }, 500)
+    // Le type d'erreur Stripe ne contient ni clé ni donnée client : il permet de diagnostiquer
+    const stripeError = error as { type?: string; code?: string }
+    console.error(stripeError.type, stripeError.code, error)
+    return reply(
+      {
+        error: "Le paiement n’a pas pu être préparé. Merci de réessayer.",
+        cause: stripeError.type ?? "serveur",
+        code: stripeError.code,
+      },
+      500,
+    )
   }
 })

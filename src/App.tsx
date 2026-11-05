@@ -63,6 +63,7 @@ import {
 import {
   orderProgress,
   orderSteps,
+  pickupSteps,
   relativeDate,
   type CustomerOrder,
 } from "./commerce/orderTracking"
@@ -2563,6 +2564,7 @@ const shippingCountries: [string, string][] = [
 function Payment({ go }: { go: (s: Screen) => void }) {
   const cart = useCart()
   const { customer } = useOrders()
+  const { settings: shop } = useContent()
   const [address, setAddress] = useState<ShippingAddress>({
     email: customer?.email ?? "",
     firstName: customer?.firstName ?? "",
@@ -2709,9 +2711,17 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                 <span>
                   <b>{o.title}</b>
                 </span>
-                <strong>{o.cost === 0 ? "Offerte" : euro(o.cost)}</strong>
+                <strong>{o.cost === 0 ? (o.pickup ? "Gratuit" : "Offerte") : euro(o.cost)}</strong>
               </button>
             ))}
+            {option?.pickup && (
+              <div className="pickup-info">
+                <b>{shop.shop_name ?? "Boutique VANORA"}</b>
+                {shop.address && <span>{shop.address}</span>}
+                {shop.opening_hours && <small>{shop.opening_hours}</small>}
+                <span>Nous vous prévenons dans l’app dès que votre commande est prête.</span>
+              </div>
+            )}
             {option?.relay && (
               <div className="relay-picker">
                 <label>
@@ -2754,8 +2764,8 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                 </div>
               )}
               <div>
-                <span>Livraison</span>
-                <span>{option ? (option.cost === 0 ? "Offerte" : euro(option.cost)) : "—"}</span>
+                <span>{option?.pickup ? "Retrait" : "Livraison"}</span>
+                <span>{option ? (option.cost === 0 ? (option.pickup ? "Gratuit" : "Offerte") : euro(option.cost)) : "—"}</span>
               </div>
               <div className="total">
                 <span>Total TTC</span>
@@ -2889,10 +2899,11 @@ function OrderLookup({ openOrder }: { openOrder: (id: string) => void }) {
 function OrderTrack({ order }: { order: CustomerOrder }) {
   const progress = orderProgress(order)
   if (progress.cancelled) return null
+  const steps = order.pickup ? pickupSteps : orderSteps
   return (
     <>
       <div className="order-track" aria-hidden="true">
-        {orderSteps.map((label, i) => (
+        {steps.map((label, i) => (
           <i
             key={label}
             className={
@@ -2902,7 +2913,7 @@ function OrderTrack({ order }: { order: CustomerOrder }) {
         ))}
       </div>
       <div className="track-labels">
-        {orderSteps.map((label) => (
+        {steps.map((label) => (
           <span key={label}>{label}</span>
         ))}
       </div>
@@ -2975,6 +2986,7 @@ function Orders({
 
 function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | null }) {
   const { orders } = useOrders()
+  const { settings: shop } = useContent()
   const order = orders.find((o) => o.id === orderId) ?? null
   const progress = order && orderProgress(order)
   return (
@@ -3044,6 +3056,12 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
                   <span>Passée le</span>
                   <span>{orderDate(order.processedAt)}</span>
                 </div>
+                {order.pickup && (
+                  <div>
+                    <span>Retrait</span>
+                    <span>{shop.address ?? "En boutique"}</span>
+                  </div>
+                )}
                 {order.shippingAddress?.city && (
                   <div>
                     <span>Livraison à</span>

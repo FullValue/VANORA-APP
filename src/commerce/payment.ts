@@ -23,7 +23,7 @@ export type ShippingAddress = {
   phone: string
 }
 
-export type DeliveryOption = { handle: string; title: string; cost: number; relay?: boolean }
+export type DeliveryOption = { handle: string; title: string; cost: number; relay?: boolean; pickup?: boolean }
 
 export type RelayPoint = {
   id: string

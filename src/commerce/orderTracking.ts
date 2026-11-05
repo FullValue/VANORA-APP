@@ -48,6 +48,7 @@ export type CustomerOrder = {
   // Statuts saisis par Vanora dans l'admin
   manualEvents?: { status: TrackedOrder["order_status"]; at: string }[]
   contactEmail?: string
+  pickup?: boolean
   refundRequestedAt?: string | null
 }
 
@@ -66,7 +67,9 @@ export function fromTrackedOrder(row: TrackedOrder): CustomerOrder {
     fulfillmentStatus: shipped ? "FULFILLED" : row.order_status === "preparation" ? "IN_PROGRESS" : "UNFULFILLED",
     statusPageUrl: "",
     totalPrice: { amount: String(row.amount_cents / 100), currencyCode: "EUR" },
-    shippingAddress: relay
+    shippingAddress: row.payload.shipping.pickup
+      ? null
+      : relay
       ? { city: `${relay.name}, ${relay.city}`, zip: null }
       : { city: row.payload.address.city ?? null, zip: row.payload.address.zip ?? null },
     lineItems: {
@@ -94,8 +97,14 @@ export function fromTrackedOrder(row: TrackedOrder): CustomerOrder {
     },
     manualEvents: row.status_history,
     contactEmail: row.email,
+    pickup: Boolean(row.payload.shipping.pickup),
     refundRequestedAt: row.refund_requested_at,
   }
+}
+
+const pickupCopy: Partial<Record<TrackedOrder["order_status"], [string, string]>> = {
+  expediee: ["Commande prête à retirer", "vous attend en boutique."],
+  livree: ["Commande retirée", "a été retirée en boutique."],
 }
 
 const manualCopy: Record<TrackedOrder["order_status"], [string, string]> = {
@@ -105,6 +114,8 @@ const manualCopy: Record<TrackedOrder["order_status"], [string, string]> = {
   livree: ["Commande livrée", "a été livrée."],
   annulee: ["Commande annulée", "a été annulée."],
 }
+
+export const pickupSteps = ["Confirmée", "Préparation", "Prête", "Retirée"]
 
 export const orderSteps = ["Confirmée", "Préparation", "Expédiée", "Livrée"]
 
@@ -136,6 +147,17 @@ export type OrderProgress = {
 }
 
 export function orderProgress(order: CustomerOrder): OrderProgress {
+  // Retrait en boutique : mêmes étapes, sans vocabulaire d'expédition
+  if (order.pickup && !order.cancelledAt && order.fulfillments.nodes.length > 0) {
+    const done = order.fulfillments.nodes[0].latestShipmentStatus === "DELIVERED"
+    return {
+      cancelled: false,
+      step: done ? 3 : 2,
+      label: done ? "Retirée en boutique" : "Prête à retirer",
+      detail: done ? null : "Votre commande vous attend en boutique.",
+      active: !done,
+    }
+  }
   if (order.cancelledAt) {
     return { cancelled: true, step: 0, label: "Annulée", detail: null, active: false }
   }
@@ -172,7 +194,8 @@ export function buildNotifications(orders: CustomerOrder[]): OrderNotification[]
   for (const order of orders) {
     if (order.manualEvents) {
       for (const event of order.manualEvents) {
-        const [title, end] = manualCopy[event.status]
+        const [title, end] =
+          (order.pickup && pickupCopy[event.status]) || manualCopy[event.status]
         items.push({
           id: `${order.id}/${event.status}/${event.at}`,
           orderId: order.id,

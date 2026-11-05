@@ -751,7 +751,11 @@ function Orders() {
                 >
                   {Object.entries(orderStatusLabels).map(([value, label]) => (
                     <option key={value} value={value}>
-                      {label}
+                      {shipping.pickup && value === "expediee"
+                        ? "Prête à retirer"
+                        : shipping.pickup && value === "livree"
+                          ? "Retirée"
+                          : label}
                     </option>
                   ))}
                 </select>
@@ -788,7 +792,9 @@ function Orders() {
                       </>
                     )}
                   </p>
-                  {relay ? (
+                  {shipping.pickup ? (
+                    <p>Retrait en boutique</p>
+                  ) : relay ? (
                     <p>
                       Point Relais n° {relay.id} : {relay.name}, {relay.address1}, {relay.zip} {relay.city}
                     </p>

@@ -58,7 +58,8 @@ async function createShopifyOrder(
         lastName: address.lastName,
       },
     },
-    shippingAddress: deliveryAddress,
+    // Retrait en boutique : rien à expédier, seule l'adresse de facturation est utile
+    ...(shipping.pickup ? {} : { shippingAddress: deliveryAddress }),
     billingAddress: shippingAddress,
     shippingLines: [{ title: shipping.title, code: shipping.code, priceSet: money(shipping.price) }],
     financialStatus: "PAID",
