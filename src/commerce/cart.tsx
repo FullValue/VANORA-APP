@@ -6,10 +6,13 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { supabase } from "../backend"
+import { supabase, useContent } from "../backend"
 import { productByHandle, useCatalogueVersion } from "./liveCatalogue"
 
 export type CartEntry = { handle: string; variant: string; quantity: number }
+
+// Coffret découverte : la « variante » porte les parfums choisis, séparés par des virgules
+export const BOX_HANDLE = "__coffret"
 
 const STORAGE_KEY = "vanora.cart.v1"
 // Compte auquel appartient la copie de l'appareil ; vide : panier d'un visiteur sans compte
@@ -124,6 +127,7 @@ function readStored(): CartEntry[] {
 function useCartState() {
   const [entries, setEntries] = useState<CartEntry[]>(readStored)
   const catalogueVersion = useCatalogueVersion()
+  const { settings } = useContent()
   useEffect(() => {
     currentEntries = entries
     try {
@@ -147,6 +151,31 @@ function useCartState() {
 
   return useMemo(() => {
     const lines = entries.flatMap((entry) => {
+      if (entry.handle === BOX_HANDLE) {
+        const price = Number(settings.coffret_price)
+        if (!settings.coffret_enabled || !price) return []
+        const names = entry.variant
+          .split(",")
+          .map((h) => productByHandle.get(h)?.name)
+          .filter(Boolean)
+        return [
+          {
+            ...entry,
+            product: {
+              handle: BOX_HANDLE,
+              name: settings.coffret_title || "Discovery Set",
+              brand: "VANORA",
+              type: names.join(", "),
+              images: [settings.coffret_image || "/vanora/editorial/travertin.jpg"],
+            } as unknown as NonNullable<ReturnType<typeof productByHandle.get>>,
+            available: names.length === entry.variant.split(",").length,
+            price,
+            compareAt: null,
+            total: price * entry.quantity,
+            isBox: true,
+          },
+        ]
+      }
       const product = productByHandle.get(entry.handle)
       const variant = product?.variants.find((v) => v.label === entry.variant)
       if (!product || !variant) return []
@@ -187,7 +216,7 @@ function useCartState() {
         )
       },
     }
-  }, [entries, catalogueVersion])
+  }, [entries, catalogueVersion, settings])
 }
 
 type Cart = ReturnType<typeof useCartState>

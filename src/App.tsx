@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -47,7 +47,7 @@ import {
   type Settings,
   type Launch as LaunchRow,
 } from "./backend"
-import { useCart } from "./commerce/cart"
+import { BOX_HANDLE, useCart } from "./commerce/cart"
 import {
   buyGiftCard,
   getQuote,
@@ -876,6 +876,168 @@ function Maisons({ open }: { open: (handle: string) => void }) {
   )
 }
 
+const boxAvailable = (settings: Partial<Settings>) =>
+  Boolean(settings.coffret_enabled && Number(settings.coffret_price) > 0 && Number(settings.coffret_count) > 0)
+
+// Raccourcis vers chaque univers, discrets, gravés dans le haut de l'accueil
+function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
+  const { settings, launches, vipEvents } = useContent()
+  const items: [Screen, string, IconName][] = [
+    ["shop", "Boutique", "bag"],
+    ...(boxAvailable(settings) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
+    ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
+    ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
+    ...(isOn(settings.feature_journal) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
+    ...(settings.loyalty_enabled ? ([["loyalty", "Fidélité", "star"]] as [Screen, string, IconName][]) : []),
+    ...(isOn(settings.feature_launches) && launches.length > 0
+      ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
+      : []),
+    ...(isOn(settings.feature_vip) && (vipEvents.length > 0 || settings.vip_intro)
+      ? ([["vip", "Cercle VIP", "heart"]] as [Screen, string, IconName][])
+      : []),
+    ...(isOn(settings.feature_advisor) ? ([["ai", "Conseiller", "spark"]] as [Screen, string, IconName][]) : []),
+  ]
+  return (
+    <nav className="home-shortcuts" aria-label="Accès rapides">
+      {items.map(([screen, label, icon]) => (
+        <button key={screen} onClick={() => go(screen)}>
+          <Icon name={icon} size={14} />
+          <span>{label}</span>
+        </button>
+      ))}
+    </nav>
+  )
+}
+
+// Coffret découverte : le client choisit ses échantillons parmi les parfums disponibles
+function Discovery({ go }: { go: (s: Screen) => void }) {
+  useCatalogueVersion()
+  const { settings, loaded } = useContent()
+  const cart = useCart()
+  const count = Number(settings.coffret_count) || 5
+  const [selected, setSelected] = useState<string[]>([])
+  const [query, setQuery] = useState("")
+  const pool = (settings.coffret_collection ? productsIn(settings.coffret_collection) : catalogue.products).filter(
+    (p) => p.available && /parfum|extrait|eau de/i.test(p.type ?? ""),
+  )
+  const words = normalize(query).split(/\s+/).filter(Boolean)
+  const list = words.length
+    ? pool.filter((p) => {
+        const text = normalize([p.name, p.brand, ...p.notes.top, ...p.notes.heart, ...p.notes.base].join(" "))
+        return words.every((w) => text.includes(w))
+      })
+    : pool
+  const toggle = (handle: string) =>
+    setSelected((s) => (s.includes(handle) ? s.filter((h) => h !== handle) : s.length < count ? [...s, handle] : s))
+  if (loaded && !boxAvailable(settings)) {
+    return (
+      <>
+        <Header title="Coffret découverte" onBack={() => go("home")} onNavigate={go} cart={false} />
+        <main className="page">
+          <p className="orders-message">Le coffret découverte n’est pas disponible pour le moment.</p>
+        </main>
+      </>
+    )
+  }
+  const left = count - selected.length
+  return (
+    <>
+      <Header title={settings.coffret_title || "Discovery Set"} onBack={() => go("home")} onNavigate={go} cart={false} />
+      <main className="page discovery-page">
+        <div className="page-intro compact">
+          <span className="eyebrow">SUR MESURE</span>
+          <h1>Composez votre coffret</h1>
+          <p>
+            {settings.coffret_description?.trim() ||
+              `Choisissez ${count} parfums${settings.coffret_sample_label ? `, en échantillons de ${settings.coffret_sample_label}` : ""}.`}
+          </p>
+        </div>
+        <div className="progress-block">
+          <div className="progress-copy">
+            <strong>
+              {selected.length} sur {count}
+            </strong>
+            <span>
+              {left === 0
+                ? "Votre coffret est complet"
+                : `${left} emplacement${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}`}
+            </span>
+          </div>
+          <div className="progress-track">
+            <i style={{ width: `${(selected.length / count) * 100}%` }} />
+          </div>
+        </div>
+        <div className="sample-tray" style={{ gridTemplateColumns: `repeat(${Math.min(count, 6)}, 1fr)` }}>
+          {Array.from({ length: count }, (_, x) => (
+            <button
+              type="button"
+              key={x}
+              className={selected[x] ? "tray-slot filled" : "tray-slot"}
+              aria-label={selected[x] ? `Retirer ${productByHandle.get(selected[x])?.name}` : "Emplacement libre"}
+              onClick={() => selected[x] && toggle(selected[x])}
+            >
+              {selected[x] ? (
+                <>
+                  <i />
+                  <span>{x + 1}</span>
+                </>
+              ) : (
+                <Icon name="plus" size={15} />
+              )}
+            </button>
+          ))}
+        </div>
+        <label className="search-bar discovery-search">
+          <Icon name="search" />
+          <input
+            value={query}
+            placeholder="Rechercher un parfum, une maison, une note"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div className="sample-list">
+          {list.length === 0 && <p className="orders-message">Aucun parfum ne correspond.</p>}
+          {list.slice(0, 120).map((p) => {
+            const on = selected.includes(p.handle)
+            return (
+              <article className={on ? "sample selected" : "sample"} key={p.handle} onClick={() => toggle(p.handle)}>
+                <img src={p.images[0]} alt="" loading="lazy" />
+                <div>
+                  <span>{p.brand}</span>
+                  <h3>{p.name}</h3>
+                  <p>{settings.coffret_sample_label || "Échantillon"}</p>
+                </div>
+                <button type="button" aria-label={on ? "Retirer" : "Ajouter"}>
+                  <Icon name={on ? "check" : "plus"} />
+                </button>
+              </article>
+            )
+          })}
+        </div>
+        <div className="sticky-buy discovery-buy">
+          <div>
+            <span>
+              Coffret {count}
+              {settings.coffret_sample_label ? ` × ${settings.coffret_sample_label}` : ""}
+            </span>
+            <strong>{euro(Number(settings.coffret_price))}</strong>
+          </div>
+          <Button
+            disabled={left !== 0}
+            icon="bag"
+            onClick={() => {
+              cart.add(BOX_HANDLE, selected.join(","))
+              go("cart")
+            }}
+          >
+            {left === 0 ? "Ajouter au panier" : `Encore ${left}`}
+          </Button>
+        </div>
+      </main>
+    </>
+  )
+}
+
 function Home({
   go,
   openProduct,
@@ -888,13 +1050,19 @@ function Home({
   openArticle: (id: string) => void
 }) {
   const { unread } = useFeed()
-  const { customerName } = useOrders()
-  const { settings, experiences, launches } = useContent()
+  const { customerName, customer, loyalty } = useOrders()
+  const { settings, experiences, launches, rewards } = useContent()
   const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
   const experience = experiences[0]
   const launch = launches[0]
   const gift = giftAmounts(settings).length > 0
+  const boxOn = boxAvailable(settings)
+  const nextReward = loyalty
+    ? rewards
+        .filter((r) => r.points != null && r.points > loyalty.points)
+        .sort((a, b) => Number(a.points) - Number(b.points))[0]
+    : undefined
   const promoted = catalogue.products
     .filter((p) => (p as unknown as { promoPercent?: number | null }).promoPercent && p.available)
     .slice(0, 12)
@@ -932,18 +1100,52 @@ function Home({
             <h1>Bonjour{customerName ? ` ${customerName}` : ""}.</h1>
             {settings.hero_subtitle && <p>{settings.hero_subtitle}</p>}
           </div>
+          {settings.loyalty_enabled && customer && loyalty && (
+            <button className="home-member-card" onClick={() => go("loyalty")}>
+              <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
+              <span className="home-member-copy">
+                <small>
+                  CARTE MEMBRE · {[customer.firstName, customer.lastName].filter(Boolean).join(" ").toUpperCase() || loyalty.member_code}
+                </small>
+                <b>
+                  {loyalty.points} point{loyalty.points > 1 ? "s" : ""}
+                </b>
+                {nextReward && (
+                  <span className="home-member-progress">
+                    <i style={{ width: `${Math.min(100, (loyalty.points / Number(nextReward.points)) * 100)}%` }} />
+                  </span>
+                )}
+                <small>
+                  {nextReward
+                    ? `${Number(nextReward.points) - loyalty.points} points avant « ${nextReward.title} »`
+                    : rewards.some((r) => r.points != null && r.points <= loyalty.points)
+                      ? "Une récompense vous attend"
+                      : "Vos points s’ajoutent à chaque commande"}
+                </small>
+              </span>
+              <Icon name="arrow" size={18} />
+            </button>
+          )}
           <div className="home-top-tiles">
             <button onClick={() => go("shop")}>
               <Icon name="bag" size={20} />
               <span>{settings.home_explore_label?.trim() || "Explorer les parfums"}</span>
             </button>
-            {isOn(settings.feature_advisor) && (
-              <button onClick={() => go("ai")}>
+            {boxOn ? (
+              <button onClick={() => go("discovery")}>
                 <Icon name="spark" size={20} />
-                <span>{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
+                <span>Composer mon coffret</span>
               </button>
+            ) : (
+              isOn(settings.feature_advisor) && (
+                <button onClick={() => go("ai")}>
+                  <Icon name="spark" size={20} />
+                  <span>{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
+                </button>
+              )
             )}
           </div>
+          <HomeShortcuts go={go} />
         </section>
         <section className="section">
           <SectionTitle
@@ -981,6 +1183,21 @@ function Home({
           <Maisons open={openCollection} />
         </section>
         <section className="home-bento">
+          {boxOn && (
+            <button className="bento-tile bento-kit" onClick={() => go("discovery")}>
+              <span className="eyebrow">SUR MESURE</span>
+              <h2>Composer mon {settings.coffret_title || "Discovery Set"}</h2>
+              <span className="bento-vials" aria-hidden="true">
+                {Array.from({ length: Math.min(Number(settings.coffret_count) || 5, 6) }, (_, x) => (
+                  <i key={x} />
+                ))}
+              </span>
+              <span className="bento-foot">
+                {settings.coffret_count} échantillons · {euro(Number(settings.coffret_price))}{" "}
+                <Icon name="arrow" size={15} />
+              </span>
+            </button>
+          )}
           {gift && (
           <button className="bento-tile bento-gift" onClick={() => go("gift")}>
             <span className="eyebrow">À OFFRIR</span>
@@ -990,7 +1207,7 @@ function Home({
               <small>PARFUMS D’EXCEPTION</small>
             </span>
             <span className="bento-foot">
-              Offrir <Icon name="arrow" size={15} />
+              Dès {euro(Math.min(...giftAmounts(settings)))} <Icon name="arrow" size={15} />
             </span>
           </button>
           )}
@@ -1025,30 +1242,41 @@ function Home({
             </article>
           </section>
         )}
-        {experience && isOn(settings.feature_experiences) && (
+        {isOn(settings.feature_experiences) && (
           <section className="section">
             <SectionTitle
               eyebrow={settings.home_experience_eyebrow?.trim() || "LA GALERIE VANORA"}
               title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"}
             />
             <article className="editorial-card" onClick={() => go("experiences")}>
-              <img src={experience.image ?? photos.hero} alt="" />
+              <video
+                src={experience?.video || "/vanora/editorial/magistral-hero.mp4"}
+                poster={experience?.image || "/vanora/editorial/magistral-hero.jpg"}
+                autoPlay
+                muted
+                loop
+                playsInline
+              />
               <div>
-                {experience.kicker && (
-                  <span className="eyebrow">{experience.kicker.toUpperCase()}</span>
+                <span className="eyebrow">
+                  {(experience?.kicker || "EXPÉRIENCE EN BOUTIQUE").toUpperCase()}
+                </span>
+                <h2>{experience?.title || "Venez sentir, prendre le temps, choisir"}</h2>
+                {experience ? (
+                  <p>
+                    {[
+                      experience.duration_min != null && `${experience.duration_min} min`,
+                      experience.location,
+                      experience.price != null && euro(Number(experience.price)),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : (
+                  <p>Les prochaines dates seront bientôt ouvertes à la réservation.</p>
                 )}
-                <h2>{experience.title}</h2>
-                <p>
-                  {[
-                    experience.duration_min != null && `${experience.duration_min} min`,
-                    experience.location,
-                    experience.price != null && euro(Number(experience.price)),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
                 <Button variant="light" icon="arrow">
-                  Réserver
+                  {experience ? "Réserver" : "Découvrir"}
                 </Button>
               </div>
             </article>
@@ -1080,7 +1308,7 @@ function Home({
 // Encarts éditoriaux de la grille, d'après les règles du thème (structure/regles-encarts.json) :
 // services (kit, carte cadeau, expérience) puis mises en avant produit ; films et visuels
 // propres à la maison dans une collection maison. Aucun encart ne compte comme produit.
-type Insert = { kind: "gift" } | { kind: "experience" } | {
+type Insert = { kind: "kit" } | { kind: "gift" } | { kind: "experience" } | {
   kind: "film"
   maison: string
   title: string
@@ -1153,6 +1381,7 @@ function shopInserts(collection: string, list: CatalogueProduct[]): Insert[] {
           ]
         : []),
       ...editorialFor(list, "La maison").slice(0, 3),
+      { kind: "kit" },
       { kind: "gift" },
     ]
   }
@@ -1180,7 +1409,7 @@ function shopInserts(collection: string, list: CatalogueProduct[]): Insert[] {
     if (editorial[i]) mixed.push(editorial[i])
     if (films[i]) mixed.push(films[i])
   }
-  return [{ kind: "gift" }, { kind: "experience" }, ...mixed]
+  return [{ kind: "kit" }, { kind: "gift" }, { kind: "experience" }, ...mixed]
 }
 
 function ShopInsert({
@@ -1194,6 +1423,25 @@ function ShopInsert({
   openProduct: OpenProduct
   openCollection: (handle: string) => void
 }) {
+  const { experiences, settings } = useContent()
+  const experience = experiences[0]
+  if (insert.kind === "kit")
+    return (
+      <article className="shop-insert insert-kit" onClick={() => go("discovery")}>
+        <div className="insert-copy">
+          <span className="eyebrow">KIT DÉCOUVERTE</span>
+          <h2>Composez votre coffret</h2>
+          <span className="insert-link">
+            Choisir mes parfums <Icon name="arrow" size={15} />
+          </span>
+        </div>
+        <div className="insert-vials" aria-hidden="true">
+          {[0, 1, 2, 3, 4].map((x) => (
+            <i key={x} />
+          ))}
+        </div>
+      </article>
+    )
   if (insert.kind === "gift")
     return (
       <article className="shop-insert insert-gift" onClick={() => go("gift")}>
@@ -1217,10 +1465,10 @@ function ShopInsert({
         className="shop-insert insert-photo"
         onClick={() => go("experiences")}
       >
-        <img src={photos.hero} alt="" loading="lazy" />
+        <img src={experience?.image || settings.hero_image || photos.hero} alt="" loading="lazy" />
         <div className="insert-copy">
-          <span className="eyebrow">EXPÉRIENCE EN BOUTIQUE</span>
-          <h2>Venez sentir, prendre le temps, choisir</h2>
+          <span className="eyebrow">{(experience?.kicker || "Expérience en boutique").toUpperCase()}</span>
+          <h2>{experience?.title || "Venez sentir, prendre le temps, choisir"}</h2>
           <span className="insert-link">
             Réserver un moment <Icon name="arrow" size={15} />
           </span>
@@ -1516,6 +1764,7 @@ function Shop({
   const inserts = (query || filtersActive ? [] : shopInserts(collection, list)).filter(
     (i) =>
       (i.kind !== "gift" || giftAmounts(shopSettings).length > 0) &&
+      (i.kind !== "kit" || boxAvailable(shopSettings)) &&
       (i.kind !== "experience" || (experiences.length > 0 && isOn(shopSettings.feature_experiences))),
   )
   const current = query
@@ -2555,6 +2804,11 @@ function Cart({
       go("payment")
       return
     }
+    // Le coffret n'existe pas sur le site : il se règle uniquement dans l'app mobile
+    if (cart.lines.some((l) => l.handle === BOX_HANDLE)) {
+      setError("Le coffret découverte se commande depuis l’app mobile VANORA.")
+      return
+    }
     setPaying(true)
     setError(null)
     try {
@@ -2601,13 +2855,13 @@ function Cart({
                 <img
                   src={line.product.images[0]}
                   alt=""
-                  onClick={() => openProduct(line.handle)}
+                  onClick={() => (line.handle === BOX_HANDLE ? go("discovery") : openProduct(line.handle))}
                 />
                 <div>
                   <span className="brand">{line.product.brand}</span>
                   <h3>{line.product.name}</h3>
                   <p>
-                    {[line.variant, line.product.type, !line.available && "Épuisé"]
+                    {[line.handle === BOX_HANDLE ? null : line.variant, line.product.type, !line.available && "Épuisé"]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -2631,10 +2885,14 @@ function Cart({
                     </button>
                   </div>
                 </div>
-                <span className="promo-price">
-                  {line.compareAt && line.compareAt > line.price && <s>{euro(line.compareAt * line.quantity)}</s>}
+                {line.compareAt && line.compareAt > line.price ? (
+                  <span className="promo-price">
+                    <s>{euro(line.compareAt * line.quantity)}</s>
+                    <strong>{euro(line.total)}</strong>
+                  </span>
+                ) : (
                   <strong>{euro(line.total)}</strong>
-                </span>
+                )}
               </article>
             ))}
             <div className="summary">
@@ -6110,6 +6368,7 @@ function App() {
     loyalty: <Loyalty go={go} />,
     vip: <Vip go={go} />,
     gift: <Gift go={go} />,
+    discovery: <Discovery go={go} />,
     ai: <AIAdvisor go={go} openProduct={openProduct} />,
     notifications: <Notifications go={go} openOrder={openOrder} openProduct={openProduct} />,
     preferences: <Preferences go={go} />,
@@ -6147,6 +6406,7 @@ function App() {
     "loyalty",
     "vip",
     "gift",
+    "discovery",
     "ai",
     "notifications",
     "preferences",

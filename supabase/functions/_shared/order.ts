@@ -52,10 +52,12 @@ async function createShopifyOrder(
     currency: "EUR",
     email: address.email,
     phone: address.phone,
-    lineItems: lines.map((l: { merchandiseId: string; quantity: number }) => ({
-      variantId: l.merchandiseId,
-      quantity: l.quantity,
-    })),
+    // Le coffret découverte n'existe pas dans Shopify : il devient une ligne libre, à son prix
+    lineItems: lines.map((l: { merchandiseId: string | null; quantity: number; title: string; unitPrice?: number }) =>
+      l.merchandiseId
+        ? { variantId: l.merchandiseId, quantity: l.quantity }
+        : { title: l.title, quantity: l.quantity, priceSet: money(l.unitPrice ?? 0), requiresShipping: true },
+    ),
     customer: {
       toUpsert: {
         email: address.email,

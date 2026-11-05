@@ -263,7 +263,86 @@ async function buyGiftCard(body: any, req: Request) {
   return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id })
 }
 
+const BOX_HANDLE = "__coffret"
+
+// Coffret découverte : une ligne propre à l'app, au prix fixé dans l'admin. Les parfums choisis
+// sont vérifiés dans Shopify, Vanora prépare les échantillons à la main.
+async function boxLines(boxes: Line[]) {
+  if (boxes.length === 0) return { lines: [], total: 0, shipping: null as number | null }
+  const { data: s } = await db()
+    .from("settings")
+    .select("coffret_enabled, coffret_title, coffret_price, coffret_count, coffret_sample_label, coffret_shipping_price")
+    .eq("id", 1)
+    .single()
+  if (!s?.coffret_enabled || s.coffret_price == null || !s.coffret_count) {
+    throw new Refusal("Le coffret découverte n’est pas disponible pour le moment.")
+  }
+  const lines = []
+  for (const box of boxes) {
+    const handles = box.variant.split(",").map((h) => h.trim()).filter(Boolean)
+    if (handles.length !== s.coffret_count || new Set(handles).size !== handles.length) {
+      throw new Refusal(`Votre coffret doit contenir ${s.coffret_count} parfums différents.`)
+    }
+    const data = await storefront(
+      `query Box(${handles.map((_, i) => `$h${i}: String!`).join(", ")}) {
+        ${handles.map((_, i) => `p${i}: product(handle: $h${i}) { title vendor availableForSale }`).join("\n")}
+      }`,
+      Object.fromEntries(handles.map((h, i) => [`h${i}`, h])),
+    )
+    const titles = handles.map((_, i) => {
+      const product = data[`p${i}`]
+      if (!product) throw new Refusal("Un parfum de votre coffret n’est plus disponible.")
+      return `${product.vendor} ${product.title}`
+    })
+    lines.push({
+      merchandiseId: null,
+      quantity: box.quantity,
+      title: `${s.coffret_title} (${handles.length}${s.coffret_sample_label ? ` × ${s.coffret_sample_label}` : ""}) : ${titles.join(", ")}`,
+      unitPrice: Number(s.coffret_price),
+      samples: handles,
+    })
+  }
+  return {
+    lines,
+    total: lines.reduce((n, l) => n + l.unitPrice * l.quantity, 0),
+    shipping: s.coffret_shipping_price == null ? null : Number(s.coffret_shipping_price),
+  }
+}
+
 async function quote(lines: Line[], address: Address, code: string, pickup: boolean) {
+  const boxes = await boxLines(lines.filter((l) => l.handle === BOX_HANDLE))
+  const shopLines = lines.filter((l) => l.handle !== BOX_HANDLE)
+  if (shopLines.length === 0) {
+    // Coffret seul : rien à calculer chez Shopify, la livraison suit le tarif réglé par Vanora
+    const options: { handle: string; title: string; cost: number; pickup?: boolean; relay?: boolean }[] = []
+    if (pickup) {
+      options.push({ handle: PICKUP_HANDLE, title: "Retrait en boutique", cost: 0, pickup: true })
+    } else {
+      if (boxes.shipping != null) options.push({ handle: "livraison-coffret", title: "Livraison", cost: boxes.shipping })
+      const relay = await relayOption(boxes.total, address.countryCode)
+      if (relay) options.push(relay)
+    }
+    return {
+      resolved: boxes.lines,
+      merchandiseBefore: boxes.total,
+      merchandise: boxes.total,
+      discount: 0,
+      promoDiscount: 0,
+      discountCode: null,
+      discountRefused: Boolean(code),
+      options,
+    }
+  }
+  const result = await shopQuote(shopLines, address, code, pickup)
+  return {
+    ...result,
+    resolved: [...result.resolved, ...boxes.lines],
+    merchandiseBefore: result.merchandiseBefore + boxes.total,
+    merchandise: result.merchandise + boxes.total,
+  }
+}
+
+async function shopQuote(lines: Line[], address: Address, code: string, pickup: boolean) {
   const resolved = await variantIds(lines)
   const data = await storefront(
     `mutation Quote($input: CartInput!) @inContext(country: FR, language: FR) {

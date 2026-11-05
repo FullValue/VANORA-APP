@@ -24,6 +24,7 @@ export type Experience = {
   price: number | null
   payment_note: string | null
   image: string | null
+  video?: string | null
   max_participants: number
   position: number
   published: boolean
@@ -155,6 +156,15 @@ export type Settings = {
   home_experience_title?: string | null
   home_journal_title?: string | null
   vip_title?: string | null
+  coffret_enabled?: boolean
+  coffret_title?: string | null
+  coffret_price?: number | null
+  coffret_count?: number | null
+  coffret_sample_label?: string | null
+  coffret_collection?: string | null
+  coffret_description?: string | null
+  coffret_image?: string | null
+  coffret_shipping_price?: number | null
   onboarding_video?: string | null
 }
 

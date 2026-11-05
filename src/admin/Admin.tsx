@@ -108,6 +108,7 @@ const sections: Record<string, Section> = {
       { key: "kicker", label: "Surtitre", help: "Par exemple : Immersion signature" },
       { key: "description", label: "Description", type: "textarea" },
       { key: "image", label: "Photo", type: "image" },
+      { key: "video", label: "Film (affiché sur l’accueil)", type: "video" },
       { key: "duration_min", label: "Durée (minutes)", type: "number" },
       { key: "location", label: "Lieu" },
       { key: "price", label: "Prix (€)", type: "number" },
@@ -288,6 +289,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "feature_vip", label: "Espace VIP", type: "bool" },
       { key: "loyalty_enabled", label: "Programme de fidélité", type: "bool" },
       { key: "gift_cards_enabled", label: "Vente de cartes cadeaux", type: "bool" },
+      { key: "coffret_enabled", label: "Coffret découverte", type: "bool" },
       { key: "relay_enabled", label: "Mondial Relay au paiement", type: "bool", help: "Fonctionne une fois les identifiants Mondial Relay ajoutés." },
     ],
   },
@@ -318,6 +320,31 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
         label: "Validité des cartes (mois)",
         type: "number",
         help: "Vide : sans limite. S’applique aux cartes émises ensuite.",
+      },
+    ],
+  },
+  "Coffret découverte": {
+    intro: "Le coffret que le client compose lui-même. Vanora prépare les échantillons à la réception de la commande.",
+    fields: [
+      { key: "coffret_enabled", label: "Proposer le coffret dans l’app", type: "bool" },
+      { key: "coffret_title", label: "Nom du coffret", help: "Par exemple : Discovery Set" },
+      { key: "coffret_price", label: "Prix (€)", type: "number" },
+      { key: "coffret_count", label: "Nombre d’échantillons", type: "number" },
+      { key: "coffret_sample_label", label: "Contenance d’un échantillon", help: "Par exemple : 1,5 ml" },
+      {
+        key: "coffret_collection",
+        label: "Parfums proposés",
+        type: "select",
+        options: catalogue.collections.map((c) => ({ value: c.handle, label: c.handle })),
+        help: "Vide : tous les parfums disponibles.",
+      },
+      { key: "coffret_description", label: "Texte de présentation", type: "textarea" },
+      { key: "coffret_image", label: "Photo dans le panier", type: "image" },
+      {
+        key: "coffret_shipping_price",
+        label: "Livraison d’un coffret seul (€)",
+        type: "number",
+        help: "Commandé avec un parfum, le coffret suit la livraison Shopify. Seul, ce tarif s’applique. Vide : retrait en boutique uniquement.",
       },
     ],
   },
@@ -2442,7 +2469,7 @@ const menu: { title: string; tabs: string[] }[] = [
   { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Événements VIP", "Le Cercle VIP", "Annonces"] },
   {
     title: "Réglages",
-    tabs: ["Fonctions de l’app", "La boutique", "Système de points", "Vente de cartes", "Mondial Relay", "Équipe"],
+    tabs: ["Fonctions de l’app", "La boutique", "Coffret découverte", "Système de points", "Vente de cartes", "Mondial Relay", "Équipe"],
   },
 ]
 
