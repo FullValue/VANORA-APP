@@ -8,6 +8,7 @@ import {
   fetchLoyalty,
   fetchMyBookings,
   fetchMyGiftCards,
+  fetchMyLaunchAlerts,
   fetchMyOrders,
   redeemReward,
   requestRefund,
@@ -18,6 +19,7 @@ import {
   type Loyalty,
   type MyBooking,
 } from "../backend"
+import { syncCart } from "./cart"
 import { syncFavorites } from "./favorites"
 import {
   buildNotifications,
@@ -54,6 +56,7 @@ export type OrdersState = {
   bookings: MyBooking[]
   loyalty: Loyalty | null
   giftCards: GiftCardRow[]
+  launchAlerts: string[]
   notifications: OrderNotification[]
   unread: number
   customerName: string | null
@@ -92,6 +95,7 @@ let state: OrdersState = {
   bookings: [],
   loyalty: null,
   giftCards: [],
+  launchAlerts: [],
   notifications: [],
   unread: 0,
   customerName: null,
@@ -124,8 +128,11 @@ const unreadOf = (notifications: OrderNotification[]) => {
 }
 
 export function markNotificationsRead() {
-  safe.set(LAST_READ_KEY, new Date().toISOString())
+  const now = new Date().toISOString()
+  safe.set(LAST_READ_KEY, now)
   setOrdersState({ unread: 0 })
+  // Lu sur un appareil, lu sur tous : gardé avec le compte
+  if (state.customer) void supabase?.auth.updateUser({ data: { notifications_read_at: now } })
 }
 
 // --- Commandes
@@ -242,6 +249,12 @@ export async function refreshOrders() {
   void refreshBookings()
   void refreshGiftCards()
   if (state.customer) {
+    fetchMyLaunchAlerts().then(
+      (launchAlerts) => {
+        if (!accountChanged(who)) setOrdersState({ launchAlerts })
+      },
+      () => undefined,
+    )
     fetchLoyalty().then(
       (loyalty) => {
         if (!accountChanged(who)) setOrdersState({ loyalty })
@@ -251,7 +264,7 @@ export async function refreshOrders() {
       },
     )
   } else {
-    setOrdersState({ loyalty: null })
+    setOrdersState({ loyalty: null, launchAlerts: [] })
   }
   const [mine, ...guests] = await Promise.allSettled([
     state.customer ? fetchMyOrders() : Promise.resolve([]),
@@ -319,6 +332,10 @@ function toCustomer(user: User): Customer {
 function applyUser(user: User | null) {
   const customer = user ? toCustomer(user) : null
   if (!customer) accountOrders = []
+  const readOnAccount = user?.user_metadata?.notifications_read_at
+  if (typeof readOnAccount === "string" && readOnAccount > notificationsLastRead()) {
+    safe.set(LAST_READ_KEY, readOnAccount)
+  }
   setOrdersState({
     status: customer ? "ready" : "signedOut",
     customer,
@@ -326,6 +343,7 @@ function applyUser(user: User | null) {
   })
   void refreshOrders()
   void syncFavorites(user?.id ?? null)
+  void syncCart(user?.id ?? null)
 }
 
 const client = () => {
@@ -422,6 +440,7 @@ export async function signOut() {
   safe.remove(GUESTS_KEY)
   safe.remove(GUEST_BOOKINGS_KEY)
   safe.remove(GUEST_GIFTS_KEY)
+  safe.remove(LAST_READ_KEY)
   guestOrders = []
   setOrdersState({ bookings: [], giftCards: [] })
   applyUser(null)

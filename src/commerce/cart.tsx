@@ -6,11 +6,102 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { supabase } from "../backend"
 import { productByHandle, useCatalogueVersion } from "./liveCatalogue"
 
 export type CartEntry = { handle: string; variant: string; quantity: number }
 
 const STORAGE_KEY = "vanora.cart.v1"
+// Compte auquel appartient la copie de l'appareil ; vide : panier d'un visiteur sans compte
+const OWNER_KEY = "vanora.cart.owner.v1"
+
+const readOwner = () => {
+  try {
+    return localStorage.getItem(OWNER_KEY)
+  } catch {
+    return null
+  }
+}
+
+const writeOwner = (value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(OWNER_KEY)
+    else localStorage.setItem(OWNER_KEY, value)
+  } catch {
+    // Sans stockage, le panier du compte reste lu depuis la base
+  }
+}
+
+let owner = readOwner()
+let syncedUser: string | null = null
+let replaceEntries: ((next: CartEntry[]) => void) | null = null
+let currentEntries: CartEntry[] = []
+let pendingUser: string | null | undefined
+
+let saveTimer = 0
+function saveToAccount(entries: CartEntry[]) {
+  const user = syncedUser
+  if (!user || !supabase) return
+  clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => {
+    void supabase
+      ?.from("carts")
+      .upsert({ user_id: user, entries, updated_at: new Date().toISOString() })
+      .then(({ error }) => {
+        if (error) console.warn("Panier non enregistré sur le compte", error.message)
+      })
+  }, 500)
+}
+
+const validEntries = (value: unknown): CartEntry[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (e: CartEntry) =>
+          typeof e?.handle === "string" &&
+          typeof e.variant === "string" &&
+          Number.isInteger(e.quantity) &&
+          e.quantity > 0,
+      )
+    : []
+
+// Appelée à chaque changement de compte
+export async function syncCart(userId: string | null) {
+  // L'écran du panier n'est peut-être pas encore monté : on rejouera à son arrivée
+  if (!replaceEntries) {
+    pendingUser = userId
+    return
+  }
+  if (!userId) {
+    syncedUser = null
+    clearTimeout(saveTimer)
+    // Le téléphone peut changer de main : le panier du compte ne reste pas après la déconnexion
+    if (owner) {
+      owner = null
+      writeOwner(null)
+      replaceEntries([])
+    }
+    return
+  }
+  if (!supabase || syncedUser === userId) return
+  const { data, error } = await supabase.from("carts").select("entries").eq("user_id", userId).maybeSingle()
+  // Base injoignable : le panier actuel reste affiché, rien n'est écrasé
+  if (error) return
+  const saved = validEntries(data?.entries)
+  // Le panier d'un visiteur s'ajoute à celui du compte. Une copie du même compte est remplacée,
+  // sinon un article retiré sur un autre appareil reviendrait.
+  const merged = [...saved]
+  if (!owner) {
+    for (const entry of currentEntries) {
+      const found = merged.findIndex((e) => e.handle === entry.handle && e.variant === entry.variant)
+      if (found >= 0) merged[found] = { ...merged[found], quantity: Math.max(merged[found].quantity, entry.quantity) }
+      else merged.push(entry)
+    }
+  }
+  owner = userId
+  writeOwner(userId)
+  syncedUser = userId
+  replaceEntries(merged)
+}
 
 // Le stockage peut être indisponible (navigation privée) : le panier fonctionne alors en mémoire
 function readStored(): CartEntry[] {
@@ -34,12 +125,25 @@ function useCartState() {
   const [entries, setEntries] = useState<CartEntry[]>(readStored)
   const catalogueVersion = useCatalogueVersion()
   useEffect(() => {
+    currentEntries = entries
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
     } catch {
       // Sans stockage, le panier reste valable jusqu'à la fermeture de la page
     }
+    saveToAccount(entries)
   }, [entries])
+  useEffect(() => {
+    replaceEntries = setEntries
+    if (pendingUser !== undefined) {
+      const user = pendingUser
+      pendingUser = undefined
+      void syncCart(user)
+    }
+    return () => {
+      replaceEntries = null
+    }
+  }, [])
 
   return useMemo(() => {
     const lines = entries.flatMap((entry) => {

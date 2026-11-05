@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { Capacitor } from "@capacitor/core"
+import { customerSignIn, signOut } from "../commerce/customerAccount"
+import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
+import catalogue from "../data/catalogue.json"
 import {
+  adminAddAdmin,
   adminAdjustGiftCard,
   adminAdjustPoints,
+  adminCustomers,
   adminFindMember,
   adminIssueGiftCard,
   adminList,
+  adminRemoveAdmin,
+  adminTeam,
   adminRemove,
   adminSave,
   adminSession,
   adminSetGiftCardStatus,
   adminSetRedemptionStatus,
-  adminSignIn,
-  adminSignOut,
   adminUpload,
   backendMode,
+  type AdminCustomer,
   type AdminGiftCard,
   type AdminMember,
   type AdminRedemption,
@@ -26,12 +32,15 @@ import {
   type LaunchAlert,
   type OrderStatus,
   type Launch,
+  type MaisonOverride,
+  type ProductOverride,
+  type TeamMember,
   type Row,
   type Slot,
   type TableName,
 } from "../backend"
 
-// Administration Vanora : contenus propres à l'app. Tout le reste se gère dans Shopify.
+// Administration Vanora, dans l'app mobile. Seuls les produits, prix et stocks se créent dans Shopify.
 const SHOP = "https://admin.shopify.com/store/c60uks-ff"
 
 type Field = {
@@ -151,7 +160,7 @@ const sections: Record<string, Section> = {
   "Événements VIP": {
     table: "vip_events",
     title: "Événements VIP",
-    intro: "Les rendez-vous du Cercle. Le texte du programme se règle dans « Réglages ».",
+    intro: "Les rendez-vous du Cercle. Le texte du programme se règle dans « Le Cercle VIP ».",
     singular: "un événement",
     defaults: { published: false, position: 0 },
     summary: (r) => String(r.title),
@@ -183,7 +192,7 @@ const sections: Record<string, Section> = {
   Récompenses: {
     table: "rewards",
     title: "Récompenses",
-    intro: "Ce que le programme de fidélité permet d’obtenir. Son activation et les points par euro se règlent dans « Réglages ».",
+    intro: "Ce que le programme de fidélité permet d’obtenir. Son activation et les points par euro se règlent dans « Système de points ».",
     singular: "une récompense",
     defaults: { published: false, position: 0 },
     summary: (r) => String(r.title),
@@ -204,39 +213,98 @@ const sections: Record<string, Section> = {
   },
 }
 
-const settingsFields: Field[] = [
-  { key: "hero_subtitle", label: "Phrase d’accueil", help: "Sous « Bonjour » en haut de l’accueil." },
-  { key: "shop_name", label: "Nom de la boutique" },
-  { key: "address", label: "Adresse" },
-  { key: "opening_hours", label: "Horaires", type: "textarea" },
-  { key: "phone", label: "Téléphone" },
-  { key: "email", label: "E-mail de contact" },
-  { key: "relay_enabled", label: "Proposer Mondial Relay au paiement", type: "bool" },
-  { key: "relay_price", label: "Tarif Mondial Relay (€)", type: "number" },
-  { key: "relay_free_above", label: "Mondial Relay offert à partir de (€)", type: "number" },
-  { key: "loyalty_enabled", label: "Activer le programme de fidélité dans l’app", type: "bool" },
-  {
-    key: "loyalty_points_per_euro",
-    label: "Points gagnés par euro dépensé",
-    type: "number",
-    help: "Appliqué aux nouvelles commandes passées avec un compte : changer ce nombre ne modifie pas les points déjà gagnés. Une commande annulée ne rapporte rien.",
+const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
+  "La boutique": {
+    intro: "Les coordonnées affichées dans l’app et utilisées pour le retrait en boutique.",
+    fields: [
+      { key: "shop_name", label: "Nom de la boutique" },
+      { key: "address", label: "Adresse" },
+      { key: "opening_hours", label: "Horaires", type: "textarea" },
+      { key: "phone", label: "Téléphone" },
+      { key: "email", label: "E-mail de contact" },
+    ],
   },
-  { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
-  { key: "gift_cards_enabled", label: "Vendre des cartes cadeaux dans l’app", type: "bool" },
-  {
-    key: "gift_card_amounts",
-    label: "Montants proposés (€)",
-    help: "Séparés par des virgules, par exemple : 50, 100, 150. Aucune carte n’est en vente sans montant.",
+  "L’accueil": {
+    intro: "Ce que le client voit en ouvrant l’app. Laissé vide, le contenu d’origine reste affiché.",
+    fields: [
+      { key: "hero_image", label: "Photo d’accueil", type: "image" },
+      { key: "hero_subtitle", label: "Phrase d’accueil", help: "Sous « Bonjour » en haut de l’accueil." },
+      { key: "home_collection_title", label: "Titre de la sélection", help: "Par exemple : Nouveautés" },
+      {
+        key: "home_collection",
+        label: "Collection mise en avant",
+        type: "select",
+        options: catalogue.collections.map((c) => ({ value: c.handle, label: c.handle })),
+        help: "La collection Shopify présentée sous ce titre.",
+      },
+      { key: "onboarding_title", label: "Écran d’inscription : titre" },
+      { key: "onboarding_subtitle", label: "Écran d’inscription : suite du titre" },
+      { key: "vip_image", label: "Photo de l’espace VIP", type: "image" },
+    ],
   },
-  {
-    key: "gift_card_validity_months",
-    label: "Validité des cartes (mois)",
-    type: "number",
-    help: "Vide : sans limite. S’applique aux cartes émises ensuite.",
+  "Fonctions de l’app": {
+    intro: "Décochez ce que vous ne voulez pas proposer : tout disparaît de l’app, sans mise à jour à publier.",
+    fields: [
+      { key: "feature_delivery", label: "Livraison à domicile", type: "bool" },
+      { key: "feature_pickup", label: "Retrait en boutique", type: "bool" },
+      { key: "feature_discount_codes", label: "Codes promotionnels au paiement", type: "bool" },
+      { key: "feature_refunds", label: "Bouton de demande de remboursement", type: "bool" },
+      { key: "feature_advisor", label: "Conseiller olfactif", type: "bool" },
+      { key: "feature_journal", label: "Journal", type: "bool" },
+      { key: "feature_experiences", label: "Expériences et réservations", type: "bool" },
+      { key: "feature_launches", label: "Prochaines sorties", type: "bool" },
+      { key: "feature_vip", label: "Espace VIP", type: "bool" },
+      { key: "loyalty_enabled", label: "Programme de fidélité", type: "bool" },
+      { key: "gift_cards_enabled", label: "Vente de cartes cadeaux", type: "bool" },
+      { key: "relay_enabled", label: "Mondial Relay au paiement", type: "bool", help: "Fonctionne une fois les identifiants Mondial Relay ajoutés." },
+    ],
   },
-  { key: "vip_intro", label: "Présentation du Cercle VIP", type: "textarea" },
-  { key: "vip_benefits", label: "Avantages VIP", type: "textarea", help: "Un avantage par ligne." },
-]
+  "Système de points": {
+    intro: "Combien rapporte un achat. Les récompenses se gèrent dans « Récompenses », les clients dans « Fidélité clients ».",
+    fields: [
+      { key: "loyalty_enabled", label: "Activer le programme de fidélité", type: "bool" },
+      {
+        key: "loyalty_points_per_euro",
+        label: "Points gagnés par euro dépensé",
+        type: "number",
+        help: "Appliqué aux nouvelles commandes passées avec un compte : changer ce nombre ne modifie pas les points déjà gagnés. Une commande annulée ne rapporte rien.",
+      },
+      { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
+    ],
+  },
+  "Vente de cartes": {
+    intro: "Les cartes vendues dans l’app. Les cartes déjà émises restent utilisables si la vente est coupée.",
+    fields: [
+      { key: "gift_cards_enabled", label: "Vendre des cartes cadeaux dans l’app", type: "bool" },
+      {
+        key: "gift_card_amounts",
+        label: "Montants proposés (€)",
+        help: "Séparés par des virgules, par exemple : 50, 100, 150. Aucune carte n’est en vente sans montant.",
+      },
+      {
+        key: "gift_card_validity_months",
+        label: "Validité des cartes (mois)",
+        type: "number",
+        help: "Vide : sans limite. S’applique aux cartes émises ensuite.",
+      },
+    ],
+  },
+  "Mondial Relay": {
+    intro: "Option proposée au paiement, avec votre propre tarif.",
+    fields: [
+      { key: "relay_enabled", label: "Proposer Mondial Relay au paiement", type: "bool" },
+      { key: "relay_price", label: "Tarif (€)", type: "number" },
+      { key: "relay_free_above", label: "Offert à partir de (€)", type: "number" },
+    ],
+  },
+  "Le Cercle VIP": {
+    intro: "Les textes de l’espace VIP. Les rendez-vous se gèrent dans « Événements VIP ».",
+    fields: [
+      { key: "vip_intro", label: "Présentation", type: "textarea" },
+      { key: "vip_benefits", label: "Avantages", type: "textarea", help: "Un avantage par ligne." },
+    ],
+  },
+}
 
 const dateTime = (iso: string) =>
   new Date(iso).toLocaleString("fr-FR", {
@@ -929,7 +997,7 @@ function GiftCards() {
     <>
       <p className="adm-intro">
         Les cartes vendues dans l’app apparaissent ici. Elles s’utilisent uniquement dans l’app, pas sur le site.
-        La vente se règle dans « Réglages ».
+        La vente se règle dans « Vente de cartes ».
       </p>
       {error && <p className="adm-error">{error}</p>}
       {actionError && <p className="adm-error">{actionError}</p>}
@@ -1188,25 +1256,278 @@ function LoyaltyMembers() {
   )
 }
 
-function SettingsPanel() {
+function SettingsPanel({ group }: { group: string }) {
   const { rows, error, reload } = useRows<Row>("settings")
   if (error) return <p className="adm-error">{error}</p>
   if (!rows) return null
   return (
-    <div className="adm-panel">
-      <Editor
-        fields={settingsFields}
-        initial={rows[0] ?? { id: 1 }}
-        onSave={async (row) => {
-          await adminSave("settings", { ...row, id: 1 })
-          await reload()
-        }}
-      />
-    </div>
+    <>
+      <p className="adm-intro">{settingsGroups[group].intro}</p>
+      <div className="adm-panel">
+        <Editor
+          key={group}
+          fields={settingsGroups[group].fields}
+          initial={rows[0] ?? { id: 1 }}
+          onSave={async (row) => {
+            await adminSave("settings", { ...row, id: 1 })
+            await reload()
+          }}
+        />
+      </div>
+    </>
   )
 }
 
-function Dashboard() {
+function Products() {
+  useCatalogueVersion()
+  const { rows, error, reload } = useRows<ProductOverride>("product_overrides")
+  const [query, setQuery] = useState("")
+  const [editing, setEditing] = useState<string | null>(null)
+  const clean = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const all = [...productByHandle.values()]
+  const hidden = (handle: string) => rows?.some((r) => r.handle === handle && r.hidden)
+  const found = query.trim()
+    ? all.filter((p) => clean(`${p.name} ${p.brand}`).includes(clean(query.trim())))
+    : all.filter((p) => rows?.some((r) => r.handle === p.handle))
+  if (editing) {
+    const product = productByHandle.get(editing)!
+    const current = (value: unknown) => (value ? `Actuellement : ${value}` : "Vide pour l’instant.")
+    const fields: Field[] = [
+      { key: "hidden", label: "Masquer ce produit dans l’app", type: "bool" },
+      { key: "notes_top", label: "Notes de tête", help: `Séparées par des virgules. ${current(product.notes.top.join(", "))}` },
+      { key: "notes_heart", label: "Notes de cœur", help: current(product.notes.heart.join(", ")) },
+      { key: "notes_base", label: "Notes de fond", help: current(product.notes.base.join(", ")) },
+      { key: "family", label: "Famille olfactive", help: current(product.family) },
+      { key: "gender", label: "Genre", help: current(product.gender) },
+      { key: "perfumer", label: "Parfumeur", help: current(product.perfumer) },
+      { key: "seasons", label: "Saisons", help: `Séparées par des virgules. ${current(product.seasons.join(", "))}` },
+      { key: "sillage", label: "Sillage (1 à 5)", type: "number", help: current(product.sillage) },
+      { key: "longevity", label: "Tenue (heures)", type: "number", help: current(product.longevity) },
+      { key: "description", label: "Description", type: "textarea", help: "Laissée vide, celle de Shopify s’affiche." },
+    ]
+    return (
+      <div className="adm-panel">
+        <h2>{product.name}</h2>
+        <p className="adm-intro">
+          {product.brand}. Le nom, le prix, le stock et les photos se changent dans Shopify. Un champ laissé vide
+          garde la valeur actuelle.
+        </p>
+        <Editor
+          fields={fields}
+          initial={rows?.find((r) => r.handle === editing) ?? { handle: editing, hidden: false }}
+          onCancel={() => setEditing(null)}
+          onSave={async (row) => {
+            await adminSave("product_overrides", row)
+            await reload()
+            setEditing(null)
+          }}
+        />
+      </div>
+    )
+  }
+  return (
+    <>
+      <p className="adm-intro">
+        Cherchez un parfum pour compléter ses notes, sa famille ou sa tenue, ou pour le masquer. Sans recherche, seuls
+        les produits déjà modifiés sont listés.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-form">
+        <label className="adm-field">
+          <span>Rechercher un parfum ou une maison</span>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      </div>
+      <div className="adm-panel adm-list">
+        {found.length === 0 && <p className="adm-empty">Aucun produit.</p>}
+        {found.slice(0, 40).map((p) => (
+          <button key={p.handle} onClick={() => setEditing(p.handle)}>
+            <span>
+              <b>{p.name}</b>
+              <small>{p.brand}</small>
+            </span>
+            <em className={hidden(p.handle) ? "" : "is-on"}>{hidden(p.handle) ? "Masqué" : "Visible"}</em>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Maisons() {
+  const { rows, error, reload } = useRows<MaisonOverride>("maison_overrides")
+  const [editing, setEditing] = useState<string | null>(null)
+  const maisons = catalogue.maisons as { handle: string; title: string }[]
+  const fields: Field[] = [
+    { key: "hidden", label: "Masquer cette maison", type: "bool" },
+    { key: "image", label: "Photo", type: "image", help: "Laissée vide, la photo d’origine reste affichée." },
+    { key: "logo", label: "Logo", type: "image", help: "Laissé vide, le logo d’origine reste affiché." },
+  ]
+  if (editing) {
+    return (
+      <div className="adm-panel">
+        <h2>{maisons.find((m) => m.handle === editing)?.title ?? editing}</h2>
+        <Editor
+          fields={fields}
+          initial={rows?.find((r) => r.handle === editing) ?? { handle: editing, hidden: false }}
+          onCancel={() => setEditing(null)}
+          onSave={async (row) => {
+            await adminSave("maison_overrides", row)
+            await reload()
+            setEditing(null)
+          }}
+        />
+      </div>
+    )
+  }
+  return (
+    <>
+      <p className="adm-intro">Les maisons viennent des collections Shopify. Changez ici leur photo, leur logo ou leur visibilité.</p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-list">
+        {maisons.map((m) => {
+          const off = rows?.some((r) => r.handle === m.handle && r.hidden)
+          return (
+            <button key={m.handle} onClick={() => setEditing(m.handle)}>
+              <span>
+                <b>{m.title}</b>
+              </span>
+              <em className={off ? "" : "is-on"}>{off ? "Masquée" : "Visible"}</em>
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function Customers({ onLoyalty }: { onLoyalty: () => void }) {
+  const [query, setQuery] = useState("")
+  const [rows, setRows] = useState<AdminCustomer[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      adminCustomers(query).then(
+        (list) => {
+          setRows(list)
+          setError(null)
+        },
+        (err: Error) => setError(err.message),
+      )
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [query])
+  return (
+    <>
+      <p className="adm-intro">Les comptes créés dans l’app. Les points se modifient dans « Fidélité clients ».</p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-form">
+        <label className="adm-field">
+          <span>Rechercher par nom ou e-mail</span>
+          <input autoCapitalize="none" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      </div>
+      <div className="adm-panel adm-list">
+        {rows?.length === 0 && <p className="adm-empty">Aucun client.</p>}
+        {rows?.map((c) => (
+          <button key={c.user_id} onClick={onLoyalty}>
+            <span>
+              <b>{[c.first_name, c.last_name].filter(Boolean).join(" ") || c.email}</b>
+              <small>
+                {c.email}
+                {c.phone && ` · ${c.phone}`}
+              </small>
+              <small>
+                {c.orders} commande{c.orders > 1 ? "s" : ""} · {euros(c.spent_cents)} · {c.points} points ·{" "}
+                {c.member_code}
+              </small>
+            </span>
+            {c.is_admin && <em className="is-on">Équipe</em>}
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Team() {
+  const [rows, setRows] = useState<TeamMember[] | null>(null)
+  const [email, setEmail] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const reload = useCallback(async () => {
+    try {
+      setRows(await adminTeam())
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lecture impossible.")
+    }
+  }, [])
+  useEffect(() => {
+    void reload()
+  }, [reload])
+  return (
+    <>
+      <p className="adm-intro">
+        La personne crée d’abord son compte dans l’app, puis vous l’ajoutez ici avec son e-mail. L’accès
+        « Administration » apparaît alors dans son onglet Mon compte.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <form
+        className="adm-panel adm-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setError(null)
+          try {
+            await adminAddAdmin(email)
+            setEmail("")
+            await reload()
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "L’ajout a échoué.")
+          }
+        }}
+      >
+        <label className="adm-field">
+          <span>E-mail du compte à ajouter</span>
+          <input type="email" required autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Ajouter à l’équipe</button>
+        </div>
+      </form>
+      <div className="adm-panel adm-list">
+        {rows?.map((m) => (
+          <div key={m.user_id} className="adm-row">
+            <span>
+              <b>{m.email}</b>
+              <small>{m.is_me ? "Vous" : `Depuis le ${dateTime(m.created_at)}`}</small>
+            </span>
+            {!m.is_me && (
+              <div className="adm-actions">
+                <button
+                  className="adm-secondary"
+                  onClick={async () => {
+                    if (!window.confirm(`Retirer ${m.email} de l’équipe ?`)) return
+                    try {
+                      await adminRemoveAdmin(m.user_id)
+                      await reload()
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Le retrait a échoué.")
+                    }
+                  }}
+                >
+                  Retirer
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Dashboard({ open }: { open: (tab: string) => void }) {
+  const orders = useRows<Checkout>("checkouts")
   const bookings = useRows<Booking>("bookings")
   const slots = useRows<Slot>("slots")
   const experiences = useRows<Experience>("experiences")
@@ -1223,9 +1544,26 @@ function Dashboard() {
     .filter((b) => (slotOf(b)?.starts_at ?? "") > iso)
     .sort((a, b) => (slotOf(a)?.starts_at ?? "").localeCompare(slotOf(b)?.starts_at ?? ""))
   const openSlots = (slots.rows ?? []).filter((s) => !s.closed && s.starts_at > iso).length
+  const placed = (orders.rows ?? []).filter((c) => c.order_code && c.order_status !== "annulee")
+  const toPrepare = placed.filter((c) => c.order_status === "confirmee" || c.order_status === "preparation").length
+  const monthAgo = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString()
+  const revenue = placed.filter((c) => c.created_at > monthAgo).reduce((sum, c) => sum + c.amount_cents, 0)
+  const refunds = placed.filter((c) => c.refund_requested_at).length
   return (
     <>
       <section className="adm-metrics">
+        <article onClick={() => open("Commandes")}>
+          <span>COMMANDES À TRAITER</span>
+          <strong>{toPrepare}</strong>
+        </article>
+        <article>
+          <span>VENTES SUR 30 JOURS</span>
+          <strong>{euros(revenue)}</strong>
+        </article>
+        <article onClick={() => open("Commandes")}>
+          <span>REMBOURSEMENTS DEMANDÉS</span>
+          <strong>{refunds}</strong>
+        </article>
         <article>
           <span>RENDEZ-VOUS AUJOURD’HUI</span>
           <strong>{todayList.length}</strong>
@@ -1239,9 +1577,8 @@ function Dashboard() {
           <strong>{openSlots}</strong>
         </article>
       </section>
-      <div className="adm-panel adm-list">
+      {upcoming.length > 0 && <div className="adm-panel adm-list">
         <h2>Prochains rendez-vous</h2>
-        {upcoming.length === 0 && <p className="adm-empty">Aucun rendez-vous à venir.</p>}
         {upcoming.slice(0, 8).map((b) => {
           const slot = slotOf(b)
           return (
@@ -1256,7 +1593,7 @@ function Dashboard() {
             </div>
           )
         })}
-      </div>
+      </div>}
     </>
   )
 }
@@ -1300,7 +1637,10 @@ function SignIn({ onDone }: { onDone: (s: AdminSession) => void }) {
           setBusy(true)
           setError(null)
           try {
-            onDone(await adminSignIn(email, password))
+            await customerSignIn(email, password)
+            const session = await adminSession()
+            if (!session) throw new Error("Ce compte n’a pas accès à l’administration.")
+            onDone(session)
           } catch (err) {
             setError(err instanceof Error ? err.message : "Connexion impossible.")
           } finally {
@@ -1344,30 +1684,26 @@ function SignIn({ onDone }: { onDone: (s: AdminSession) => void }) {
   )
 }
 
-const tabs = [
-  "Tableau de bord",
-  "Commandes",
-  "Réservations",
-  "Créneaux",
-  "Expériences",
-  "Journal",
-  "Sorties",
-  "Alertes sorties",
-  "Événements VIP",
-  "Annonces",
-  "Récompenses",
-  "Fidélité clients",
-  "Cartes cadeaux",
-  "Réglages",
-  "Shopify",
+const menu: { title: string; tabs: string[] }[] = [
+  { title: "Ventes", tabs: ["Commandes", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
+  { title: "Catalogue", tabs: ["Produits", "Maisons", "Shopify"] },
+  { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences"] },
+  { title: "Contenus", tabs: ["L’accueil", "Journal", "Sorties", "Alertes sorties", "Événements VIP", "Le Cercle VIP", "Annonces"] },
+  {
+    title: "Réglages",
+    tabs: ["Fonctions de l’app", "La boutique", "Système de points", "Vente de cartes", "Mondial Relay", "Équipe"],
+  },
 ]
 
 export default function Admin({ onExit }: { onExit: () => void }) {
   const [session, setSession] = useState<AdminSession | undefined>(undefined)
-  const [tab, setTab] = useState(tabs[0])
+  const [tab, setTab] = useState<string | null>(null)
   useEffect(() => {
     adminSession().then(setSession, () => setSession(null))
   }, [])
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [tab])
   if (backendMode === "none") {
     return (
       <main className="adm-signin">
@@ -1384,53 +1720,73 @@ export default function Admin({ onExit }: { onExit: () => void }) {
   if (!session) return <SignIn onDone={setSession} />
   return (
     <div className="adm-shell">
-      <aside className="adm-sidebar">
-        <div className="adm-logo">
-          VANORA <small>ADMINISTRATION</small>
-        </div>
-        <nav>
-          {tabs.map((name) => (
-            <button
-              key={name}
-              className={tab === name ? "active" : ""}
-              onClick={() => setTab(name)}
-            >
-              {name}
-            </button>
-          ))}
-        </nav>
-        <div className="adm-sidebar-foot">
-          <small>{session.email}</small>
-          <button onClick={onExit}>Retour à l’app</button>
-          {backendMode === "supabase" && (
-            <button
-              onClick={async () => {
-                await adminSignOut()
-                setSession(null)
-              }}
-            >
-              Se déconnecter
-            </button>
-          )}
-        </div>
-      </aside>
+      <header className="adm-bar">
+        <button
+          aria-label={tab ? "Retour au menu" : "Retour à l’app"}
+          onClick={() => (tab ? setTab(null) : onExit())}
+        >
+          ←
+        </button>
+        <b>{tab ?? "Administration"}</b>
+      </header>
       <main className="adm-main">
         {backendMode === "local" && (
           <p className="adm-banner">
             Mode développement : ces données restent sur cet appareil et ne sont pas en ligne.
           </p>
         )}
-        <h1>{tab}</h1>
-        {tab === "Tableau de bord" && <Dashboard />}
+        {tab === null && (
+          <>
+            <Dashboard open={setTab} />
+            {menu.map((group) => (
+              <section key={group.title} className="adm-menu">
+                <h2>{group.title}</h2>
+                <div className="adm-panel adm-list">
+                  {group.tabs.map((name) => (
+                    <button key={name} onClick={() => setTab(name)}>
+                      <b>{name}</b>
+                      <span aria-hidden="true">›</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+            <section className="adm-menu">
+              <div className="adm-panel adm-list">
+                <button onClick={onExit}>
+                  <b>Retour à l’app</b>
+                  <span aria-hidden="true">›</span>
+                </button>
+                {backendMode === "supabase" && (
+                  <button
+                    onClick={async () => {
+                      await signOut()
+                      onExit()
+                    }}
+                  >
+                    <span>
+                      <b>Se déconnecter</b>
+                      <small>{session.email}</small>
+                    </span>
+                  </button>
+                )}
+              </div>
+            </section>
+          </>
+        )}
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots />}
         {tab === "Alertes sorties" && <Alerts />}
         {tab === "Commandes" && <Orders />}
         {tab === "Fidélité clients" && <LoyaltyMembers />}
         {tab === "Cartes cadeaux" && <GiftCards />}
-        {tab === "Réglages" && <SettingsPanel />}
+        {tab === "Clients" && <Customers onLoyalty={() => setTab("Fidélité clients")} />}
+        {tab === "Produits" && <Products />}
+        {tab === "Maisons" && <Maisons />}
+        {tab === "Équipe" && <Team />}
         {tab === "Shopify" && <ShopifyLinks />}
-        {sections[tab] && <Collection key={tab} section={sections[tab]} />}
+        {tab && settingsGroups[tab] && <SettingsPanel key={tab} group={tab} />}
+        {tab && sections[tab] && <Collection key={tab} section={sections[tab]} />}
       </main>
     </div>
   )

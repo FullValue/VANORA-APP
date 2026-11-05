@@ -123,6 +123,45 @@ export type Settings = {
   gift_cards_enabled?: boolean
   gift_card_amounts?: string | null
   gift_card_validity_months?: number | null
+  hero_image?: string | null
+  home_collection?: string | null
+  home_collection_title?: string | null
+  onboarding_title?: string | null
+  onboarding_subtitle?: string | null
+  vip_image?: string | null
+  feature_advisor?: boolean
+  feature_journal?: boolean
+  feature_experiences?: boolean
+  feature_launches?: boolean
+  feature_vip?: boolean
+  feature_delivery?: boolean
+  feature_pickup?: boolean
+  feature_discount_codes?: boolean
+  feature_refunds?: boolean
+}
+
+// Une fonction n'est coupée que si Vanora l'a décidé
+export const isOn = (value: boolean | undefined) => value !== false
+
+export type ProductOverride = {
+  handle: string
+  hidden: boolean
+  description: string | null
+  family: string | null
+  gender: string | null
+  perfumer: string | null
+  seasons: string | null
+  notes_top: string | null
+  notes_heart: string | null
+  notes_base: string | null
+  sillage: number | null
+  longevity: number | null
+}
+export type MaisonOverride = {
+  handle: string
+  hidden: boolean
+  image: string | null
+  logo: string | null
 }
 
 export type OrderStatus = "confirmee" | "preparation" | "expediee" | "livree" | "annulee"
@@ -176,6 +215,8 @@ export type TableName =
   | "articles"
   | "checkouts"
   | "gift_cards"
+  | "product_overrides"
+  | "maison_overrides"
   | "gift_card_movements"
   | "reward_redemptions"
 
@@ -281,6 +322,8 @@ export type Content = {
   vipEvents: VipEvent[]
   announcements: Announcement[]
   rewards: Reward[]
+  productOverrides: ProductOverride[]
+  maisonOverrides: MaisonOverride[]
 }
 let content: Content = {
   loaded: false,
@@ -291,6 +334,8 @@ let content: Content = {
   vipEvents: [],
   announcements: [],
   rewards: [],
+  productOverrides: [],
+  maisonOverrides: [],
 }
 const listeners = new Set<() => void>()
 
@@ -323,7 +368,8 @@ async function publicTable<T>(table: TableName, order = "position"): Promise<T[]
   if (!supabase) return []
   const { data, error } = await supabase.from(table).select("*").order(order)
   if (error) throw error
-  return data as T[]
+  // Un administrateur connecté peut lire les brouillons : l'app ne les montre qu'une fois publiés
+  return (data as (T & { published?: boolean })[]).filter((r) => r.published !== false)
 }
 
 export async function refreshContent() {
@@ -335,7 +381,7 @@ export async function refreshContent() {
     return
   }
   try {
-    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots] =
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides] =
       await Promise.all([
         publicTable<Settings>("settings", "id"),
         publicTable<Experience>("experiences"),
@@ -350,6 +396,8 @@ export async function refreshContent() {
               if (error) throw error
               return data as PublicSlot[]
             }),
+        publicTable<ProductOverride>("product_overrides", "handle").catch(() => []),
+        publicTable<MaisonOverride>("maison_overrides", "handle").catch(() => []),
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
@@ -364,6 +412,8 @@ export async function refreshContent() {
         .filter((a) => a.published_at <= now)
         .sort((a, b) => b.published_at.localeCompare(a.published_at)),
       rewards: byPosition(rewards),
+      productOverrides,
+      maisonOverrides,
     }
   } catch (error) {
     console.warn("Contenus Vanora indisponibles", error)
@@ -652,6 +702,19 @@ export async function invokeFunction<T>(name: string, body: Record<string, unkno
   return data as T
 }
 
+export async function fetchMyLaunchAlerts(): Promise<string[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.rpc("my_launch_alerts")
+  if (error) throw new Error(error.message)
+  return data as string[]
+}
+
+export async function removeLaunchAlert(launchId: string) {
+  if (!supabase) return
+  const { error } = await supabase.rpc("remove_launch_alert", { p_launch_id: launchId })
+  if (error) throw new Error("Le retrait a échoué. Merci de réessayer.")
+}
+
 // --- Administration : la base refuse elle-même tout accès à un compte non administrateur
 const adminMessages: Record<string, string> = {
   SOLDE_INSUFFISANT: "Le solde de la carte ne peut pas devenir négatif.",
@@ -659,6 +722,8 @@ const adminMessages: Record<string, string> = {
   MONTANT_INVALIDE: "Indiquez un montant valide.",
   RECOMPENSE_DEJA_TRAITEE: "Cette récompense a déjà été traitée.",
   ACCES_REFUSE: "Ce compte n’a pas accès à l’administration.",
+  COMPTE_INTROUVABLE: "Aucun compte avec cet e-mail : la personne doit d’abord créer son compte dans l’app.",
+  RETRAIT_DE_SOI: "Vous ne pouvez pas vous retirer vous-même de l’équipe.",
 }
 
 async function adminCall<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -692,6 +757,27 @@ export type AdminMember = Loyalty & {
   first_name: string | null
   last_name: string | null
 }
+
+export type AdminCustomer = {
+  user_id: string
+  email: string
+  first_name: string | null
+  last_name: string | null
+  phone: string | null
+  created_at: string
+  orders: number
+  spent_cents: number
+  points: number
+  member_code: string
+  is_admin: boolean
+}
+export type TeamMember = { user_id: string; email: string; created_at: string; is_me: boolean }
+
+export const adminCustomers = (search: string) =>
+  adminCall<AdminCustomer[]>("admin_customers", { p_search: search })
+export const adminTeam = () => adminCall<TeamMember[]>("admin_team", {})
+export const adminAddAdmin = (email: string) => adminCall<void>("admin_add_admin", { p_email: email })
+export const adminRemoveAdmin = (userId: string) => adminCall<void>("admin_remove_admin", { p_user: userId })
 
 export const adminIssueGiftCard = (cents: number, note: string) =>
   adminCall<string>("admin_issue_gift_card", { p_cents: cents, p_note: note })

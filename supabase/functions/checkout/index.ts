@@ -384,7 +384,15 @@ Deno.serve(async (req) => {
     const lines = readLines(body.lines)
     const pickup = body.mode === "pickup"
     const address = readAddress(body.address, pickup)
-    const code = text(body.discountCode, 100)
+    const { data: features } = await db()
+      .from("settings")
+      .select("feature_delivery, feature_pickup, feature_discount_codes")
+      .eq("id", 1)
+      .maybeSingle()
+    if (pickup ? features?.feature_pickup === false : features?.feature_delivery === false) {
+      throw new Refusal(pickup ? "Le retrait en boutique n’est pas disponible." : "La livraison n’est pas disponible.")
+    }
+    const code = features?.feature_discount_codes === false ? "" : text(body.discountCode, 100)
     const giftCardCode = text(body.giftCardCode, 40)
     const result = await quote(lines, address, code, pickup)
 

@@ -1418,3 +1418,20 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .adm-order-head em { flex: none; padding: 3px 9px; border-radius: 99px; background: #eee9df; font-style: normal; font-size: 11px; color: var(--muted); }
 .adm-order-head em.is-on { background: #e4ecdc; color: #48612f; }
 .adm-row .adm-actions { flex: none; margin: 0; }
+
+/* Administration : écran de téléphone, menu puis page */
+.adm-shell { display: block; min-height: 100vh; max-width: 760px; margin: 0 auto; }
+.adm-bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: var(--brown); color: #f3e7d3; }
+.adm-bar button { width: 40px; height: 40px; border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer; }
+.adm-bar b { font-size: 16px; font-weight: 600; }
+.adm-main { padding: 16px 14px calc(40px + env(safe-area-inset-bottom)); }
+.adm-panel { padding: 14px; margin-bottom: 14px; }
+.adm-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.adm-metrics article { min-width: 0; }
+.adm-metrics strong { overflow-wrap: anywhere; }
+.adm-menu h2 { margin: 18px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.adm-menu .adm-list > button { min-height: 48px; }
+.adm-row { flex-wrap: wrap; }
+.adm-order-head em { flex: none; }
+.adm-table-wrap { overflow-x: auto; }
+.adm-actions button { min-height: 42px; }

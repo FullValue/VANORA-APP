@@ -31,7 +31,9 @@ import {
   adminSession,
   bookSlot,
   fetchGiftCardForCheckout,
+  isOn,
   lookupGiftCard,
+  removeLaunchAlert,
   useContent,
   type Experience,
   type GiftCardRow,
@@ -61,6 +63,7 @@ import {
   findOrder,
   markNotificationsRead,
   redeemLoyaltyReward,
+  refreshOrders,
   rememberBooking,
   rememberCheckout,
   rememberGiftPurchase,
@@ -79,7 +82,9 @@ import {
   type CustomerOrder,
 } from "./commerce/orderTracking"
 import {
+  hiddenHandles,
   productByHandle,
+  setCatalogueOverrides,
   useCatalogueVersion,
   type CatalogueProduct,
 } from "./commerce/liveCatalogue"
@@ -141,6 +146,7 @@ function searchProducts(query: string): CatalogueProduct[] {
 function productsIn(handle: string): CatalogueProduct[] {
   const collection = catalogue.collections.find((c) => c.handle === handle)
   return (collection?.products ?? [])
+    .filter((h) => !hiddenHandles.has(h))
     .map((h) => productByHandle.get(h))
     .filter((p): p is CatalogueProduct => Boolean(p))
 }
@@ -176,8 +182,8 @@ const navItems: { screen: Screen, label: string, icon: IconName }[] = [
   { screen: "account", label: "Mon compte", icon: "user" },
 ]
 
-const featuredProducts = () =>
-  productsIn("nouveautes")
+const featuredProducts = (collection?: string | null) =>
+  productsIn(collection?.trim() || "nouveautes")
     .filter((p) => p.available)
     .slice(0, 8)
     .map(toCard)
@@ -540,6 +546,9 @@ function BottomNav({
 }) {
   const { customerName } = useOrders()
   const { count: cartCount } = useCart()
+  const { settings } = useContent()
+  const advisorOn = isOn(settings.feature_advisor)
+  const items = navItems.filter((item) => item.screen !== "journal" || isOn(settings.feature_journal))
   const active =
     current === "product"
       ? "shop"
@@ -553,17 +562,22 @@ function BottomNav({
             ? "account"
             : current
   return (
-    <nav className="bottom-nav" aria-label="Navigation principale">
+    <nav
+      className="bottom-nav"
+      aria-label="Navigation principale"
+      style={{ gridTemplateColumns: `repeat(${items.length + (advisorOn ? 1 : 0)}, 1fr)` }}
+    >
       {/* Fond de la barre : bande blanche et bosse arrondie autour du bouton central */}
       <div className="nav-surface" aria-hidden="true">
-        <svg className="nav-bump" viewBox="0 0 120 100">
-          <path d="M0 50C14 50 20 48 24.9 42A36 36 0 0 1 95.1 42C100 48 106 50 120 50V100H0Z" />
-        </svg>
+        {advisorOn && (
+          <svg className="nav-bump" viewBox="0 0 120 100">
+            <path d="M0 50C14 50 20 48 24.9 42A36 36 0 0 1 95.1 42C100 48 106 50 120 50V100H0Z" />
+          </svg>
+        )}
       </div>
-      {navItems.map((item, i) => (
+      {items.map((item, i) => (
         <Fragment key={item.screen}>
-          {i ===
-            2 && // Conseiller olfactif au centre : monogramme gravé dans le travertin
+          {advisorOn && i === 2 && // Conseiller olfactif au centre : monogramme gravé dans le travertin
           (
             <button
               className={
@@ -839,7 +853,7 @@ function Home({
     <>
       <main>
         <section className="home-top">
-          <img className="home-top-photo" src={photos.hero} alt="" />
+          <img className="home-top-photo" src={settings.hero_image || photos.hero} alt="" />
           <header className="home-top-bar">
             <button className="wordmark" onClick={() => go("home")}>
               <img src="/vanora/logo-wordmark.png" alt="VANORA" />
@@ -873,21 +887,23 @@ function Home({
               <Icon name="bag" size={20} />
               <span>Explorer les parfums</span>
             </button>
-            <button onClick={() => go("ai")}>
-              <Icon name="spark" size={20} />
-              <span>Trouver mon parfum</span>
-            </button>
+            {isOn(settings.feature_advisor) && (
+              <button onClick={() => go("ai")}>
+                <Icon name="spark" size={20} />
+                <span>Trouver mon parfum</span>
+              </button>
+            )}
           </div>
         </section>
         <section className="section">
           <SectionTitle
             eyebrow="À DÉCOUVRIR"
-            title="Nouveautés"
+            title={settings.home_collection_title?.trim() || "Nouveautés"}
             action="Tout voir"
             onAction={() => go("shop")}
           />
           <div className="horizontal-list">
-            {featuredProducts().map((p) => (
+            {featuredProducts(settings.home_collection).map((p) => (
               <ProductCard
                 key={p.handle}
                 product={p}
@@ -918,7 +934,7 @@ function Home({
             </span>
           </button>
           )}
-          <button className="bento-advisor" onClick={() => go("ai")}>
+          {isOn(settings.feature_advisor) && <button className="bento-advisor" onClick={() => go("ai")}>
             <span className="bento-advisor-stone">
               <img
                 className="engraved-logo"
@@ -931,9 +947,9 @@ function Home({
               <small>Votre conseiller olfactif vous guide</small>
             </span>
             <Icon name="arrow" size={17} />
-          </button>
+          </button>}
         </section>
-        {launch && (
+        {launch && isOn(settings.feature_launches) && (
           <section className="section">
             <SectionTitle eyebrow="BIENTÔT" title="Prochaines sorties" />
             <article className="editorial-card" onClick={() => go("launch")}>
@@ -949,7 +965,7 @@ function Home({
             </article>
           </section>
         )}
-        {experience && (
+        {experience && isOn(settings.feature_experiences) && (
           <section className="section">
             <SectionTitle
               eyebrow="LA GALERIE VANORA"
@@ -978,7 +994,7 @@ function Home({
             </article>
           </section>
         )}
-        {journal[0] && (
+        {journal[0] && isOn(settings.feature_journal) && (
         <section className="section home-journal">
           <SectionTitle
             eyebrow="LE JOURNAL"
@@ -1414,7 +1430,7 @@ function Shop({
   const inserts = (query || filtersActive ? [] : shopInserts(collection, list)).filter(
     (i) =>
       (i.kind !== "gift" || giftAmounts(shopSettings).length > 0) &&
-      (i.kind !== "experience" || experiences.length > 0),
+      (i.kind !== "experience" || (experiences.length > 0 && isOn(shopSettings.feature_experiences))),
   )
   const current = query
     ? undefined
@@ -2591,7 +2607,11 @@ function Payment({ go }: { go: (s: Screen) => void }) {
   })
   const [code, setCode] = useState("")
   const [giftCode, setGiftCode] = useState("")
-  const [mode, setMode] = useState<FulfillmentMode>("delivery")
+  const deliveryOn = isOn(shop.feature_delivery)
+  const pickupOn = isOn(shop.feature_pickup)
+  const [chosenMode, setMode] = useState<FulfillmentMode>("delivery")
+  // Un seul mode proposé par Vanora : il s'impose, sans choix à faire
+  const mode: FulfillmentMode = !deliveryOn ? "pickup" : !pickupOn ? "delivery" : chosenMode
   const [quote, setQuote] = useState<Quote | null>(null)
   const [delivery, setDelivery] = useState<string | null>(null)
   const [relayZip, setRelayZip] = useState("")
@@ -2668,7 +2688,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
             Déjà client ? Se connecter pour retrouver vos informations
           </button>
         )}
-        <section className="form-section">
+        {deliveryOn && pickupOn && <section className="form-section">
           <h2>Comment recevoir votre commande ?</h2>
           <div className="choice-row">
             {(
@@ -2693,7 +2713,7 @@ function Payment({ go }: { go: (s: Screen) => void }) {
               </button>
             ))}
           </div>
-        </section>
+        </section>}
         <section className="form-section">
           <h2>Vos coordonnées</h2>
           {field("email", "Adresse e-mail", "email", "email")}
@@ -2728,17 +2748,19 @@ function Payment({ go }: { go: (s: Screen) => void }) {
         </section>
         )}
         <section className="form-section">
-          <label>
-            Code promotionnel (facultatif)
-            <input
-              value={code}
-              autoCapitalize="characters"
-              onChange={(e) => {
-                setCode(e.target.value)
-                setQuote(null)
-              }}
-            />
-          </label>
+          {isOn(shop.feature_discount_codes) && (
+            <label>
+              Code promotionnel (facultatif)
+              <input
+                value={code}
+                autoCapitalize="characters"
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  setQuote(null)
+                }}
+              />
+            </label>
+          )}
           {inAppPayment && (
             <label>
               Carte cadeau VANORA (facultatif)
@@ -3899,8 +3921,11 @@ function Article({
 }
 
 function LaunchCard({ launch }: { launch: LaunchRow }) {
-  const [email, setEmail] = useState("")
-  const [done, setDone] = useState(false)
+  const { customer, launchAlerts } = useOrders()
+  const [email, setEmail] = useState(customer?.email ?? "")
+  const [justAdded, setJustAdded] = useState(false)
+  const onAccount = launchAlerts.includes(launch.id)
+  const done = justAdded || onAccount
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   return (
@@ -3921,6 +3946,22 @@ function LaunchCard({ launch }: { launch: LaunchRow }) {
         <div className="inline-success">
           <Icon name="check" />
           <span>C’est noté : nous vous préviendrons par e-mail.</span>
+          {onAccount && (
+            <button
+              className="inline-link"
+              onClick={async () => {
+                try {
+                  await removeLaunchAlert(launch.id)
+                  setJustAdded(false)
+                  await refreshOrders()
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Le retrait a échoué.")
+                }
+              }}
+            >
+              Ne plus me prévenir
+            </button>
+          )}
         </div>
       ) : (
         <form
@@ -3931,7 +3972,8 @@ function LaunchCard({ launch }: { launch: LaunchRow }) {
             setError(null)
             try {
               await addLaunchAlert(launch.id, email)
-              setDone(true)
+              setJustAdded(true)
+              void refreshOrders()
             } catch (err) {
               setError(err instanceof Error ? err.message : "L’inscription a échoué.")
             } finally {
@@ -3990,6 +4032,7 @@ const orbitOuter = ["floral", "hesperide", "gourmand", "boise", "fruite", "ambre
 const orbitInner = ["oman-luxury", "giardini-di-toscana", "xerjoff", "plume-impression"]
 
 function Onboarding({ go }: { go: (s: Screen) => void }) {
+  const { settings } = useContent()
   const ring = (ids: string[], kind: "matiere" | "maison") =>
     ids.map((id, i) => {
       const maison = catalogue.maisons.find((m) => m.handle === id)
@@ -4037,8 +4080,8 @@ function Onboarding({ go }: { go: (s: Screen) => void }) {
           <div className="ob-start-copy">
             <img className="ob-start-wordmark" src="/vanora/logo-wordmark.png" alt="VANORA" />
             <h1>
-              La parfumerie de niche
-              <span>à votre image</span>
+              {settings.onboarding_title?.trim() || "La parfumerie de niche"}
+              <span>{settings.onboarding_subtitle?.trim() || "à votre image"}</span>
             </h1>
             <button className="ob-start-cta" onClick={() => go("auth")}>
               Se connecter ou créer un compte
@@ -4066,12 +4109,14 @@ function Account({
   const { settings: shop, vipEvents } = useContent()
   const signedIn = ordersState.status === "ready"
   const [isAdmin, setIsAdmin] = useState(false)
+  // L'accès administrateur apparaît dès qu'un compte de l'équipe est connecté
+  const accountEmail = ordersState.customer?.email
   useEffect(() => {
     adminSession().then(
       (session) => setIsAdmin(Boolean(session)),
       () => setIsAdmin(false),
     )
-  }, [])
+  }, [accountEmail])
   const displayName = ordersState.customer
     ? [ordersState.customer.firstName, ordersState.customer.lastName].filter(Boolean).join(" ") ||
       ordersState.customer.email
@@ -4092,16 +4137,20 @@ function Account({
               ? `${orderCount} commande${orderCount > 1 ? "s" : ""}`
               : "Aucune commande",
     },
-    {
-      icon: "calendar",
-      label: "Réservations",
-      screen: "bookings",
-      note:
-        ordersState.bookings.length > 0
-          ? `${ordersState.bookings.length} réservation${ordersState.bookings.length > 1 ? "s" : ""}`
-          : "Aucune pour l’instant",
-    },
-    { icon: "spark", label: "Expériences", note: "Réserver un moment", screen: "experiences" },
+    ...(isOn(shop.feature_experiences) || ordersState.bookings.length > 0
+      ? [{
+          icon: "calendar" as const,
+          label: "Réservations",
+          screen: "bookings" as const,
+          note:
+            ordersState.bookings.length > 0
+              ? `${ordersState.bookings.length} réservation${ordersState.bookings.length > 1 ? "s" : ""}`
+              : "Aucune pour l’instant",
+        }]
+      : []),
+    ...(isOn(shop.feature_experiences)
+      ? [{ icon: "spark" as const, label: "Expériences", note: "Réserver un moment", screen: "experiences" as const }]
+      : []),
     {
       icon: "heart",
       label: "Favoris",
@@ -4221,7 +4270,7 @@ function Account({
             </>
           )}
 
-          <button className="account-advisor" onClick={() => go("ai")}>
+          {isOn(shop.feature_advisor) && <button className="account-advisor" onClick={() => go("ai")}>
             <span className="bento-advisor-stone">
               <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
             </span>
@@ -4230,11 +4279,11 @@ function Account({
               <small>Une sélection selon les matières que vous aimez</small>
             </span>
             <Icon name="arrow" size={17} />
-          </button>
+          </button>}
 
-          {(vipEvents.length > 0 || shop.vip_intro) && (
+          {isOn(shop.feature_vip) && (vipEvents.length > 0 || shop.vip_intro) && (
           <article className="account-vip" onClick={() => go("vip")}>
-            <img src="/vanora/editorial/magistral-hero.jpg" alt="" />
+            <img src={shop.vip_image || "/vanora/editorial/magistral-hero.jpg"} alt="" />
             <div>
               <span className="eyebrow">MON ESPACE VIP</span>
               <h2>Avant-premières et rendez-vous privés</h2>
@@ -5485,6 +5534,7 @@ function RefundRequest({ order }: { order: CustomerOrder }) {
     ? `mailto:${settings.email}?subject=${encodeURIComponent(`Demande de remboursement ${order.name}`)}&body=${encodeURIComponent(`Bonjour,\n\nJe souhaite demander l’annulation et le remboursement de ma commande ${order.name}.\n\nMerci.`)}`
     : null
   if (order.cancelledAt) return null
+  if (!isOn(settings.feature_refunds) && !order.refundRequestedAt) return null
   if (order.refundRequestedAt) {
     return (
       <div className="refund-box">
@@ -5674,11 +5724,6 @@ function Contact({ go }: { go: (s: Screen) => void }) {
           </p>
         )}
         <h2 className="contact-legal-title">Informations</h2>
-        <p>
-          <button className="contact-admin" onClick={() => go("admin")}>
-            Espace administrateur
-          </button>
-        </p>
         {legalLinks.map(([label, path]) => (
           <p key={path}>
             <a href={`https://vanora-parfums.com${path}`} target="_blank" rel="noreferrer">
@@ -5728,6 +5773,10 @@ function EntryPreloader() {
 function App() {
   // Réaffiche l'app quand Shopify a mis le catalogue à jour
   useCatalogueVersion()
+  const { productOverrides, maisonOverrides } = useContent()
+  useEffect(() => {
+    setCatalogueOverrides(productOverrides, maisonOverrides)
+  }, [productOverrides, maisonOverrides])
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
     window.location.hash === "#admin"
