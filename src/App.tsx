@@ -6254,7 +6254,7 @@ function FavorRequestBox({
       <span className="eyebrow">UNE ATTENTION ?</span>
       <h2>Demander une faveur</h2>
       <p>
-        Envoyez vos {products.length > 1 ? `${products.length} favoris` : "favori"} à l’équipe VANORA : elle peut vous
+        Envoyez {products.length > 1 ? `vos ${products.length} favoris` : "votre favori"} à l’équipe VANORA : elle peut vous
         répondre avec une promotion ou un geste.
       </p>
       {!customer ? (
