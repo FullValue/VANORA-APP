@@ -1552,3 +1552,13 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .insert-vials { display: flex; gap: 5px; padding-right: 8px; }
 .insert-vials i { width: 10px; height: 52px; border-radius: 3px 3px 6px 6px; background: linear-gradient(to bottom, rgba(255,255,255,.9) 18%, #d9c6a1 19%, #b48d53); box-shadow: inset 0 0 0 1px rgba(48,39,31,.15); }
 .insert-vials i:nth-child(2n) { height: 44px; margin-top: 8px; }
+
+/* Admin : vérification d'une carte cadeau au comptoir */
+.adm-gift-check-row { display: flex; gap: 8px; margin: 0 0 10px; }
+.adm-gift-check-row input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid #d9d4c9; border-radius: 10px; font: inherit; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }
+.adm-gift-check-row input::placeholder { letter-spacing: .02em; text-transform: none; }
+.adm-gift-verdict { display: grid; gap: 3px; margin: 4px 0 10px; padding: 12px 14px; border-radius: 12px; font-size: 13px; }
+.adm-gift-verdict b { font-size: 17px; }
+.adm-gift-verdict.is-good { background: #e4ecdc; color: #3f5628; }
+.adm-gift-verdict.is-warn { background: #f6ecd2; color: #6e5317; }
+.adm-gift-verdict.is-bad { background: #f6e1db; color: #7d2f22; }

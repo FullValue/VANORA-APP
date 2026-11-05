@@ -879,6 +879,7 @@ export type GiftCardMovement = {
   gift_card_id: string
   amount_cents: number
   kind: "emission" | "utilisation" | "liberation" | "ajustement"
+  checkout_id: string | null
   note: string | null
   created_at: string
 }

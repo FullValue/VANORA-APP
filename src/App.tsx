@@ -5040,8 +5040,11 @@ const giftAmounts = (settings: Pick<Settings, "gift_cards_enabled" | "gift_card_
         .filter((n) => n > 0)
     : []
 
+// Nouveaux codes : 4 groupes de 4 caractères. Les premières cartes commençaient par « VC ».
 const formatGiftCode = (code: string) =>
-  `${code.slice(0, 2)}-${(code.slice(2).match(/.{1,4}/g) ?? []).join("-")}`
+  /^VC[0-9A-F]{16}$/.test(code)
+    ? `VC-${(code.slice(2).match(/.{1,4}/g) ?? []).join("-")}`
+    : (code.match(/.{1,4}/g) ?? []).join("-")
 
 function GiftCardTicket({ card }: { card: GiftCardRow }) {
   const [copied, setCopied] = useState(false)

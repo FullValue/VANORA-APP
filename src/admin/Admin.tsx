@@ -1206,8 +1206,11 @@ function Orders() {
   )
 }
 
+// Nouveaux codes : 4 groupes de 4 caractères. Les premières cartes commençaient par « VC ».
 const formatGiftCode = (code: string) =>
-  `${code.slice(0, 2)}-${(code.slice(2).match(/.{1,4}/g) ?? []).join("-")}`
+  /^VC[0-9A-F]{16}$/.test(code)
+    ? `VC-${(code.slice(2).match(/.{1,4}/g) ?? []).join("-")}`
+    : (code.match(/.{1,4}/g) ?? []).join("-")
 
 const originLabels: Record<AdminGiftCard["origin"], string> = {
   achat: "Achetée dans l’app",
@@ -1261,9 +1264,135 @@ function GiftCardAdjust({ card, onDone }: { card: AdminGiftCard; onDone: () => P
   )
 }
 
+const cleanCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "")
+
+// Ce que Vanora doit savoir d'un coup d'œil au comptoir
+function cardVerdict(card: AdminGiftCard) {
+  if (card.status !== "active") return { label: "Désactivée", tone: "is-bad", usable: false }
+  if (card.expires_at && card.expires_at <= new Date().toISOString()) {
+    return { label: "Expirée", tone: "is-bad", usable: false }
+  }
+  if (card.balance_cents === 0) return { label: "Entièrement utilisée", tone: "is-bad", usable: false }
+  if (card.balance_cents < card.initial_cents) {
+    return { label: "Déjà utilisée en partie", tone: "is-warn", usable: true }
+  }
+  return { label: "Jamais utilisée", tone: "is-good", usable: true }
+}
+
+function GiftCardCheck({
+  cards,
+  movements,
+  orders,
+  onChange,
+}: {
+  cards: AdminGiftCard[]
+  movements: GiftCardMovement[]
+  orders: Checkout[]
+  onChange: () => Promise<void>
+}) {
+  const [code, setCode] = useState("")
+  const [checked, setChecked] = useState<string | null>(null)
+  const [amount, setAmount] = useState("")
+  const [state, setState] = useState<{ ok?: string; error?: string; busy?: boolean }>({})
+  const card = checked ? cards.find((c) => c.code === checked) : undefined
+  const verdict = card && cardVerdict(card)
+  const history = card
+    ? movements.filter((m) => m.gift_card_id === card.id).sort((a, b) => b.created_at.localeCompare(a.created_at))
+    : []
+  return (
+    <div className="adm-panel adm-form adm-gift-check">
+      <h2>Vérifier une carte</h2>
+      <form
+        className="adm-gift-check-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setState({})
+          setAmount("")
+          setChecked(cleanCode(code))
+        }}
+      >
+        <input
+          aria-label="Code de la carte"
+          placeholder="XXXX-XXXX-XXXX-XXXX"
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value)
+            setChecked(null)
+          }}
+        />
+        <button className="adm-primary">Vérifier</button>
+      </form>
+      {checked && !card && <p className="adm-gift-verdict is-bad">Aucune carte ne porte ce code.</p>}
+      {card && verdict && (
+        <>
+          <p className={`adm-gift-verdict ${verdict.tone}`}>
+            <b>{verdict.label}</b>
+            <span>
+              Solde {euros(card.balance_cents)} sur {euros(card.initial_cents)}
+              {card.expires_at && ` · valable jusqu’au ${dateTime(card.expires_at)}`}
+            </span>
+          </p>
+          <p>
+            {history.map((m) => {
+              const order = m.checkout_id ? orders.find((o) => o.id === m.checkout_id)?.order_code : null
+              return (
+                <span key={m.id}>
+                  {dateTime(m.created_at)} · {movementLabels[m.kind]} · {signedEuros(m.amount_cents)}
+                  {order && ` · commande ${order}`}
+                  {m.note && ` · ${m.note}`}
+                  <br />
+                </span>
+              )
+            })}
+          </p>
+          {verdict.usable && (
+            <form
+              className="adm-gift-check-row"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const cents = Math.round(Number(amount.replace(",", ".")) * 100)
+                if (!(cents > 0) || cents > card.balance_cents) {
+                  setState({ error: `Indiquez un montant entre 0,01 € et ${euros(card.balance_cents)}.` })
+                  return
+                }
+                setState({ busy: true })
+                try {
+                  await adminAdjustGiftCard(card.id, -cents, "Utilisée en boutique")
+                  await onChange()
+                  setAmount("")
+                  setState({ ok: `${euros(cents)} débités de la carte.` })
+                } catch (err) {
+                  setState({ error: err instanceof Error ? err.message : "Le débit a échoué." })
+                }
+              }}
+            >
+              <input
+                aria-label="Montant utilisé en boutique"
+                inputMode="decimal"
+                placeholder="Montant utilisé (€)"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+              <button className="adm-secondary" disabled={state.busy}>
+                Débiter
+              </button>
+            </form>
+          )}
+          {state.ok && <p className="adm-ok">{state.ok}</p>}
+          {state.error && <p className="adm-error">{state.error}</p>}
+        </>
+      )}
+    </div>
+  )
+}
+
 function GiftCards() {
   const { rows, error, reload } = useRows<AdminGiftCard>("gift_cards")
   const movements = useRows<GiftCardMovement>("gift_card_movements")
+  const orders = useRows<Checkout>("checkouts")
   const [open, setOpen] = useState<string | null>(null)
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
@@ -1281,6 +1410,12 @@ function GiftCards() {
       </p>
       {error && <p className="adm-error">{error}</p>}
       {actionError && <p className="adm-error">{actionError}</p>}
+      <GiftCardCheck
+        cards={rows ?? []}
+        movements={movements.rows ?? []}
+        orders={orders.rows ?? []}
+        onChange={refresh}
+      />
       <form
         className="adm-panel adm-form"
         onSubmit={async (e) => {
@@ -1326,9 +1461,7 @@ function GiftCards() {
                   {card.buyer_email && ` · ${card.buyer_email}`} · {dateTime(card.created_at)}
                 </small>
               </button>
-              <em className={card.status === "active" ? "is-on" : ""}>
-                {card.status === "active" ? "Active" : "Désactivée"}
-              </em>
+              <em className={cardVerdict(card).usable ? "is-on" : ""}>{cardVerdict(card).label}</em>
             </div>
             {open === card.id && (
               <div className="adm-order-detail">
@@ -2257,7 +2390,7 @@ function Dashboard({ open }: { open: (tab: string) => void }) {
   const placed = (orders.rows ?? []).filter((c) => c.order_code && c.order_status !== "annulee")
   const toPrepare = placed.filter((c) => c.order_status === "confirmee" || c.order_status === "preparation").length
   const monthAgo = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString()
-  const revenue = placed.filter((c) => c.created_at > monthAgo).reduce((sum, c) => sum + c.amount_cents, 0)
+  const revenue = placed.filter((c) => c.created_at > monthAgo).reduce((sum, c) => sum + (c.amount_cents ?? 0), 0)
   const refunds = placed.filter((c) => c.refund_requested_at).length
   return (
     <>
