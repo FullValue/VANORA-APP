@@ -4,7 +4,7 @@
 
 export type JournalCategory = "matieres" | "guide" | "maisons"
 
-export type JournalBlock = { title?: string; text?: string; quote?: string }
+export type JournalBlock = { title?: string; text?: string; quote?: string; image?: string }
 
 export type JournalArticle = {
   id: string

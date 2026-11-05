@@ -138,6 +138,24 @@ export type Settings = {
   feature_pickup?: boolean
   feature_discount_codes?: boolean
   feature_refunds?: boolean
+  feature_favors?: boolean
+  feature_promotions_home?: boolean
+  home_explore_label?: string | null
+  home_advisor_label?: string | null
+  home_new_eyebrow?: string | null
+  home_promo_title?: string | null
+  home_maisons_title?: string | null
+  home_maisons_eyebrow?: string | null
+  home_maisons_subtitle?: string | null
+  home_gift_title?: string | null
+  home_advisor_title?: string | null
+  home_advisor_text?: string | null
+  home_launch_title?: string | null
+  home_experience_eyebrow?: string | null
+  home_experience_title?: string | null
+  home_journal_title?: string | null
+  vip_title?: string | null
+  onboarding_video?: string | null
 }
 
 // Une fonction n'est coupée que si Vanora l'a décidé
@@ -156,12 +174,40 @@ export type ProductOverride = {
   notes_base: string | null
   sillage: number | null
   longevity: number | null
+  featured_position?: number | null
+}
+export type ProductPromotion = {
+  handle: string
+  title: string
+  percent: number
+  active: boolean
+  ends_at: string | null
+  notified_count: number
+  notified_at: string | null
+}
+export type VisualOverride = {
+  key: string
+  image: string | null
+  video: string | null
+  hidden: boolean
+}
+export type FavorRequest = {
+  id: string
+  client_name: string | null
+  client_email: string | null
+  message: string
+  products: { handle: string; title: string }[]
+  status: "nouvelle" | "traitee"
+  reply: string | null
+  replied_at: string | null
+  created_at: string
 }
 export type MaisonOverride = {
   handle: string
   hidden: boolean
   image: string | null
   logo: string | null
+  position?: number | null
 }
 
 export type OrderStatus = "confirmee" | "preparation" | "expediee" | "livree" | "annulee"
@@ -217,6 +263,9 @@ export type TableName =
   | "gift_cards"
   | "product_overrides"
   | "maison_overrides"
+  | "product_promotions"
+  | "visual_overrides"
+  | "favor_requests"
   | "gift_card_movements"
   | "reward_redemptions"
 
@@ -230,6 +279,8 @@ export function textToBlocks(text: string | null): JournalBlock[] {
     .filter(Boolean)
     .map((part) => {
       if (part.startsWith(">")) return { quote: part.replace(/^>\s?/gm, "") }
+      const photo = part.match(/^!\[[^\]]*\]\((\S+)\)$/)
+      if (photo) return { image: photo[1] }
       const heading = part.match(/^##\s*(.+?)(?:\n([\s\S]*))?$/)
       if (heading) return { title: heading[1].trim(), text: heading[2]?.trim() || undefined }
       return { text: part }
@@ -243,6 +294,7 @@ export function blocksToText(blocks: JournalBlock[]) {
         b.title && `## ${b.title}`,
         b.text,
         b.quote && `> ${b.quote}`,
+        b.image && `![](${b.image})`,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -324,6 +376,8 @@ export type Content = {
   rewards: Reward[]
   productOverrides: ProductOverride[]
   maisonOverrides: MaisonOverride[]
+  promotions: ProductPromotion[]
+  visualOverrides: VisualOverride[]
 }
 let content: Content = {
   loaded: false,
@@ -336,6 +390,8 @@ let content: Content = {
   rewards: [],
   productOverrides: [],
   maisonOverrides: [],
+  promotions: [],
+  visualOverrides: [],
 }
 const listeners = new Set<() => void>()
 
@@ -381,7 +437,7 @@ export async function refreshContent() {
     return
   }
   try {
-    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides] =
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides] =
       await Promise.all([
         publicTable<Settings>("settings", "id"),
         publicTable<Experience>("experiences"),
@@ -398,6 +454,8 @@ export async function refreshContent() {
             }),
         publicTable<ProductOverride>("product_overrides", "handle").catch(() => []),
         publicTable<MaisonOverride>("maison_overrides", "handle").catch(() => []),
+        publicTable<ProductPromotion>("product_promotions", "handle").catch(() => []),
+        publicTable<VisualOverride>("visual_overrides", "key").catch(() => []),
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
@@ -414,6 +472,8 @@ export async function refreshContent() {
       rewards: byPosition(rewards),
       productOverrides,
       maisonOverrides,
+      promotions,
+      visualOverrides,
     }
   } catch (error) {
     console.warn("Contenus Vanora indisponibles", error)
@@ -454,7 +514,10 @@ const bookingMessages: Record<string, string> = {
   EMAIL_INVALIDE: "Merci d’indiquer une adresse e-mail valide.",
   PARTICIPANTS_INVALIDES: "Le nombre de participants est invalide.",
   SORTIE_INDISPONIBLE: "Cette sortie n’est plus disponible.",
-  TROP_DE_DEMANDES: "Trop de demandes depuis cet appareil. Merci de réessayer plus tard.",
+  TROP_DE_DEMANDES: "Trop de demandes pour le moment. Merci de réessayer plus tard.",
+  PAS_DE_FAVORIS: "Ajoutez d’abord des parfums à vos favoris.",
+  CONNEXION_REQUISE: "Connectez-vous pour envoyer cette demande.",
+  MESSAGE_INVALIDE: "Merci d’écrire un message.",
   DEJA_RESERVE: "Cet e-mail a déjà une réservation sur ce créneau.",
 }
 const friendly = (message: string) =>
@@ -715,12 +778,18 @@ export async function removeLaunchAlert(launchId: string) {
   if (error) throw new Error("Le retrait a échoué. Merci de réessayer.")
 }
 
+export async function requestFavor(message: string, products: { handle: string; title: string }[]) {
+  if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
+  const { error } = await supabase.rpc("request_favor", { p_message: message, p_products: products })
+  if (error) throw new Error(friendly(error.message))
+}
+
 // --- Notifications : un fil par client, un fil partagé par l'équipe
 export type NotificationRow = {
   id: string
   audience: "client" | "admin"
   user_id: string | null
-  category: "commande" | "remboursement" | "reservation" | "fidelite" | "carte_cadeau" | "sortie" | "message"
+  category: "commande" | "remboursement" | "reservation" | "fidelite" | "carte_cadeau" | "sortie" | "message" | "promotion" | "faveur"
   title: string
   body: string | null
   target: string | null
@@ -826,6 +895,8 @@ export type AdminCustomer = {
 }
 export type TeamMember = { user_id: string; email: string; created_at: string; is_me: boolean }
 
+export const adminAnswerFavor = (id: string, reply: string) =>
+  adminCall<void>("admin_answer_favor", { p_id: id, p_reply: reply })
 export const adminSendMessage = (userId: string, title: string, body: string) =>
   adminCall<void>("admin_send_message", { p_user: userId, p_title: title, p_body: body })
 export const adminNotifyLaunch = (launchId: string) =>
@@ -909,6 +980,16 @@ export async function adminSave(table: TableName, row: Row) {
   await refreshContent()
 }
 
+export async function adminInsertMany(table: TableName, rows: Row[]) {
+  if (backendMode === "local") {
+    localWrite(table, [...localRead<Row>(table), ...rows.map((r) => ({ ...r, id: crypto.randomUUID() }))])
+  } else {
+    const { error } = await supabase!.from(table).insert(rows)
+    if (error) throw new Error(error.message)
+  }
+  await refreshContent()
+}
+
 export async function adminRemove(table: TableName, id: string) {
   if (backendMode === "local") {
     if (table === "slots" && localRead<Booking>("bookings").some((b) => b.slot_id === id)) {
@@ -916,7 +997,8 @@ export async function adminRemove(table: TableName, id: string) {
     }
     localWrite(table, localRead<Row>(table).filter((r) => r.id !== id))
   } else {
-    const { error } = await supabase!.from(table).delete().eq("id", id)
+    const key = table === "product_promotions" ? "handle" : table === "visual_overrides" ? "key" : "id"
+    const { error } = await supabase!.from(table).delete().eq(key, id)
     if (error) {
       throw new Error(
         error.code === "23503" || error.code === "23001"
@@ -929,7 +1011,10 @@ export async function adminRemove(table: TableName, id: string) {
 }
 
 export async function adminUpload(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("Merci de choisir une image.")
+  if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+    throw new Error("Merci de choisir une image ou une vidéo.")
+  }
+  if (file.size > 50_000_000) throw new Error("Ce fichier dépasse 50 Mo. Merci de le compresser.")
   if (backendMode === "local") {
     if (file.size > 1_500_000) throw new Error("Image trop lourde pour le mode local (1,5 Mo).")
     return new Promise((resolve, reject) => {

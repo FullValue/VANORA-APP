@@ -41,6 +41,7 @@ export type Quote = {
   discount: number
   discountCode: string | null
   discountRefused: boolean
+  promoDiscount: number
   options: DeliveryOption[]
   giftCardBalanceCents: number | null
   giftCardRefused: boolean

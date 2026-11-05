@@ -82,9 +82,11 @@ async function createShopifyOrder(
       .join("\n"),
     test,
   }
-  if (discount) {
+  // Shopify n'accepte qu'une réduction par commande : code promo et promotion Vanora y sont réunis
+  const reduction = (discount?.amount ?? 0) + (payload.promoDiscount ?? 0)
+  if (reduction > 0) {
     order.discountCode = {
-      itemFixedDiscountCode: { code: discount.code, amountSet: money(discount.amount) },
+      itemFixedDiscountCode: { code: discount?.code ?? "PROMO-VANORA", amountSet: money(reduction) },
     }
   }
   const res = await fetch(

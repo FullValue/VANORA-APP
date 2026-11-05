@@ -10,6 +10,8 @@ export type NotificationCategory =
   | "sortie"
   | "message"
   | "annonce"
+  | "promotion"
+  | "faveur"
 
 export type CenterItem = {
   id: string
@@ -25,6 +27,8 @@ export type CenterItem = {
 }
 
 const glyphs: Record<NotificationCategory, ReactNode> = {
+  promotion: <path d="M12.6 3.5H20v7.400l-9.100 9.100-7.400-7.400 9.100-9.100ZM16.500 7.500h.01" />,
+  faveur: <path d="M12 20s-7.500-4.600-7.500-10.200A4.300 4.300 0 0 1 12 7.200a4.300 4.300 0 0 1 7.500 2.600C19.500 15.400 12 20 12 20Z" />,
   commande: <path d="M6.5 8h11l1 12h-13l1-12ZM9 8V6.5a3 3 0 0 1 6 0V8" />,
   remboursement: <path d="M4 12a8 8 0 1 0 2.6-5.9M4 4.5V8h3.5M12 8v4l2.5 1.5" />,
   reservation: <path d="M5 6.5h14v13H5v-13ZM5 10.5h14M9 4v4M15 4v4" />,
@@ -36,6 +40,8 @@ const glyphs: Record<NotificationCategory, ReactNode> = {
 }
 
 const labels: Record<NotificationCategory, string> = {
+  promotion: "Promotions",
+  faveur: "Faveurs",
   commande: "Commandes",
   remboursement: "Remboursements",
   reservation: "Réservations",

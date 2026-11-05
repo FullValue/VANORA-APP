@@ -156,6 +156,7 @@ function useCartState() {
           product,
           available: variant.available,
           price: variant.price,
+          compareAt: (variant as { compareAt?: number | null }).compareAt ?? null,
           total: variant.price * entry.quantity,
         },
       ]

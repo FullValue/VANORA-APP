@@ -3,9 +3,12 @@ import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
 import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
 import catalogue from "../data/catalogue.json"
+import visuels from "../data/visuels.json"
 import { NotificationCenter, type CenterItem, type NotificationCategory } from "../notifications/NotificationCenter"
 import {
   adminAddAdmin,
+  adminAnswerFavor,
+  adminInsertMany,
   adminAdjustGiftCard,
   adminAdjustPoints,
   adminCustomers,
@@ -29,6 +32,9 @@ import {
   adminUpload,
   backendMode,
   type AdminCustomer,
+  type FavorRequest,
+  type ProductPromotion,
+  type VisualOverride,
   type AdminGiftCard,
   type AdminMember,
   type AdminRedemption,
@@ -54,7 +60,7 @@ const SHOP = "https://admin.shopify.com/store/c60uks-ff"
 type Field = {
   key: string
   label: string
-  type?: "text" | "textarea" | "number" | "datetime" | "bool" | "image" | "select"
+  type?: "text" | "textarea" | "number" | "datetime" | "bool" | "image" | "video" | "select"
   options?: { value: string; label: string }[]
   required?: boolean
   help?: string
@@ -87,7 +93,7 @@ const sections: Record<string, Section> = {
     title: "Expériences",
     intro: "Ce que vos clients peuvent réserver. Ajoutez ensuite des créneaux.",
     singular: "une expérience",
-    defaults: { published: false, max_participants: 1, position: 0 },
+    defaults: { published: true, max_participants: 1, position: 0 },
     summary: (r) => String(r.title),
     detail: (r) =>
       [
@@ -118,10 +124,10 @@ const sections: Record<string, Section> = {
   Journal: {
     table: "articles",
     title: "Journal",
-    intro: "Vos articles. Dans le texte : « ## » pour un intertitre, « > » pour une citation, une ligne vide entre les paragraphes.",
+    intro: "Vos articles. Dans le texte : « ## » pour un intertitre, « > » pour une citation, une ligne vide entre les paragraphes. Le bouton sous le texte y insère une photo.",
     singular: "un article",
     slugFrom: "title",
-    defaults: { published: false, category: "matieres", minutes: 4, position: 0 },
+    defaults: { published: true, category: "matieres", minutes: 4, position: 0 },
     summary: (r) => String(r.title),
     detail: (r) => String(r.kicker ?? ""),
     fields: [
@@ -139,7 +145,8 @@ const sections: Record<string, Section> = {
         ],
       },
       { key: "excerpt", label: "Résumé", type: "textarea" },
-      { key: "image", label: "Photo", type: "image" },
+      { key: "image", label: "Photo principale", type: "image" },
+      { key: "video", label: "Film (remplace la photo en tête d’article)", type: "video" },
       { key: "minutes", label: "Temps de lecture (minutes)", type: "number" },
       { key: "collection", label: "Collection Shopify liée", help: "Son identifiant, par exemple nos-meilleures-ventes." },
       { key: "body", label: "Texte", type: "textarea" },
@@ -152,7 +159,7 @@ const sections: Record<string, Section> = {
     title: "Prochaines sorties",
     intro: "Les parfums à venir. Les clients peuvent demander à être prévenus.",
     singular: "une sortie",
-    defaults: { published: false, position: 0 },
+    defaults: { published: true, position: 0 },
     summary: (r) => String(r.title),
     detail: (r) => [r.brand, r.expected_label].filter(Boolean).join(" · "),
     fields: [
@@ -170,7 +177,7 @@ const sections: Record<string, Section> = {
     title: "Événements VIP",
     intro: "Les rendez-vous du Cercle. Le texte du programme se règle dans « Le Cercle VIP ».",
     singular: "un événement",
-    defaults: { published: false, position: 0 },
+    defaults: { published: true, position: 0 },
     summary: (r) => String(r.title),
     detail: (r) => String(r.date_label ?? ""),
     fields: [
@@ -187,7 +194,7 @@ const sections: Record<string, Section> = {
     title: "Annonces",
     intro: "Elles arrivent dans les notifications de tous les clients, à la date choisie. Pour écrire à un seul client, passez par « Clients ».",
     singular: "une annonce",
-    defaults: { published: false },
+    defaults: { published: true },
     summary: (r) => String(r.title),
     detail: (r) => (r.published_at ? dateTime(String(r.published_at)) : ""),
     fields: [
@@ -202,7 +209,7 @@ const sections: Record<string, Section> = {
     title: "Récompenses",
     intro: "Ce que le programme de fidélité permet d’obtenir. Son activation et les points par euro se règlent dans « Système de points ».",
     singular: "une récompense",
-    defaults: { published: false, position: 0 },
+    defaults: { published: true, position: 0 },
     summary: (r) => String(r.title),
     detail: (r) => (r.points != null ? `${r.points} points` : ""),
     fields: [
@@ -237,16 +244,31 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
     fields: [
       { key: "hero_image", label: "Photo d’accueil", type: "image" },
       { key: "hero_subtitle", label: "Phrase d’accueil", help: "Sous « Bonjour » en haut de l’accueil." },
+      { key: "home_explore_label", label: "Bouton « Explorer les parfums »" },
+      { key: "home_advisor_label", label: "Bouton « Trouver mon parfum »" },
+      { key: "home_new_eyebrow", label: "Surtitre de la sélection", help: "Par exemple : À DÉCOUVRIR" },
       { key: "home_collection_title", label: "Titre de la sélection", help: "Par exemple : Nouveautés" },
       {
         key: "home_collection",
         label: "Collection mise en avant",
         type: "select",
         options: catalogue.collections.map((c) => ({ value: c.handle, label: c.handle })),
-        help: "La collection Shopify présentée sous ce titre.",
+        help: "La collection Shopify présentée sous ce titre. Pour choisir les parfums un par un, indiquez une position sur l’accueil dans « Produits ».",
       },
+      { key: "home_promo_title", label: "Titre de la rangée promotions", help: "Par exemple : Promotions" },
+      { key: "home_maisons_title", label: "Titre du carrousel des logos", help: "Par exemple : Nos maisons d’exception" },
+      { key: "home_maisons_eyebrow", label: "Surtitre des maisons" },
+      { key: "home_maisons_subtitle", label: "Titre des maisons", help: "Par exemple : Des créateurs singuliers" },
+      { key: "home_gift_title", label: "Titre de la carte cadeau" },
+      { key: "home_advisor_title", label: "Conseiller : titre" },
+      { key: "home_advisor_text", label: "Conseiller : texte" },
+      { key: "home_launch_title", label: "Titre des sorties" },
+      { key: "home_experience_eyebrow", label: "Surtitre des expériences" },
+      { key: "home_experience_title", label: "Titre des expériences" },
+      { key: "home_journal_title", label: "Titre du journal" },
       { key: "onboarding_title", label: "Écran d’inscription : titre" },
       { key: "onboarding_subtitle", label: "Écran d’inscription : suite du titre" },
+      { key: "onboarding_video", label: "Écran d’inscription : film", type: "video" },
       { key: "vip_image", label: "Photo de l’espace VIP", type: "image" },
     ],
   },
@@ -257,6 +279,8 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "feature_pickup", label: "Retrait en boutique", type: "bool" },
       { key: "feature_discount_codes", label: "Codes promotionnels au paiement", type: "bool" },
       { key: "feature_refunds", label: "Bouton de demande de remboursement", type: "bool" },
+      { key: "feature_favors", label: "Bouton « Demander une faveur » dans les favoris", type: "bool" },
+      { key: "feature_promotions_home", label: "Rangée des promotions sur l’accueil", type: "bool" },
       { key: "feature_advisor", label: "Conseiller olfactif", type: "bool" },
       { key: "feature_journal", label: "Journal", type: "bool" },
       { key: "feature_experiences", label: "Expériences et réservations", type: "bool" },
@@ -308,6 +332,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
   "Le Cercle VIP": {
     intro: "Les textes de l’espace VIP. Les rendez-vous se gèrent dans « Événements VIP ».",
     fields: [
+      { key: "vip_title", label: "Titre" },
       { key: "vip_intro", label: "Présentation", type: "textarea" },
       { key: "vip_benefits", label: "Avantages", type: "textarea", help: "Un avantage par ligne." },
     ],
@@ -398,12 +423,13 @@ function FieldInput({
           </select>
         )
       case "image":
+      case "video":
         return (
           <div className="adm-image">
-            {text && <img src={text} alt="" />}
+            {text && (field.type === "video" ? <video src={text} controls muted playsInline /> : <img src={text} alt="" />)}
             <input
               type="file"
-              accept="image/*"
+              accept={field.type === "video" ? "video/mp4,video/*" : "image/*"}
               disabled={uploading}
               onChange={async (e) => {
                 const file = e.target.files?.[0]
@@ -421,7 +447,7 @@ function FieldInput({
             />
             {text && (
               <button type="button" className="adm-link" onClick={() => onChange(null)}>
-                Retirer la photo
+                Retirer
               </button>
             )}
             {uploading && <small>Envoi…</small>}
@@ -457,6 +483,32 @@ function FieldInput({
         {field.required && " *"}
       </span>
       {control()}
+      {field.key === "body" && (
+        <span className="adm-insert">
+          <small>{uploading ? "Envoi de la photo…" : "Insérer une photo à la fin du texte :"}</small>
+          <input
+            type="file"
+            accept="image/*"
+            disabled={uploading}
+            onChange={async (e) => {
+              const file = e.target.files?.[0]
+              if (!file) return
+              setUploading(true)
+              setError(null)
+              try {
+                const url = await adminUpload(file)
+                onChange(`${text.trim()}\n\n![](${url})\n\n`)
+                e.target.value = ""
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Envoi impossible.")
+              } finally {
+                setUploading(false)
+              }
+            }}
+          />
+          {error && <small className="adm-error">{error}</small>}
+        </span>
+      )}
       {field.help && <small>{field.help}</small>}
     </label>
   )
@@ -622,12 +674,135 @@ function Collection({ section }: { section: Section }) {
   )
 }
 
-function Slots() {
+const weekDays = [
+  [1, "Lun"], [2, "Mar"], [3, "Mer"], [4, "Jeu"], [5, "Ven"], [6, "Sam"], [0, "Dim"],
+] as const
+
+// Toute une période en une fois : jours, horaires et places
+function SlotSeries({
+  experiences,
+  onDone,
+  onCancel,
+}: {
+  experiences: { value: string; label: string }[]
+  onDone: (count: number) => Promise<void>
+  onCancel: () => void
+}) {
+  const today = new Date().toISOString().slice(0, 10)
+  const [experience, setExperience] = useState(experiences[0]?.value ?? "")
+  const [from, setFrom] = useState(today)
+  const [to, setTo] = useState(today)
+  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6])
+  const [times, setTimes] = useState("10:00, 14:00, 16:30")
+  const [capacity, setCapacity] = useState(4)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const hours = times.split(/[,;\s]+/).filter(Boolean)
+  const planned: string[] = []
+  const invalid = hours.some((t) => !/^([01]?\d|2[0-3])[:h]([0-5]\d)$/.test(t))
+  if (!invalid && from && to) {
+    for (const day = new Date(`${from}T12:00`); day <= new Date(`${to}T12:00`); day.setDate(day.getDate() + 1)) {
+      if (!days.includes(day.getDay())) continue
+      for (const time of hours) {
+        const [h, m] = time.split(/[:h]/).map(Number)
+        const start = new Date(day)
+        start.setHours(h, m, 0, 0)
+        if (start.getTime() > Date.now()) planned.push(start.toISOString())
+      }
+    }
+  }
+  return (
+    <form
+      className="adm-panel adm-form"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (planned.length === 0 || planned.length > 500) {
+          setError(planned.length ? "500 créneaux au maximum en une fois." : "Aucun créneau à venir avec ces choix.")
+          return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          await adminInsertMany(
+            "slots",
+            planned.map((starts_at) => ({ experience_id: experience, starts_at, capacity, closed: false })),
+          )
+          await onDone(planned.length)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "L’ajout a échoué.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <h2>Ajouter des dates</h2>
+      <label className="adm-field">
+        <span>Expérience</span>
+        <select value={experience} onChange={(e) => setExperience(e.target.value)}>
+          {experiences.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="adm-field">
+        <span>Du</span>
+        <input type="date" required min={today} value={from} onChange={(e) => setFrom(e.target.value)} />
+      </label>
+      <label className="adm-field">
+        <span>Au</span>
+        <input type="date" required min={from} value={to} onChange={(e) => setTo(e.target.value)} />
+      </label>
+      <div className="adm-field">
+        <span>Jours</span>
+        <div className="adm-days">
+          {weekDays.map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              className={days.includes(value) ? "is-on" : ""}
+              aria-pressed={days.includes(value)}
+              onClick={() => setDays((d) => (d.includes(value) ? d.filter((x) => x !== value) : [...d, value]))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="adm-field">
+        <span>Horaires</span>
+        <input required value={times} onChange={(e) => setTimes(e.target.value)} />
+        <small>Séparés par des virgules, par exemple : 10:00, 14:00, 16:30</small>
+      </label>
+      <label className="adm-field">
+        <span>Places par créneau</span>
+        <input type="number" min="1" required value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} />
+      </label>
+      <p className={invalid ? "adm-error" : "adm-intro"}>
+        {invalid ? "Un horaire n’est pas valide." : `${planned.length} créneau${planned.length > 1 ? "x" : ""} à créer.`}
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-actions">
+        <button className="adm-primary" disabled={busy || invalid}>
+          {busy ? "Ajout…" : "Créer les créneaux"}
+        </button>
+        <button type="button" className="adm-secondary" onClick={onCancel}>
+          Annuler
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function Slots({ open }: { open: (tab: string) => void }) {
   const experiences = useRows<Experience>("experiences")
   const slots = useRows<Slot>("slots")
   const bookings = useRows<Booking>("bookings")
   const options = (experiences.rows ?? []).map((e) => ({ value: e.id, label: e.title }))
   const [editing, setEditing] = useState<Row | null>(null)
+  const [series, setSeries] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
   const title = (id: string) => experiences.rows?.find((e) => e.id === id)?.title ?? "Expérience supprimée"
   const taken = (id: string) =>
     (bookings.rows ?? [])
@@ -645,6 +820,32 @@ function Slots() {
     },
     { key: "closed", label: "Fermer ce créneau (plus de réservation)", type: "bool" },
   ]
+  if (experiences.rows && options.length === 0) {
+    return (
+      <div className="adm-panel adm-first-step">
+        <h2>D’abord une expérience</h2>
+        <p>Un créneau appartient à une expérience : créez-en une, puis revenez ici pour ouvrir ses dates.</p>
+        <div className="adm-actions">
+          <button className="adm-primary" onClick={() => open("Expériences")}>
+            Créer une expérience
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (series) {
+    return (
+      <SlotSeries
+        experiences={options}
+        onCancel={() => setSeries(false)}
+        onDone={async (count) => {
+          await slots.reload()
+          setSeries(false)
+          setMessage(`${count} créneau${count > 1 ? "x" : ""} ajouté${count > 1 ? "s" : ""}.`)
+        }}
+      />
+    )
+  }
   if (editing) {
     return (
       <div className="adm-panel">
@@ -678,20 +879,21 @@ function Slots() {
   return (
     <>
       <div className="adm-head">
-        <p>Les horaires réservables. Seuls les créneaux à venir sont listés.</p>
-        <button
-          className="adm-primary"
-          disabled={options.length === 0}
-          onClick={() =>
-            setEditing({ experience_id: options[0]?.value, capacity: 1, closed: false })
-          }
-        >
-          Ajouter un créneau
-        </button>
+        <p>Les dates et horaires que vos clients peuvent réserver.</p>
+        <div className="adm-actions">
+          <button className="adm-primary" onClick={() => setSeries(true)}>
+            Ajouter des dates
+          </button>
+          <button
+            className="adm-secondary"
+            onClick={() => setEditing({ experience_id: options[0]?.value, capacity: 1, closed: false })}
+          >
+            Un seul créneau
+          </button>
+        </div>
       </div>
-      {options.length === 0 && (
-        <p className="adm-empty">Créez d’abord une expérience.</p>
-      )}
+      {message && <p className="adm-ok">{message}</p>}
+      {slots.error && <p className="adm-error">{slots.error}</p>}
       <div className="adm-panel adm-list">
         {upcoming.length === 0 && <p className="adm-empty">Aucun créneau à venir.</p>}
         {upcoming.map((slot) => (
@@ -1345,6 +1547,12 @@ function Products() {
     const current = (value: unknown) => (value ? `Actuellement : ${value}` : "Vide pour l’instant.")
     const fields: Field[] = [
       { key: "hidden", label: "Masquer ce produit dans l’app", type: "bool" },
+      {
+        key: "featured_position",
+        label: "Position sur l’accueil",
+        type: "number",
+        help: "Indiquez 1, 2, 3… pour mettre ce parfum dans le carrousel de l’accueil. Vide : pas de sélection manuelle.",
+      },
       { key: "notes_top", label: "Notes de tête", help: `Séparées par des virgules. ${current(product.notes.top.join(", "))}` },
       { key: "notes_heart", label: "Notes de cœur", help: current(product.notes.heart.join(", ")) },
       { key: "notes_base", label: "Notes de fond", help: current(product.notes.base.join(", ")) },
@@ -1405,12 +1613,382 @@ function Products() {
   )
 }
 
+// Prix de référence d'un parfum, avant toute promotion
+const basePriceOf = (handle: string) => {
+  const variants = (productByHandle.get(handle)?.variants ?? []) as { price: number; basePrice?: number }[]
+  const prices = variants.map((v) => v.basePrice ?? v.price)
+  return prices.length ? Math.min(...prices) : 0
+}
+
+function PromotionEditor({
+  handle,
+  title,
+  current,
+  onDone,
+  onCancel,
+}: {
+  handle: string
+  title: string
+  current?: ProductPromotion
+  onDone: () => Promise<void>
+  onCancel: () => void
+}) {
+  const base = basePriceOf(handle)
+  const [percent, setPercent] = useState(current ? String(Math.round(Number(current.percent) * 100) / 100) : "")
+  const [price, setPrice] = useState(current ? (base * (100 - Number(current.percent)) / 100).toFixed(2) : "")
+  const [endsAt, setEndsAt] = useState(toLocalInput(current?.ends_at))
+  const [active, setActive] = useState(current?.active ?? true)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const value = Number(percent.replace(",", "."))
+  const valid = value > 0 && value < 100
+  const onPrice = (next: string) => {
+    setPrice(next)
+    const amount = Number(next.replace(",", "."))
+    if (amount > 0 && amount < base) setPercent(String(Math.round((1 - amount / base) * 100000) / 1000))
+  }
+  const onPercent = (next: string) => {
+    setPercent(next)
+    const amount = Number(next.replace(",", "."))
+    if (amount > 0 && amount < 100) setPrice((Math.round(base * (100 - amount)) / 100).toFixed(2))
+  }
+  return (
+    <form
+      className="adm-panel adm-form"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!valid) {
+          setError("Indiquez une réduction entre 1 et 99 %, ou un nouveau prix plus bas.")
+          return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          await adminSave("product_promotions", {
+            handle,
+            title,
+            percent: value,
+            active,
+            ends_at: endsAt ? new Date(endsAt).toISOString() : null,
+          })
+          await onDone()
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "L’enregistrement a échoué.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <h2>{title}</h2>
+      <p className="adm-intro">Prix actuel : {euros(Math.round(base * 100))} pour la plus petite contenance.</p>
+      <label className="adm-field">
+        <span>Réduction (%)</span>
+        <input inputMode="decimal" value={percent} onChange={(e) => onPercent(e.target.value)} />
+      </label>
+      <label className="adm-field">
+        <span>Ou nouveau prix (€)</span>
+        <input inputMode="decimal" value={price} onChange={(e) => onPrice(e.target.value)} />
+        <small>La même réduction s’applique à toutes les contenances.</small>
+      </label>
+      <label className="adm-field">
+        <span>Fin de la promotion (facultatif)</span>
+        <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+      </label>
+      <label className="adm-check">
+        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+        Promotion active
+      </label>
+      <p className="adm-intro">
+        Les clients qui ont ce parfum en favori reçoivent aussitôt une notification, au lancement et si la réduction
+        augmente.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-actions">
+        <button className="adm-primary" disabled={busy}>
+          {busy ? "Enregistrement…" : "Enregistrer la promotion"}
+        </button>
+        <button type="button" className="adm-secondary" onClick={onCancel}>
+          Annuler
+        </button>
+        {current && (
+          <button
+            type="button"
+            className="adm-danger"
+            onClick={async () => {
+              if (!window.confirm("Supprimer cette promotion ? Le prix normal revient aussitôt.")) return
+              await adminRemove("product_promotions", handle)
+              await onDone()
+            }}
+          >
+            Supprimer
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+function Promotions() {
+  useCatalogueVersion()
+  const { rows, error, reload } = useRows<ProductPromotion>("product_promotions")
+  const [query, setQuery] = useState("")
+  const [editing, setEditing] = useState<{ handle: string; title: string } | null>(null)
+  const clean = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const found = query.trim()
+    ? [...productByHandle.values()]
+        .filter((p) => clean(`${p.name} ${p.brand}`).includes(clean(query.trim())))
+        .slice(0, 25)
+    : []
+  if (editing) {
+    return (
+      <PromotionEditor
+        {...editing}
+        current={rows?.find((r) => r.handle === editing.handle)}
+        onCancel={() => setEditing(null)}
+        onDone={async () => {
+          await reload()
+          setEditing(null)
+        }}
+      />
+    )
+  }
+  const isLive = (r: ProductPromotion) => r.active && (!r.ends_at || r.ends_at > new Date().toISOString())
+  return (
+    <>
+      <p className="adm-intro">
+        Cherchez un parfum pour le mettre en promotion : l’ancien prix barré et la réduction s’affichent partout dans
+        l’app, et le client paie ce nouveau prix.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-form">
+        <label className="adm-field">
+          <span>Rechercher un parfum ou une maison</span>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      </div>
+      {found.length > 0 && (
+        <div className="adm-panel adm-list">
+          {found.map((p) => (
+            <button key={p.handle} onClick={() => setEditing({ handle: p.handle, title: p.name })}>
+              <span>
+                <b>{p.name}</b>
+                <small>
+                  {p.brand} · {euros(Math.round(basePriceOf(p.handle) * 100))}
+                </small>
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="adm-panel adm-list">
+        <h2>Promotions</h2>
+        {rows?.length === 0 && <p className="adm-empty">Aucune promotion pour le moment.</p>}
+        {rows?.map((r) => (
+          <button key={r.handle} onClick={() => setEditing({ handle: r.handle, title: r.title })}>
+            <span>
+              <b>
+                {r.title} · −{Math.round(Number(r.percent))} %
+              </b>
+              <small>
+                {r.ends_at ? `Jusqu’au ${dateTime(r.ends_at)} · ` : ""}
+                {r.notified_count} client{r.notified_count > 1 ? "s" : ""} prévenu{r.notified_count > 1 ? "s" : ""}
+              </small>
+            </span>
+            <em className={isLive(r) ? "is-on" : ""}>{isLive(r) ? "En cours" : "Arrêtée"}</em>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Favors({ open }: { open: (tab: string) => void }) {
+  const { rows, error, reload } = useRows<FavorRequest>("favor_requests")
+  const [replies, setReplies] = useState<Record<string, string>>({})
+  const [actionError, setActionError] = useState<string | null>(null)
+  const list = [...(rows ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return (
+    <>
+      <p className="adm-intro">
+        Les clients vous envoient leurs parfums favoris. Répondez-leur ici : la réponse arrive dans leurs notifications.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      {actionError && <p className="adm-error">{actionError}</p>}
+      <div className="adm-panel adm-orders">
+        {list.length === 0 && <p className="adm-empty">Aucune demande pour le moment.</p>}
+        {list.map((r) => (
+          <article key={r.id}>
+            <div className="adm-order-head">
+              <div className="adm-favor-who">
+                <b>{r.client_name || r.client_email}</b>
+                <small>
+                  {r.client_email} · {dateTime(r.created_at)}
+                </small>
+              </div>
+              <em className={r.status === "nouvelle" ? "" : "is-on"}>{r.status === "nouvelle" ? "À traiter" : "Répondue"}</em>
+            </div>
+            <div className="adm-order-detail">
+              <p>{r.message}</p>
+              <p>
+                {r.products.map((p) => (
+                  <span key={p.handle}>
+                    {p.title}
+                    <br />
+                  </span>
+                ))}
+              </p>
+              {r.reply ? (
+                <p>Votre réponse : {r.reply}</p>
+              ) : (
+                <form
+                  className="adm-form"
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    setActionError(null)
+                    try {
+                      await adminAnswerFavor(r.id, replies[r.id] ?? "")
+                      await reload()
+                    } catch (err) {
+                      setActionError(err instanceof Error ? err.message : "L’envoi a échoué.")
+                    }
+                  }}
+                >
+                  <label className="adm-field">
+                    <span>Votre réponse</span>
+                    <textarea
+                      rows={3}
+                      required
+                      value={replies[r.id] ?? ""}
+                      onChange={(e) => setReplies((all) => ({ ...all, [r.id]: e.target.value }))}
+                    />
+                  </label>
+                  <div className="adm-actions">
+                    <button className="adm-primary">Répondre</button>
+                    <button type="button" className="adm-secondary" onClick={() => open("Promotions")}>
+                      Créer une promotion
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Visuals() {
+  useCatalogueVersion()
+  const { rows, error, reload } = useRows<VisualOverride>("visual_overrides")
+  const [editing, setEditing] = useState<{ key: string; label: string; film: boolean } | null>(null)
+  const [query, setQuery] = useState("")
+  const films = visuels.films as Record<string, { video: string; poster: string }>
+  const editorial = visuels.editorial as Record<string, string>
+  const maisons = catalogue.maisons as { handle: string; title: string }[]
+  const row = (key: string) => rows?.find((r) => r.key === key)
+  if (editing) {
+    const fields: Field[] = [
+      { key: "hidden", label: "Masquer dans l’app", type: "bool" },
+      ...(editing.film ? [{ key: "video", label: "Film", type: "video" as const, help: "MP4 de 50 Mo au maximum." }] : []),
+      { key: "image", label: editing.film ? "Image affichée avant le film" : "Photo", type: "image" },
+    ]
+    return (
+      <div className="adm-panel">
+        <h2>{editing.label}</h2>
+        <Editor
+          fields={fields}
+          initial={row(editing.key) ?? { key: editing.key, hidden: false }}
+          onCancel={() => setEditing(null)}
+          onSave={async (next) => {
+            await adminSave("visual_overrides", next)
+            await reload()
+            setEditing(null)
+          }}
+        />
+      </div>
+    )
+  }
+  const clean = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const found = query.trim()
+    ? [...productByHandle.values()].filter((p) => clean(`${p.name} ${p.brand}`).includes(clean(query.trim()))).slice(0, 20)
+    : []
+  const state = (key: string) => {
+    const r = row(key)
+    return r?.hidden ? "Masqué" : r ? "Modifié" : "D’origine"
+  }
+  return (
+    <>
+      <p className="adm-intro">
+        Les films et photos affichés entre les parfums de la boutique. Remplacez-les, masquez-les ou ajoutez-en, sans
+        mise à jour de l’app. Les photos des parfums eux-mêmes se changent dans Shopify.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-list">
+        <h2>Films des maisons</h2>
+        {maisons.map((m) => {
+          const key = `film:${m.handle}`
+          const has = Boolean(films[m.handle]) || Boolean(row(key))
+          return (
+            <button key={m.handle} onClick={() => setEditing({ key, label: `Film · ${m.title}`, film: true })}>
+              <span>
+                <b>{m.title}</b>
+              </span>
+              <em className={has ? "is-on" : ""}>{has ? state(key) : "Ajouter"}</em>
+            </button>
+          )
+        })}
+      </div>
+      <div className="adm-panel adm-list">
+        <h2>Photos mises en avant</h2>
+        <div className="adm-form">
+          <label className="adm-field">
+            <span>Ajouter ou changer la photo d’un parfum</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher un parfum" />
+          </label>
+        </div>
+        {found.map((p) => (
+          <button
+            key={p.handle}
+            onClick={() => setEditing({ key: `editorial:${p.handle}`, label: `Photo · ${p.name}`, film: false })}
+          >
+            <span>
+              <b>{p.name}</b>
+              <small>{p.brand}</small>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+        ))}
+        {Object.keys(editorial).map((handle) => (
+          <button
+            key={handle}
+            onClick={() =>
+              setEditing({
+                key: `editorial:${handle}`,
+                label: `Photo · ${productByHandle.get(handle)?.name ?? handle}`,
+                film: false,
+              })
+            }
+          >
+            <span>
+              <b>{productByHandle.get(handle)?.name ?? handle}</b>
+            </span>
+            <em className="is-on">{state(`editorial:${handle}`)}</em>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
 function Maisons() {
   const { rows, error, reload } = useRows<MaisonOverride>("maison_overrides")
   const [editing, setEditing] = useState<string | null>(null)
   const maisons = catalogue.maisons as { handle: string; title: string }[]
   const fields: Field[] = [
     { key: "hidden", label: "Masquer cette maison", type: "bool" },
+    { key: "position", label: "Ordre d’affichage", type: "number", help: "Le plus petit nombre s’affiche en premier." },
     { key: "image", label: "Photo", type: "image", help: "Laissée vide, la photo d’origine reste affichée." },
     { key: "logo", label: "Logo", type: "image", help: "Laissé vide, le logo d’origine reste affiché." },
   ]
@@ -1834,9 +2412,9 @@ function TeamNotifications({
       eyebrow="LA BOUTIQUE EN DIRECT"
       title="Notifications"
       items={items}
-      categories={["commande", "remboursement", "reservation", "carte_cadeau", "fidelite"]}
+      categories={["commande", "faveur", "remboursement", "reservation", "carte_cadeau", "fidelite"]}
       emptyTitle="Tout est calme"
-      emptyText="Les commandes, les réservations, les remboursements et les récompenses à remettre arriveront ici, dès qu’ils ont lieu."
+      emptyText="Les commandes, les réservations, les demandes de faveur et les remboursements arriveront ici, dès qu’ils ont lieu."
       onOpen={(item) => {
         const row = feed.rows.find((n) => n.id === item.id)
         if (!item.read) {
@@ -1858,10 +2436,10 @@ function TeamNotifications({
 }
 
 const menu: { title: string; tabs: string[] }[] = [
-  { title: "Ventes", tabs: ["Commandes", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
+  { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
   { title: "Catalogue", tabs: ["Produits", "Maisons", "Shopify"] },
   { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences"] },
-  { title: "Contenus", tabs: ["L’accueil", "Journal", "Sorties", "Alertes sorties", "Événements VIP", "Le Cercle VIP", "Annonces"] },
+  { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Événements VIP", "Le Cercle VIP", "Annonces"] },
   {
     title: "Réglages",
     tabs: ["Fonctions de l’app", "La boutique", "Système de points", "Vente de cartes", "Mondial Relay", "Équipe"],
@@ -1962,7 +2540,10 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         )}
         {tab === "Notifications" && <TeamNotifications feed={notifications} open={setTab} />}
         {tab === "Réservations" && <Bookings />}
-        {tab === "Créneaux" && <Slots />}
+        {tab === "Créneaux" && <Slots open={setTab} />}
+        {tab === "Promotions" && <Promotions />}
+        {tab === "Demandes de faveur" && <Favors open={setTab} />}
+        {tab === "Films et visuels" && <Visuals />}
         {tab === "Alertes sorties" && <Alerts />}
         {tab === "Commandes" && <Orders />}
         {tab === "Fidélité clients" && <LoyaltyMembers />}

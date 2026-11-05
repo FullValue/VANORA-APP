@@ -16,6 +16,7 @@ import {
   type NotificationRow,
   fetchMyOrders,
   redeemReward,
+  requestFavor,
   requestRefund,
   supabase,
   trackBooking,
@@ -291,6 +292,11 @@ export function rememberGiftPurchase(checkoutId: string, email: string) {
   for (const delay of [3000, 8000, 20000]) {
     setTimeout(() => void refreshGiftCards(), delay)
   }
+}
+
+export async function sendFavorRequest(message: string, products: { handle: string; title: string }[]) {
+  await requestFavor(message, products)
+  await refreshInbox()
 }
 
 export async function redeemLoyaltyReward(rewardId: string) {

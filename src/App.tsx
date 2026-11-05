@@ -43,6 +43,7 @@ import {
   useContent,
   type Experience,
   type GiftCardRow,
+  type VisualOverride,
   type Settings,
   type Launch as LaunchRow,
 } from "./backend"
@@ -77,6 +78,7 @@ import {
   rememberCheckout,
   rememberGiftPurchase,
   notificationsLastRead,
+  sendFavorRequest,
   sendPasswordReset,
   signOut,
   updatePassword,
@@ -90,6 +92,8 @@ import {
   type CustomerOrder,
 } from "./commerce/orderTracking"
 import {
+  discountOf,
+  featuredHandles,
   hiddenHandles,
   productByHandle,
   setCatalogueOverrides,
@@ -173,7 +177,10 @@ const isNew = (handle: string) =>
     ?.products.includes(handle) ?? false
 
 function toCard(p: CatalogueProduct) {
+  const discount = discountOf(p)
   return {
+    discount: discount?.percent ?? null,
+    oldPrice: discount ? euro(discount.oldPrice) : null,
     handle: p.handle,
     brand: p.brand,
     name: p.name,
@@ -191,7 +198,12 @@ const navItems: { screen: Screen, label: string, icon: IconName }[] = [
 ]
 
 const featuredProducts = (collection?: string | null) =>
-  productsIn(collection?.trim() || "nouveautes")
+  (featuredHandles().length > 0
+    ? featuredHandles().flatMap((h) => {
+        const product = productByHandle.get(h)
+        return product ? [product] : []
+      })
+    : productsIn(collection?.trim() || "nouveautes"))
     .filter((p) => p.available)
     .slice(0, 8)
     .map(toCard)
@@ -489,6 +501,15 @@ function SectionTitle({
   )
 }
 
+// Pastille de promotion : un reflet la traverse pour attirer l'œil, sans clignoter
+function PromoBadge({ percent, large }: { percent: number; large?: boolean }) {
+  return (
+    <span className={large ? "promo-badge is-large" : "promo-badge"} aria-label={`Moins ${percent} pour cent`}>
+      −{percent} %
+    </span>
+  )
+}
+
 function ProductCard({
   product,
   onClick,
@@ -504,7 +525,11 @@ function ProductCard({
           alt={`${product.brand} — ${product.name}`}
           loading="lazy"
         />
-        {product.tag && <span className="chip">{product.tag}</span>}
+        {product.discount ? (
+          <PromoBadge percent={product.discount} />
+        ) : (
+          product.tag && <span className="chip">{product.tag}</span>
+        )}
         <FavoriteButton handle={product.handle} />
       </div>
       <div className="product-meta">
@@ -512,7 +537,14 @@ function ProductCard({
           <span className="brand">{product.brand}</span>
           <h3>{product.name}</h3>
         </div>
-        <strong>{product.price}</strong>
+        {product.oldPrice ? (
+          <span className="promo-price">
+            <s>{product.oldPrice}</s>
+            <strong>{product.price}</strong>
+          </span>
+        ) : (
+          <strong>{product.price}</strong>
+        )}
       </div>
     </article>
   )
@@ -788,11 +820,17 @@ function EngravedLogo({
 }
 
 // Bandeau « Nos maisons d'exception » du site (sections/vanora-brands.liquid)
-function EngravedMaisons({ open }: { open: (handle: string) => void }) {
+function EngravedMaisons({
+  title,
+  open,
+}: {
+  title?: string | null
+  open: (handle: string) => void
+}) {
   const maisons = catalogue.maisons.filter((m) => m.logo)
   return (
     <section className="vbr">
-      <h2 className="vbr__title">Nos maisons d’exception</h2>
+      <h2 className="vbr__title">{title?.trim() || "Nos maisons d’exception"}</h2>
       <div className="vbr__viewport">
         <div className="vbr__track">
           {[0, 1].map((pass) => (
@@ -857,6 +895,10 @@ function Home({
   const experience = experiences[0]
   const launch = launches[0]
   const gift = giftAmounts(settings).length > 0
+  const promoted = catalogue.products
+    .filter((p) => (p as unknown as { promoPercent?: number | null }).promoPercent && p.available)
+    .slice(0, 12)
+    .map(toCard)
   return (
     <>
       <main>
@@ -893,19 +935,19 @@ function Home({
           <div className="home-top-tiles">
             <button onClick={() => go("shop")}>
               <Icon name="bag" size={20} />
-              <span>Explorer les parfums</span>
+              <span>{settings.home_explore_label?.trim() || "Explorer les parfums"}</span>
             </button>
             {isOn(settings.feature_advisor) && (
               <button onClick={() => go("ai")}>
                 <Icon name="spark" size={20} />
-                <span>Trouver mon parfum</span>
+                <span>{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
               </button>
             )}
           </div>
         </section>
         <section className="section">
           <SectionTitle
-            eyebrow="À DÉCOUVRIR"
+            eyebrow={settings.home_new_eyebrow?.trim() || "À DÉCOUVRIR"}
             title={settings.home_collection_title?.trim() || "Nouveautés"}
             action="Tout voir"
             onAction={() => go("shop")}
@@ -920,11 +962,21 @@ function Home({
             ))}
           </div>
         </section>
-        <EngravedMaisons open={openCollection} />
+        {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
+          <section className="section home-promos">
+            <SectionTitle eyebrow="EN CE MOMENT" title={settings.home_promo_title?.trim() || "Promotions"} />
+            <div className="horizontal-list">
+              {promoted.map((p) => (
+                <ProductCard key={p.handle} product={p} onClick={() => openProduct(p.handle)} />
+              ))}
+            </div>
+          </section>
+        )}
+        <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />
         <section className="section">
           <SectionTitle
-            eyebrow="NOS MAISONS"
-            title="Des créateurs singuliers"
+            eyebrow={settings.home_maisons_eyebrow?.trim() || "NOS MAISONS"}
+            title={settings.home_maisons_subtitle?.trim() || "Des créateurs singuliers"}
           />
           <Maisons open={openCollection} />
         </section>
@@ -932,7 +984,7 @@ function Home({
           {gift && (
           <button className="bento-tile bento-gift" onClick={() => go("gift")}>
             <span className="eyebrow">À OFFRIR</span>
-            <h2>La carte cadeau VANORA</h2>
+            <h2>{settings.home_gift_title?.trim() || "La carte cadeau VANORA"}</h2>
             <span className="bento-gift-card" aria-hidden="true">
               <img src="/vanora/logo-wordmark.png" alt="" />
               <small>PARFUMS D’EXCEPTION</small>
@@ -951,15 +1003,15 @@ function Home({
               />
             </span>
             <span className="bento-advisor-copy">
-              <b>Quel parfum vous ressemble ?</b>
-              <small>Votre conseiller olfactif vous guide</small>
+              <b>{settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"}</b>
+              <small>{settings.home_advisor_text?.trim() || "Votre conseiller olfactif vous guide"}</small>
             </span>
             <Icon name="arrow" size={17} />
           </button>}
         </section>
         {launch && isOn(settings.feature_launches) && (
           <section className="section">
-            <SectionTitle eyebrow="BIENTÔT" title="Prochaines sorties" />
+            <SectionTitle eyebrow="BIENTÔT" title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
             <article className="editorial-card" onClick={() => go("launch")}>
               {launch.image && <img src={launch.image} alt="" />}
               <div>
@@ -976,8 +1028,8 @@ function Home({
         {experience && isOn(settings.feature_experiences) && (
           <section className="section">
             <SectionTitle
-              eyebrow="LA GALERIE VANORA"
-              title="Vivre le parfum autrement"
+              eyebrow={settings.home_experience_eyebrow?.trim() || "LA GALERIE VANORA"}
+              title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"}
             />
             <article className="editorial-card" onClick={() => go("experiences")}>
               <img src={experience.image ?? photos.hero} alt="" />
@@ -1006,7 +1058,7 @@ function Home({
         <section className="section home-journal">
           <SectionTitle
             eyebrow="LE JOURNAL"
-            title="Le Journal des matières"
+            title={settings.home_journal_title?.trim() || "Le Journal des matières"}
             action="Tout lire"
             onAction={() => go("journal")}
           />
@@ -1041,6 +1093,32 @@ const maisonFilms = visuels.films as Record<string, {
   video: string
   poster: string
 }>
+
+// Films et photos réglés dans l'admin : remplacés, masqués ou ajoutés par-dessus ceux d'origine
+const originalEditorial = { ...editorialImages }
+const originalFilms = { ...maisonFilms }
+
+function applyVisualOverrides(rows: VisualOverride[]) {
+  for (const key of Object.keys(editorialImages)) delete editorialImages[key]
+  for (const key of Object.keys(maisonFilms)) delete maisonFilms[key]
+  Object.assign(editorialImages, originalEditorial)
+  Object.assign(maisonFilms, originalFilms)
+  for (const row of rows) {
+    const [kind, ...rest] = row.key.split(":")
+    const handle = rest.join(":")
+    if (kind === "editorial") {
+      if (row.hidden) delete editorialImages[handle]
+      else if (row.image) editorialImages[handle] = row.image
+    } else if (kind === "film") {
+      if (row.hidden) {
+        delete maisonFilms[handle]
+      } else {
+        const video = row.video ?? maisonFilms[handle]?.video
+        if (video) maisonFilms[handle] = { video, poster: row.image ?? maisonFilms[handle]?.poster ?? "" }
+      }
+    }
+  }
+}
 
 function editorialFor(products: CatalogueProduct[], label: string) {
   const list = [...new Map(products.map((p) => [p.handle, p])).values()]
@@ -2354,12 +2432,23 @@ function Product({
           <p className="subline">
             {[product.type, product.family].filter(Boolean).join(" · ")}
           </p>
-          <strong className="price">
-            {euro(variant.price)} TTC
-            {variant.compareAt && (
-              <s className="compare-at">{euro(variant.compareAt)}</s>
-            )}
-          </strong>
+          {variant.compareAt && variant.compareAt > variant.price ? (
+            <div className="promo-hero">
+              <PromoBadge large percent={Math.round((1 - variant.price / variant.compareAt) * 100)} />
+              <div>
+                <s>{euro(variant.compareAt)}</s>
+                <strong>{euro(variant.price)} TTC</strong>
+                {(product as unknown as { promoEndsAt?: string | null }).promoEndsAt && (
+                  <small>
+                    Jusqu’au{" "}
+                    {orderDate((product as unknown as { promoEndsAt: string }).promoEndsAt)}
+                  </small>
+                )}
+              </div>
+            </div>
+          ) : (
+            <strong className="price">{euro(variant.price)} TTC</strong>
+          )}
           <div className="option-block">
             <div className="option-label">
               <b>Contenance</b>
@@ -2425,6 +2514,9 @@ function Product({
         <div className="sticky-buy">
           <div>
             <span>{variant.label}</span>
+            {variant.compareAt && variant.compareAt > variant.price && (
+              <s className="sticky-old">{euro(variant.compareAt)}</s>
+            )}
             <strong>{euro(variant.price)}</strong>
           </div>
           <Button
@@ -2539,7 +2631,10 @@ function Cart({
                     </button>
                   </div>
                 </div>
-                <strong>{euro(line.total)}</strong>
+                <span className="promo-price">
+                  {line.compareAt && line.compareAt > line.price && <s>{euro(line.compareAt * line.quantity)}</s>}
+                  <strong>{euro(line.total)}</strong>
+                </span>
               </article>
             ))}
             <div className="summary">
@@ -2854,6 +2949,12 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                 <span>Articles</span>
                 <b>{euro(quote.merchandiseBefore)}</b>
               </div>
+              {quote.promoDiscount > 0 && (
+                <div className="summary-promo">
+                  <span>Promotion</span>
+                  <b>− {euro(quote.promoDiscount)}</b>
+                </div>
+              )}
               {quote.discount > 0 && (
                 <div>
                   <span>Réduction {quote.discountCode}</span>
@@ -3874,6 +3975,7 @@ function Article({
             <div className="article-block" key={i}>
               {block.title && <h2>{block.title}</h2>}
               {block.text && <p>{block.text}</p>}
+              {block.image && <img className="article-photo" src={block.image} alt="" loading="lazy" />}
             </div>
           ),
         )}
@@ -4049,7 +4151,7 @@ function Onboarding({ go }: { go: (s: Screen) => void }) {
         <section className="ob-start">
           <video
             className="ob-start-film"
-            src="/vanora/films/plume-impression.mp4"
+            src={settings.onboarding_video || "/vanora/films/plume-impression.mp4"}
             poster="/vanora/films/plume-impression.jpg"
             autoPlay
             muted
@@ -4568,7 +4670,7 @@ function Vip({ go }: { go: (s: Screen) => void }) {
       <main className="page vip-page">
         <section className="vip-hero">
           <span className="eyebrow">CERCLE VANORA</span>
-          <h1>Une relation privilégiée au parfum</h1>
+          <h1>{settings.vip_title?.trim() || "Une relation privilégiée au parfum"}</h1>
           {settings.vip_intro && <p>{settings.vip_intro}</p>}
         </section>
         {empty && <p className="orders-message">Le Cercle sera bientôt présenté ici.</p>}
@@ -4589,6 +4691,7 @@ function Vip({ go }: { go: (s: Screen) => void }) {
         )}
         {vipEvents.map((event) => (
           <article className="private-event" key={event.id}>
+            {event.image && <img className="private-event-photo" src={event.image} alt="" />}
             <div>
               {event.date_label && <span>{event.date_label.toUpperCase()}</span>}
               <h3>{event.title}</h3>
@@ -5097,17 +5200,21 @@ function openNotificationTarget(
   target: string | null,
   go: (s: Screen) => void,
   openOrder: (id: string) => void,
+  openProduct: OpenProduct,
 ) {
   if (target?.startsWith("order:")) openOrder(target.slice(6))
+  else if (target?.startsWith("product:")) openProduct(target.slice(8))
   else if (target?.startsWith("screen:")) go(target.slice(7) as Screen)
 }
 
 function Notifications({
   go,
   openOrder,
+  openProduct,
 }: {
   go: (s: Screen) => void
   openOrder: (id: string) => void
+  openProduct: OpenProduct
 }) {
   const { items } = useFeed()
   const { customer } = useOrders()
@@ -5124,7 +5231,7 @@ function Notifications({
           eyebrow="VOTRE FIL VANORA"
           title="Notifications"
           items={items}
-          categories={["commande", "remboursement", "reservation", "fidelite", "carte_cadeau", "sortie", "message", "annonce"]}
+          categories={["promotion", "commande", "remboursement", "reservation", "fidelite", "carte_cadeau", "faveur", "sortie", "message", "annonce"]}
           emptyTitle="Rien pour le moment"
           emptyText="Le suivi de vos commandes, vos réservations, vos points et les nouvelles de VANORA arriveront ici."
           onOpen={(item) => {
@@ -5134,7 +5241,7 @@ function Notifications({
             } else {
               markNotificationsRead()
             }
-            openNotificationTarget(feed.target, go, openOrder)
+            openNotificationTarget(feed.target, go, openOrder, openProduct)
           }}
           onReadAll={() => {
             markNotificationsRead()
@@ -5655,6 +5762,91 @@ function Reservations({ go }: { go: (s: Screen) => void }) {
   )
 }
 
+const FAVOR_MESSAGE =
+  "Bonjour, voici les parfums que j’aimerais m’offrir. Préparez-vous prochainement des promotions sur ces parfums ? Un geste serait-il possible ? Merci !"
+
+// Envoie les favoris à l'équipe Vanora, avec un message préparé que le client peut modifier
+function FavorRequestBox({
+  go,
+  products,
+}: {
+  go: (s: Screen) => void
+  products: { handle: string; title: string }[]
+}) {
+  const { customer } = useOrders()
+  const [open, setOpen] = useState(false)
+  const [message, setMessage] = useState(FAVOR_MESSAGE)
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (sent) {
+    return (
+      <section className="favor-box">
+        <div className="inline-success">
+          <Icon name="check" />
+          <span>Votre demande est partie chez VANORA. La réponse arrivera dans vos notifications.</span>
+        </div>
+      </section>
+    )
+  }
+  return (
+    <section className="favor-box">
+      <span className="eyebrow">UNE ATTENTION ?</span>
+      <h2>Demander une faveur</h2>
+      <p>
+        Envoyez vos {products.length > 1 ? `${products.length} favoris` : "favori"} à l’équipe VANORA : elle peut vous
+        répondre avec une promotion ou un geste.
+      </p>
+      {!customer ? (
+        <Button
+          variant="outline"
+          icon="arrow"
+          onClick={() => {
+            authStartMode = "login"
+            go("auth")
+          }}
+        >
+          Se connecter pour demander
+        </Button>
+      ) : !open ? (
+        <Button icon="arrow" onClick={() => setOpen(true)}>
+          Demander une faveur
+        </Button>
+      ) : (
+        <form
+          className="form-section"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            setBusy(true)
+            setError(null)
+            try {
+              await sendFavorRequest(message, products)
+              setSent(true)
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "L’envoi a échoué.")
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          <label>
+            Votre message
+            <textarea rows={5} maxLength={1000} required value={message} onChange={(e) => setMessage(e.target.value)} />
+          </label>
+          {error && (
+            <p className="checkout-error" role="alert">
+              {error}
+            </p>
+          )}
+          <Button type="submit" disabled={busy} icon="arrow">
+            {busy ? "Envoi…" : "Envoyer ma demande"}
+          </Button>
+        </form>
+      )}
+    </section>
+  )
+}
+
 function Favorites({
   go,
   openProduct,
@@ -5663,6 +5855,7 @@ function Favorites({
   openProduct: OpenProduct
 }) {
   const handles = useFavorites()
+  const { settings } = useContent()
   const list = handles.flatMap((h) => {
     const product = productByHandle.get(h)
     return product ? [toCard(product)] : []
@@ -5689,6 +5882,9 @@ function Favorites({
               <ProductCard key={p.handle} product={p} onClick={() => openProduct(p.handle)} />
             ))}
           </div>
+        )}
+        {list.length > 0 && isOn(settings.feature_favors) && (
+          <FavorRequestBox go={go} products={list.map((p) => ({ handle: p.handle, title: `${p.brand} ${p.name}` }))} />
         )}
       </main>
     </>
@@ -5792,10 +5988,11 @@ function EntryPreloader() {
 function App() {
   // Réaffiche l'app quand Shopify a mis le catalogue à jour
   useCatalogueVersion()
-  const { productOverrides, maisonOverrides } = useContent()
+  const { productOverrides, maisonOverrides, promotions, visualOverrides } = useContent()
   useEffect(() => {
-    setCatalogueOverrides(productOverrides, maisonOverrides)
-  }, [productOverrides, maisonOverrides])
+    applyVisualOverrides(visualOverrides)
+    setCatalogueOverrides(productOverrides, maisonOverrides, promotions)
+  }, [productOverrides, maisonOverrides, promotions, visualOverrides])
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
     window.location.hash === "#admin"
@@ -5914,7 +6111,7 @@ function App() {
     vip: <Vip go={go} />,
     gift: <Gift go={go} />,
     ai: <AIAdvisor go={go} openProduct={openProduct} />,
-    notifications: <Notifications go={go} openOrder={openOrder} />,
+    notifications: <Notifications go={go} openOrder={openOrder} openProduct={openProduct} />,
     preferences: <Preferences go={go} />,
     contact: <Contact go={go} />,
     auth: <AuthScreen go={go} />,

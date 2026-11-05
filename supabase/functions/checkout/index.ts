@@ -4,6 +4,7 @@
 import Stripe from "npm:stripe@17"
 import { createClient } from "npm:@supabase/supabase-js@2"
 import { finishOrder, orderCode } from "../_shared/order.ts"
+import { promoLineReduction } from "../_shared/promo.ts"
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -269,7 +270,13 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
       cartCreate(input: $input) {
         cart {
           discountCodes { code applicable }
-          lines(first: 50) { nodes { quantity cost { subtotalAmount { amount } totalAmount { amount } } } }
+          lines(first: 50) {
+            nodes {
+              quantity
+              cost { subtotalAmount { amount } totalAmount { amount } }
+              merchandise { ... on ProductVariant { product { handle } } }
+            }
+          }
           deliveryGroups(first: 5) {
             nodes { deliveryOptions { handle title estimatedCost { amount } } }
           }
@@ -309,6 +316,7 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
   const nodes = cart.lines.nodes as {
     quantity: number
     cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } }
+    merchandise: { product?: { handle: string } }
   }[]
   // Shopify réduit les quantités au stock restant : le client paierait moins que ce qui serait préparé
   const count = (items: { quantity: number }[]) => items.reduce((n, l) => n + l.quantity, 0)
@@ -316,7 +324,24 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
     throw new Refusal("Le stock restant ne permet pas cette quantité. Merci de modifier votre panier.")
   }
   const before = nodes.reduce((n, l) => n + Number(l.cost.subtotalAmount.amount), 0)
-  const merchandise = nodes.reduce((n, l) => n + Number(l.cost.totalAmount.amount), 0)
+  // Promotions réglées dans l'admin : si elles sont illisibles, les prix Shopify s'appliquent
+  const { data: promotions } = await db()
+    .from("product_promotions")
+    .select("handle, percent, ends_at")
+    .eq("active", true)
+  const percentOf = (handle?: string) => {
+    const promo = (promotions ?? []).find((p: { handle: string }) => p.handle === handle)
+    return promo && (!promo.ends_at || new Date(promo.ends_at).getTime() > Date.now()) ? Number(promo.percent) : 0
+  }
+  const promoDiscount =
+    Math.round(
+      nodes.reduce((sum, l) => {
+        const percent = percentOf(l.merchandise.product?.handle)
+        return percent ? sum + promoLineReduction(Number(l.cost.subtotalAmount.amount), l.quantity, percent) : sum
+      }, 0) * 100,
+    ) / 100
+  const afterCodes = nodes.reduce((n, l) => n + Number(l.cost.totalAmount.amount), 0)
+  const merchandise = Math.max(afterCodes - promoDiscount, 0)
   const options = (cart.deliveryGroups.nodes[0]?.deliveryOptions ?? [])
     // Le point relais demande de choisir un point précis, ce que l'app ne sait pas encore faire
     .filter((o: { title: string }) => !/relais/i.test(o.title))
@@ -340,7 +365,8 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
     resolved,
     merchandiseBefore: before,
     merchandise,
-    discount: Math.round((before - merchandise) * 100) / 100,
+    discount: Math.round((before - afterCodes) * 100) / 100,
+    promoDiscount,
     discountCode: discountAccepted ? code : null,
     discountRefused: Boolean(code) && !discountAccepted,
     options,
@@ -441,6 +467,7 @@ Deno.serve(async (req) => {
             pickup: option.handle === PICKUP_HANDLE,
           },
           discount: result.discountCode ? { code: result.discountCode, amount: result.discount } : null,
+          promoDiscount: result.promoDiscount,
           giftCard: giftCents > 0 ? { cents: giftCents } : null,
         },
       })

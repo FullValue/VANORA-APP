@@ -1493,3 +1493,47 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .adm-customer-message textarea { width: 100%; }
 .notifications-page { padding-top: 14px; }
 .nc-icon { flex: none; }
+
+/* Promotions : la réduction et l'ancien prix sautent aux yeux */
+.promo-badge { position: relative; overflow: hidden; display: inline-block; padding: 6px 10px; border-radius: 999px; background: #8f2f22; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .01em; box-shadow: 0 4px 12px rgba(143,47,34,.32); animation: promo-pop .55s cubic-bezier(.2,1.5,.4,1) both; }
+.promo-badge::after { content: ""; position: absolute; inset: -40% auto -40% -60%; width: 45%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.65), transparent); transform: skewX(-18deg); animation: promo-shine 3.6s ease-in-out 1s infinite; }
+.promo-badge.is-large { padding: 11px 15px; font-size: 19px; }
+.product-image .promo-badge { position: absolute; top: 12px; left: 12px; z-index: 2; }
+@keyframes promo-pop { from { opacity: 0; transform: scale(.6) rotate(-6deg); } to { opacity: 1; transform: none; } }
+@keyframes promo-shine { 0%, 62% { left: -60%; } 100% { left: 130%; } }
+.promo-price { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.promo-price s, .sticky-old { color: var(--muted); font-size: .82em; font-weight: 400; }
+.promo-price strong { color: #8f2f22; }
+.product-meta .promo-price { flex: none; align-items: flex-end; }
+.promo-hero { display: flex; align-items: center; gap: 14px; margin: 12px 0 4px; padding: 14px; border-radius: 14px; background: #fbf1ec; box-shadow: inset 0 0 0 1px rgba(143,47,34,.16); }
+.promo-hero > div { display: grid; gap: 2px; min-width: 0; }
+.promo-hero s { color: var(--muted); font-size: 14px; }
+.promo-hero strong { color: #8f2f22; font-size: 25px; line-height: 1.1; animation: promo-rise .5s ease .12s both; }
+.promo-hero small { color: #6d4a40; font-size: 11px; }
+@keyframes promo-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.sticky-buy .sticky-old { display: block; }
+.sticky-buy .sticky-old + strong { color: #8f2f22; }
+.summary-promo b, .summary-promo span { color: #8f2f22; }
+.nc-icon--promotion { background: #f8e3dd; color: #8f2f22; }
+.nc-icon--faveur { background: #f4e5e8; color: #8a3f53; }
+@media (prefers-reduced-motion: reduce) { .promo-badge, .promo-badge::after, .promo-hero strong { animation: none; } }
+
+/* Demander une faveur */
+.favor-box { display: grid; gap: 10px; margin: 26px 0 10px; padding: 20px 18px; border-radius: 16px; background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.78)), var(--vanora-marble) center / cover; box-shadow: inset 0 0 0 1px rgba(48,39,31,.09); }
+.favor-box h2 { margin: 0; font-size: 22px; }
+.favor-box p { margin: 0; font-size: 13px; line-height: 1.5; color: #4f4a42; }
+.favor-box textarea { width: 100%; }
+
+/* Admin : photos, séries de créneaux */
+.article-photo { display: block; width: 100%; margin: 14px 0; border-radius: 12px; }
+.private-event-photo { display: block; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 12px; border-radius: 12px; object-fit: cover; }
+.adm-image video { display: block; width: 100%; max-height: 220px; margin-bottom: 8px; border-radius: 10px; background: #000; }
+.adm-insert { display: grid; gap: 6px; margin-top: 6px; }
+.adm-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-days button { min-width: 44px; min-height: 40px; border: 1px solid #d9d4c9; border-radius: 10px; background: white; font-size: 12px; cursor: pointer; }
+.adm-days button.is-on { border-color: var(--brown); background: var(--brown); color: #f6efe3; }
+.adm-head .adm-actions { flex-wrap: wrap; }
+.adm-first-step p { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.adm-favor-who { min-width: 0; font-size: 13px; }
+.adm-favor-who b { display: block; font-weight: 600; }
+.adm-favor-who small { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); }

@@ -6,7 +6,7 @@ import {
   type LiveProduct,
 } from "./mergeCatalogue"
 import { shopifyConfigured, storefront } from "./shopify"
-import type { MaisonOverride, ProductOverride } from "../backend"
+import type { MaisonOverride, ProductOverride, ProductPromotion } from "../backend"
 
 type CatalogueData = typeof catalogue
 export type CatalogueProduct = CatalogueData["products"][number]
@@ -18,6 +18,54 @@ export const productByHandle = new Map(catalogue.products.map((p) => [p.handle, 
 // Corrections saisies dans l'admin : appliquées par-dessus l'export et Shopify
 let productOverrides: ProductOverride[] = []
 let maisonOverrides: MaisonOverride[] = []
+let promotions: ProductPromotion[] = []
+
+type PricedVariant = { price: number; compareAt?: number | null; basePrice?: number; baseCompareAt?: number | null }
+export type PromoFields = { promoPercent?: number | null; promoEndsAt?: string | null }
+
+// Même calcul que le serveur de paiement (supabase/functions/_shared/promo.ts)
+const promoUnitPrice = (price: number, percent: number) => Math.round(price * (100 - percent)) / 100
+
+function applyPromotions() {
+  const now = Date.now()
+  for (const product of productByHandle.values()) {
+    const promo = promotions.find(
+      (p) => p.handle === product.handle && p.active && (!p.ends_at || new Date(p.ends_at).getTime() > now),
+    )
+    const percent = promo ? Number(promo.percent) : 0
+    const variants = product.variants as PricedVariant[]
+    for (const v of variants) {
+      if (v.basePrice === undefined) {
+        v.basePrice = v.price
+        v.baseCompareAt = v.compareAt ?? null
+      }
+      v.price = percent ? promoUnitPrice(v.basePrice, percent) : v.basePrice
+      v.compareAt = percent ? Math.max(v.basePrice, v.baseCompareAt ?? 0) : v.baseCompareAt
+    }
+    const prices = variants.map((v) => v.price)
+    if (prices.length) product.price = Math.min(...prices)
+    const fields = product as unknown as PromoFields
+    fields.promoPercent = percent || null
+    fields.promoEndsAt = promo?.ends_at ?? null
+  }
+}
+
+// Réduction affichée : promotion Vanora, ou prix barré venu de Shopify
+export function discountOf(product: CatalogueProduct) {
+  const variants = product.variants as PricedVariant[]
+  const cheapest = variants.reduce((a, b) => (b.price < a.price ? b : a), variants[0])
+  const old = cheapest?.compareAt
+  if (!cheapest || !old || old <= cheapest.price) return null
+  const promo = (product as unknown as PromoFields).promoPercent
+  return { percent: Math.round(promo ?? (1 - cheapest.price / old) * 100), oldPrice: old }
+}
+
+export function featuredHandles() {
+  return productOverrides
+    .filter((o) => o.featured_position != null && !o.hidden)
+    .sort((a, b) => Number(a.featured_position) - Number(b.featured_position))
+    .map((o) => o.handle)
+}
 const allMaisons = [...catalogue.maisons]
 const hiddenProducts = new Map<string, CatalogueProduct>()
 export const hiddenHandles = new Set<string>()
@@ -60,12 +108,21 @@ function applyOverrides() {
     if (row?.image) maison.image = row.image
     if (row?.logo) maison.logo = row.logo
   }
-  catalogue.maisons = allMaisons.filter((m) => !maisonOverrides.some((o) => o.handle === m.handle && o.hidden))
+  const order = (handle: string) => maisonOverrides.find((m) => m.handle === handle)?.position ?? 9999
+  catalogue.maisons = allMaisons
+    .filter((m) => !maisonOverrides.some((o) => o.handle === m.handle && o.hidden))
+    .sort((a, b) => order(a.handle) - order(b.handle))
+  applyPromotions()
 }
 
-export function setCatalogueOverrides(products: ProductOverride[], maisons: MaisonOverride[]) {
+export function setCatalogueOverrides(
+  products: ProductOverride[],
+  maisons: MaisonOverride[],
+  promos: ProductPromotion[],
+) {
   productOverrides = products
   maisonOverrides = maisons
+  promotions = promos
   applyOverrides()
   version += 1
   listeners.forEach((listener) => listener())
