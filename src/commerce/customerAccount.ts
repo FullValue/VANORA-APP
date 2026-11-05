@@ -3,6 +3,7 @@ import { App as NativeApp } from "@capacitor/app"
 import { Capacitor } from "@capacitor/core"
 import type { User } from "@supabase/supabase-js"
 import {
+  invokeFunction,
   fetchGiftCardForCheckout,
   fetchLoyalty,
   fetchMyBookings,
@@ -436,6 +437,16 @@ export async function signOut() {
       // Sans stockage, la session ne survit pas à la fermeture de l'app
     }
   }
+}
+
+// Le mot de passe est redemandé : un téléphone déverrouillé ne suffit pas à supprimer un compte
+export async function deleteAccount(password: string) {
+  const email = state.customer?.email
+  if (!email) throw new Error("Merci de vous reconnecter.")
+  const { error } = await client().auth.signInWithPassword({ email, password })
+  if (error) throw new Error(authMessage(error.message))
+  await invokeFunction("delete-account", {})
+  await signOut()
 }
 
 // Lien d'un e-mail de confirmation ou de nouveau mot de passe

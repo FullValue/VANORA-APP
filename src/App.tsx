@@ -32,7 +32,6 @@ import {
   bookSlot,
   fetchGiftCardForCheckout,
   lookupGiftCard,
-  requestAccountDeletion,
   useContent,
   type Experience,
   type GiftCardRow,
@@ -58,6 +57,7 @@ import {
   askRefund,
   customerSignIn,
   customerSignUp,
+  deleteAccount,
   findOrder,
   markNotificationsRead,
   redeemLoyaltyReward,
@@ -5089,8 +5089,10 @@ function Notifications({
 }
 
 function Preferences({ go }: { go: (s: Screen) => void }) {
-  const [email, setEmail] = useState("")
-  const [sent, setSent] = useState(false)
+  const { customer } = useOrders()
+  const { settings } = useContent()
+  const [password, setPassword] = useState("")
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
     <>
@@ -5102,60 +5104,80 @@ function Preferences({ go }: { go: (s: Screen) => void }) {
       />
       <main className="page preferences-page">
         <h1>Mes données</h1>
-        <p>
-          Vos coordonnées se modifient dans{" "}
-          <button className="inline-link" onClick={() => go("profile")}>
-            votre profil
-          </button>
-          .
-        </p>
-        <section className="danger-zone">
-          <h2>Suppression du compte</h2>
-          <p>
-            Vous pouvez demander la suppression de votre compte. Certaines
-            données peuvent être conservées pour respecter nos obligations
-            légales.
-          </p>
-          {sent ? (
-            <div className="inline-success">
-              <Icon name="check" />
-              <span>Votre demande est enregistrée. Nous reviendrons vers vous par e-mail.</span>
-            </div>
-          ) : (
-            <form
-              className="form-section"
-              onSubmit={async (e) => {
-                e.preventDefault()
-                setError(null)
-                try {
-                  await requestAccountDeletion(email)
-                  setSent(true)
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : "La demande a échoué.")
-                }
-              }}
-            >
-              <label>
-                E-mail de votre compte
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              {error && (
-                <p className="checkout-error" role="alert">
-                  {error}
-                </p>
+        {customer ? (
+          <>
+            <p>
+              Vos coordonnées se modifient dans{" "}
+              <button className="inline-link" onClick={() => go("profile")}>
+                votre profil
+              </button>
+              .
+            </p>
+            <section className="danger-zone">
+              <h2>Suppression du compte</h2>
+              <p>
+                Votre compte, vos points et vos récompenses seront supprimés définitivement. Vos commandes
+                sont conservées pour nos obligations légales, sans lien avec votre compte. Vos cartes cadeaux
+                restent utilisables avec leur code : notez-les avant de continuer.
+              </p>
+              <form
+                className="form-section"
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  if (!window.confirm("Supprimer définitivement votre compte ?")) return
+                  setBusy(true)
+                  setError(null)
+                  try {
+                    await deleteAccount(password)
+                    go("home")
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "La suppression a échoué.")
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                <label>
+                  Votre mot de passe
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+                {error && (
+                  <p className="checkout-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" variant="outline" disabled={busy}>
+                  {busy ? "Suppression…" : "Supprimer mon compte"}
+                </Button>
+              </form>
+            </section>
+          </>
+        ) : (
+          <>
+            <p>Connectez-vous pour modifier vos coordonnées ou supprimer votre compte.</p>
+            <Button variant="outline" onClick={() => go("auth")}>
+              Se connecter
+            </Button>
+            <p>
+              Sans compte, écrivez à VANORA pour toute demande sur vos données
+              {settings.email && (
+                <>
+                  {" : "}
+                  <a className="inline-link" href={`mailto:${settings.email}`}>
+                    {settings.email}
+                  </a>
+                </>
               )}
-              <Button type="submit" variant="outline">
-                Demander la suppression
-              </Button>
-            </form>
-          )}
-        </section>
+              .
+            </p>
+          </>
+        )}
       </main>
     </>
   )

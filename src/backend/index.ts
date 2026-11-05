@@ -162,12 +162,6 @@ export type Checkout = {
     giftCard?: { cents: number } | null
   }
 }
-export type DeletionRequest = {
-  id: string
-  email: string
-  handled: boolean
-  created_at: string
-}
 
 export type TableName =
   | "settings"
@@ -181,7 +175,6 @@ export type TableName =
   | "rewards"
   | "articles"
   | "checkouts"
-  | "account_deletion_requests"
   | "gift_cards"
   | "gift_card_movements"
   | "reward_redemptions"
@@ -411,6 +404,8 @@ const bookingMessages: Record<string, string> = {
   EMAIL_INVALIDE: "Merci d’indiquer une adresse e-mail valide.",
   PARTICIPANTS_INVALIDES: "Le nombre de participants est invalide.",
   SORTIE_INDISPONIBLE: "Cette sortie n’est plus disponible.",
+  TROP_DE_DEMANDES: "Trop de demandes depuis cet appareil. Merci de réessayer plus tard.",
+  DEJA_RESERVE: "Cet e-mail a déjà une réservation sur ce créneau.",
 }
 const friendly = (message: string) =>
   Object.entries(bookingMessages).find(([code]) => message.includes(code))?.[1] ??
@@ -429,7 +424,7 @@ const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 export async function bookSlot(request: BookingRequest): Promise<{ code: string; startsAt: string }> {
   if (backendMode === "local") {
     if (!request.name.trim()) throw new Error(bookingMessages.NOM_INVALIDE)
-    if (!EMAIL_PATTERN.test(request.email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
+    if (!EMAIL_PATTERN.test(request.email.trim())) throw new Error(bookingMessages.EMAIL_INVALIDE)
     const slot = localAvailableSlots().find((s) => s.id === request.slotId)
     if (!slot) throw new Error(bookingMessages.CRENEAU_INDISPONIBLE)
     if (slot.remaining < request.participants) throw new Error(bookingMessages.COMPLET)
@@ -468,7 +463,7 @@ export async function bookSlot(request: BookingRequest): Promise<{ code: string;
 }
 
 export async function addLaunchAlert(launchId: string, email: string) {
-  if (!EMAIL_PATTERN.test(email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
+  if (!EMAIL_PATTERN.test(email.trim())) throw new Error(bookingMessages.EMAIL_INVALIDE)
   if (backendMode === "local") {
     const rows = localRead<LaunchAlert>("launch_alerts")
     const normalized = email.trim().toLowerCase()
@@ -643,13 +638,6 @@ export async function requestRefund(orderId: string, email: string) {
   })
   if (error) throw new Error("La demande n’a pas pu être enregistrée. Merci de réessayer.")
   return data as string
-}
-
-export async function requestAccountDeletion(email: string) {
-  if (!EMAIL_PATTERN.test(email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
-  if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
-  const { error } = await supabase.rpc("request_account_deletion", { p_email: email })
-  if (error) throw new Error(friendly(error.message))
 }
 
 // Fonctions serveur : les messages d'erreur destinés au client viennent du serveur

@@ -352,6 +352,19 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return reply({ error: "Méthode non autorisée." }, 405)
   try {
     const body = await req.json()
+    // Chaque préparation de paiement crée une ligne et un paiement Stripe : limitée par appareil.
+    // Si la limite ne peut pas être vérifiée, la vente passe quand même.
+    if (body.action === "pay" || body.action === "gift_buy") {
+      const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim()
+      if (ip) {
+        const { data: allowed } = await db().rpc("rate_limit_hit", {
+          p_key: `paiement:${ip}`,
+          p_max: 30,
+          p_seconds: 600,
+        })
+        if (allowed === false) throw new Refusal("Trop de tentatives. Merci de réessayer dans quelques minutes.")
+      }
+    }
     if (body.action === "gift_buy") return await buyGiftCard(body, req)
     if (body.action === "cancel") {
       // Le client a fermé la fiche de paiement : le montant revient sur sa carte tout de suite

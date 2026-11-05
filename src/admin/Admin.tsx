@@ -22,7 +22,6 @@ import {
   type GiftCardMovement,
   type Booking,
   type Checkout,
-  type DeletionRequest,
   type Experience,
   type LaunchAlert,
   type OrderStatus,
@@ -1189,36 +1188,6 @@ function LoyaltyMembers() {
   )
 }
 
-function DeletionRequests() {
-  const { rows, error, reload } = useRows<DeletionRequest>("account_deletion_requests")
-  return (
-    <>
-      <p className="adm-intro">
-        Supprimez le client dans Shopify, puis marquez la demande comme traitée.
-      </p>
-      {error && <p className="adm-error">{error}</p>}
-      <div className="adm-panel adm-list">
-        {rows?.length === 0 && <p className="adm-empty">Aucune demande pour le moment.</p>}
-        {rows?.map((r) => (
-          <button
-            key={r.id}
-            onClick={async () => {
-              await adminSave("account_deletion_requests", { ...r, handled: !r.handled })
-              await reload()
-            }}
-          >
-            <span>
-              <b>{r.email}</b>
-              <small>{dateTime(r.created_at)}</small>
-            </span>
-            <em className={r.handled ? "is-on" : ""}>{r.handled ? "Traitée" : "À traiter"}</em>
-          </button>
-        ))}
-      </div>
-    </>
-  )
-}
-
 function SettingsPanel() {
   const { rows, error, reload } = useRows<Row>("settings")
   if (error) return <p className="adm-error">{error}</p>
@@ -1389,7 +1358,6 @@ const tabs = [
   "Récompenses",
   "Fidélité clients",
   "Cartes cadeaux",
-  "Demandes de suppression",
   "Réglages",
   "Shopify",
 ]
@@ -1460,7 +1428,6 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Commandes" && <Orders />}
         {tab === "Fidélité clients" && <LoyaltyMembers />}
         {tab === "Cartes cadeaux" && <GiftCards />}
-        {tab === "Demandes de suppression" && <DeletionRequests />}
         {tab === "Réglages" && <SettingsPanel />}
         {tab === "Shopify" && <ShopifyLinks />}
         {sections[tab] && <Collection key={tab} section={sections[tab]} />}

@@ -37,7 +37,7 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 ## Pour la validation Apple
 
 - Les parfums sont des biens physiques : le paiement par Stripe est autorisé, sans achat intégré Apple.
-- La demande de suppression de compte se trouve dans Mon compte → Mes données.
+- La suppression de compte se fait directement dans l’app : Mon compte → Mes données (compte connecté, mot de passe redemandé).
 - Un compte de démonstration est à fournir à Apple avec la soumission.
 
 ## Ordre de mise en production
