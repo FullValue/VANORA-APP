@@ -19,6 +19,7 @@ export const productByHandle = new Map(catalogue.products.map((p) => [p.handle, 
 let productOverrides: ProductOverride[] = []
 let maisonOverrides: MaisonOverride[] = []
 let promotions: ProductPromotion[] = []
+let viewerIsVip = false
 
 type PricedVariant = { price: number; compareAt?: number | null; basePrice?: number; baseCompareAt?: number | null }
 export type PromoFields = { promoPercent?: number | null; promoEndsAt?: string | null }
@@ -30,7 +31,11 @@ function applyPromotions() {
   const now = Date.now()
   for (const product of productByHandle.values()) {
     const promo = promotions.find(
-      (p) => p.handle === product.handle && p.active && (!p.ends_at || new Date(p.ends_at).getTime() > now),
+      (p) =>
+        p.handle === product.handle &&
+        p.active &&
+        (!p.vip_only || viewerIsVip) &&
+        (!p.ends_at || new Date(p.ends_at).getTime() > now),
     )
     const percent = promo ? Number(promo.percent) : 0
     const variants = product.variants as PricedVariant[]
@@ -119,10 +124,12 @@ export function setCatalogueOverrides(
   products: ProductOverride[],
   maisons: MaisonOverride[],
   promos: ProductPromotion[],
+  vip = false,
 ) {
   productOverrides = products
   maisonOverrides = maisons
   promotions = promos
+  viewerIsVip = vip
   applyOverrides()
   version += 1
   listeners.forEach((listener) => listener())

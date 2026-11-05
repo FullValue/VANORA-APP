@@ -64,7 +64,13 @@ Deno.serve(async (req) => {
     if (intent.amount_received !== expected) {
       throw new Error(`Montant reçu ${intent.amount_received}, attendu ${expected}`)
     }
-    if (claimed.payload.kind === "gift_card") {
+    if (claimed.payload.kind === "vip_ticket") {
+      // Billet ou acompte payé : la place est confirmée et le client prévenu par la base
+      const { error: ticketError } = await db.rpc("confirm_vip_tickets", { p_checkout: checkoutId })
+      if (ticketError) throw new Error(ticketError.message)
+      const { error: saveError } = await db.from("checkouts").update({ status: "commandee" }).eq("id", checkoutId)
+      if (saveError) throw new Error(saveError.message)
+    } else if (claimed.payload.kind === "gift_card") {
       const { error: issueError } = await db.rpc("issue_gift_card", { p_checkout: checkoutId })
       if (issueError) throw new Error(issueError.message)
       const { error: saveError } = await db.from("checkouts").update({ status: "commandee" }).eq("id", checkoutId)

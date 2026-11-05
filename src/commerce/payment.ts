@@ -105,6 +105,24 @@ async function presentSheet(clientSecret: string) {
   return paymentResult === PaymentSheetEventsEnum.Completed
 }
 
+// Billet ou acompte d'un rendez-vous du Cercle : renvoie la référence du paiement, rien si la fiche est fermée
+export async function payVipTicket(eventId: string, quantity: number, email: string): Promise<string | null> {
+  const { clientSecret, checkoutId } = await invokeFunction<{ clientSecret: string; checkoutId: string }>(
+    "checkout",
+    { action: "vip_ticket", eventId, quantity },
+  )
+  // Paiement non abouti : les places reviennent tout de suite aux autres membres
+  const release = () => invokeFunction("checkout", { action: "cancel", checkoutId, email }).catch(() => null)
+  try {
+    if (await presentSheet(clientSecret)) return checkoutId
+  } catch (error) {
+    await release()
+    throw error
+  }
+  await release()
+  return null
+}
+
 // Achat d'une carte cadeau : renvoie la référence du paiement, rien si le client a fermé la fiche
 export async function buyGiftCard(input: {
   amount: number

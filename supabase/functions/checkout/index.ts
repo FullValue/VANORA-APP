@@ -213,6 +213,77 @@ async function currentUserId(client: any, req: Request) {
 
 // Achat d'une carte cadeau : les montants possibles sont ceux réglés par Vanora dans l'admin
 // deno-lint-ignore no-explicit-any
+async function buyVipTicket(body: any, req: Request) {
+  const client = db()
+  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""
+  const { data: auth } = token ? await client.auth.getUser(token) : { data: { user: null } }
+  const user = auth.user
+  if (!user?.email) throw new Refusal("Connectez-vous pour réserver.")
+  const eventId = text(body.eventId, 36)
+  const quantity = Number(body.quantity)
+  if (!/^[0-9a-f-]{36}$/i.test(eventId) || !Number.isInteger(quantity)) throw new Refusal("Réservation invalide.")
+  const { data: event } = await client
+    .from("vip_events")
+    .select("title, price, deposit")
+    .eq("id", eventId)
+    .maybeSingle()
+  if (!event || !(Number(event.price) > 0)) throw new Refusal("Ce rendez-vous n’est pas disponible.")
+  const unit = Math.min(Number(event.deposit ?? event.price), Number(event.price))
+  const amount = Math.round(unit * 100) * quantity
+  const meta = user.user_metadata ?? {}
+  const { data: checkout, error } = await client
+    .from("checkouts")
+    .insert({
+      user_id: user.id,
+      email: user.email.toLowerCase(),
+      amount_cents: amount,
+      payload: {
+        kind: "vip_ticket",
+        address: { email: user.email, firstName: meta.first_name ?? "", lastName: meta.last_name ?? "" },
+        lines: [{ title: `${event.title} · ${quantity} place${quantity > 1 ? "s" : ""}`, quantity }],
+        shipping: { title: "Billet électronique", code: "billet", price: 0 },
+        discount: null,
+        event: { id: eventId, quantity },
+      },
+    })
+    .select("id")
+    .single()
+  if (error) throw error
+  // Places gardées pendant le paiement ; les contrôles VIP et de capacité sont faits par la base
+  const { data: held, error: holdError } = await client.rpc("hold_vip_tickets", {
+    p_checkout: checkout.id,
+    p_event: eventId,
+    p_user: user.id,
+    p_quantity: quantity,
+  })
+  if (holdError || held !== amount) {
+    await client.from("checkouts").update({ status: "abandonnee" }).eq("id", checkout.id)
+    const message = holdError?.message ?? ""
+    throw new Refusal(
+      message.includes("VIP_REQUIS")
+        ? "Ce rendez-vous est réservé aux membres du Cercle."
+        : message.includes("COMPLET")
+          ? "Il ne reste plus assez de places."
+          : message.includes("TROP_DE_PLACES")
+            ? "Ce nombre de places dépasse la limite par réservation."
+            : "Ce rendez-vous n’est plus disponible.",
+    )
+  }
+  const intent = await stripeClient().paymentIntents.create(
+    {
+      amount,
+      currency: "eur",
+      automatic_payment_methods: { enabled: true },
+      description: `Billet VANORA · ${event.title}`,
+      receipt_email: user.email,
+      metadata: { checkout_id: checkout.id },
+    },
+    { idempotencyKey: checkout.id },
+  )
+  await client.from("checkouts").update({ stripe_intent: intent.id }).eq("id", checkout.id)
+  return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id, amount: amount / 100 })
+}
+
 async function buyGiftCard(body: any, req: Request) {
   const client = db()
   const { data: settings, error: settingsError } = await client
@@ -309,7 +380,7 @@ async function boxLines(boxes: Line[]) {
   }
 }
 
-async function quote(lines: Line[], address: Address, code: string, pickup: boolean) {
+async function quote(lines: Line[], address: Address, code: string, pickup: boolean, vip = false) {
   const boxes = await boxLines(lines.filter((l) => l.handle === BOX_HANDLE))
   const shopLines = lines.filter((l) => l.handle !== BOX_HANDLE)
   if (shopLines.length === 0) {
@@ -333,7 +404,7 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
       options,
     }
   }
-  const result = await shopQuote(shopLines, address, code, pickup)
+  const result = await shopQuote(shopLines, address, code, pickup, vip)
   return {
     ...result,
     resolved: [...result.resolved, ...boxes.lines],
@@ -342,7 +413,7 @@ async function quote(lines: Line[], address: Address, code: string, pickup: bool
   }
 }
 
-async function shopQuote(lines: Line[], address: Address, code: string, pickup: boolean) {
+async function shopQuote(lines: Line[], address: Address, code: string, pickup: boolean, vip: boolean) {
   const resolved = await variantIds(lines)
   const data = await storefront(
     `mutation Quote($input: CartInput!) @inContext(country: FR, language: FR) {
@@ -406,10 +477,12 @@ async function shopQuote(lines: Line[], address: Address, code: string, pickup: 
   // Promotions réglées dans l'admin : si elles sont illisibles, les prix Shopify s'appliquent
   const { data: promotions } = await db()
     .from("product_promotions")
-    .select("handle, percent, ends_at")
+    .select("handle, percent, ends_at, vip_only")
     .eq("active", true)
   const percentOf = (handle?: string) => {
-    const promo = (promotions ?? []).find((p: { handle: string }) => p.handle === handle)
+    const promo = (promotions ?? []).find(
+      (p: { handle: string; vip_only?: boolean }) => p.handle === handle && (!p.vip_only || vip),
+    )
     return promo && (!promo.ends_at || new Date(promo.ends_at).getTime() > Date.now()) ? Number(promo.percent) : 0
   }
   const promoDiscount =
@@ -459,7 +532,7 @@ Deno.serve(async (req) => {
     const body = await req.json()
     // Chaque préparation de paiement crée une ligne et un paiement Stripe : limitée par appareil.
     // Si la limite ne peut pas être vérifiée, la vente passe quand même.
-    if (body.action === "pay" || body.action === "gift_buy") {
+    if (body.action === "pay" || body.action === "gift_buy" || body.action === "vip_ticket") {
       const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim()
       if (ip) {
         const { data: allowed } = await db().rpc("rate_limit_hit", {
@@ -471,20 +544,30 @@ Deno.serve(async (req) => {
       }
     }
     if (body.action === "gift_buy") return await buyGiftCard(body, req)
+    if (body.action === "vip_ticket") return await buyVipTicket(body, req)
     if (body.action === "cancel") {
-      // Le client a fermé la fiche de paiement : le montant revient sur sa carte tout de suite
+      // Le client a fermé la fiche de paiement : le montant revient sur sa carte, les places aux autres
       const client = db()
       const id = text(body.checkoutId, 36)
       if (!/^[0-9a-f-]{36}$/i.test(id)) return reply({ released: false })
       const { data: checkout } = await client
         .from("checkouts")
-        .select("id, stripe_intent")
+        .select("id, stripe_intent, gift_card_id, payload")
         .eq("id", id)
         .eq("email", text(body.email, 320).toLowerCase())
         .eq("status", "en_attente")
-        .not("gift_card_id", "is", null)
         .maybeSingle()
-      return reply({ released: checkout ? await abandonCheckout(client, checkout) : false })
+      if (checkout?.payload?.kind === "vip_ticket") {
+        try {
+          await stripeClient().paymentIntents.cancel(checkout.stripe_intent)
+        } catch {
+          return reply({ released: false })
+        }
+        await client.rpc("release_vip_tickets", { p_checkout: checkout.id })
+        await client.from("checkouts").update({ status: "abandonnee" }).eq("id", checkout.id)
+        return reply({ released: true })
+      }
+      return reply({ released: checkout?.gift_card_id ? await abandonCheckout(client, checkout) : false })
     }
     const lines = readLines(body.lines)
     const pickup = body.mode === "pickup"
@@ -499,7 +582,10 @@ Deno.serve(async (req) => {
     }
     const code = features?.feature_discount_codes === false ? "" : text(body.discountCode, 100)
     const giftCardCode = text(body.giftCardCode, 40)
-    const result = await quote(lines, address, code, pickup)
+    // Le statut VIP vient du compte vérifié par Supabase, jamais d'une valeur envoyée par l'app
+    const buyer = await currentUserId(db(), req)
+    const { data: vip } = buyer ? await db().rpc("is_vip", { p_user: buyer }) : { data: false }
+    const result = await quote(lines, address, code, pickup, vip === true)
 
     if (body.action === "quote") {
       const { resolved: _resolved, ...publicQuote } = result

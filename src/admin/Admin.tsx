@@ -17,6 +17,7 @@ import {
   adminList,
   adminNotifyLaunch,
   adminSendMessage,
+  adminSetVip,
   deleteNotification,
   fetchNotifications,
   readNotifications,
@@ -32,6 +33,7 @@ import {
   adminUpload,
   backendMode,
   type AdminCustomer,
+  type VipEvent,
   type FavorRequest,
   type ProductPromotion,
   type VisualOverride,
@@ -118,6 +120,7 @@ const sections: Record<string, Section> = {
         help: "Par exemple : À régler sur place. L’app n’encaisse pas les réservations.",
       },
       { key: "max_participants", label: "Participants maximum par réservation", type: "number", required: true },
+      { key: "vip_only", label: "Réservée aux membres du Cercle", type: "bool" },
       position,
       published,
     ],
@@ -176,16 +179,37 @@ const sections: Record<string, Section> = {
   "Événements VIP": {
     table: "vip_events",
     title: "Événements VIP",
-    intro: "Les rendez-vous du Cercle. Le texte du programme se règle dans « Le Cercle VIP ».",
+    intro: "Les rendez-vous privés, visibles et réservables uniquement par les membres du Cercle. Les inscrits se voient dans « Participants ».",
     singular: "un événement",
-    defaults: { published: true, position: 0 },
+    defaults: { published: true, position: 0, max_per_booking: 2, booking_open: true },
     summary: (r) => String(r.title),
-    detail: (r) => String(r.date_label ?? ""),
+    detail: (r) =>
+      [
+        r.starts_at ? dateTime(String(r.starts_at)) : r.date_label,
+        r.capacity != null && `${r.capacity} places`,
+        r.price ? `${r.price} €` : "gratuit",
+        r.deposit && `acompte ${r.deposit} €`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     fields: [
       { key: "title", label: "Titre", required: true },
-      { key: "date_label", label: "Date", help: "Texte libre, par exemple : 24 janvier · 18:30" },
+      { key: "starts_at", label: "Date et heure", type: "datetime" },
+      { key: "location", label: "Lieu" },
       { key: "description", label: "Description", type: "textarea" },
-      { key: "image", label: "Photo", type: "image" },
+      { key: "image", label: "Photo de fond", type: "image" },
+      { key: "video", label: "Film de fond (remplace la photo)", type: "video" },
+      { key: "capacity", label: "Nombre de places", type: "number", help: "Vide : sans limite." },
+      { key: "max_per_booking", label: "Places maximum par membre", type: "number", required: true },
+      { key: "price", label: "Prix par personne (€)", type: "number", help: "Vide ou 0 : réservation gratuite." },
+      {
+        key: "deposit",
+        label: "Acompte par personne (€)",
+        type: "number",
+        help: "Payé dans l’app à la réservation ; le reste se règle sur place. Vide : le prix entier est payé dans l’app.",
+      },
+      { key: "booking_open", label: "Réservations ouvertes", type: "bool" },
+      { key: "date_label", label: "Date affichée en texte (facultatif)", help: "Utilisée seulement sans date précise." },
       position,
       published,
     ],
@@ -357,8 +381,14 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
     ],
   },
   "Le Cercle VIP": {
-    intro: "Les textes de l’espace VIP. Les rendez-vous se gèrent dans « Événements VIP ».",
+    intro: "Qui entre dans le Cercle et ce que voient les clients. Les rendez-vous se gèrent dans « Événements VIP », les membres dans « Clients ».",
     fields: [
+      {
+        key: "vip_threshold_euros",
+        label: "Devenir membre à partir de (€ d’achats)",
+        type: "number",
+        help: "Total des commandes passées avec un compte, hors commandes annulées. Vide : uniquement sur votre invitation, depuis « Clients ».",
+      },
       { key: "vip_title", label: "Titre" },
       { key: "vip_intro", label: "Présentation", type: "textarea" },
       { key: "vip_benefits", label: "Avantages", type: "textarea", help: "Un avantage par ligne." },
@@ -1798,6 +1828,7 @@ function PromotionEditor({
   const [price, setPrice] = useState(current ? (base * (100 - Number(current.percent)) / 100).toFixed(2) : "")
   const [endsAt, setEndsAt] = useState(toLocalInput(current?.ends_at))
   const [active, setActive] = useState(current?.active ?? true)
+  const [vipOnly, setVipOnly] = useState(current?.vip_only ?? false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const value = Number(percent.replace(",", "."))
@@ -1829,6 +1860,7 @@ function PromotionEditor({
             title,
             percent: value,
             active,
+            vip_only: vipOnly,
             ends_at: endsAt ? new Date(endsAt).toISOString() : null,
           })
           await onDone()
@@ -1857,6 +1889,10 @@ function PromotionEditor({
       <label className="adm-check">
         <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
         Promotion active
+      </label>
+      <label className="adm-check">
+        <input type="checkbox" checked={vipOnly} onChange={(e) => setVipOnly(e.target.checked)} />
+        Réservée aux membres du Cercle
       </label>
       <p className="adm-intro">
         Les clients qui ont ce parfum en favori reçoivent aussitôt une notification, au lancement et si la réduction
@@ -1959,6 +1995,81 @@ function Promotions() {
           </button>
         ))}
       </div>
+    </>
+  )
+}
+
+function Participants() {
+  const tickets = useRows<{
+    id: string
+    code: string
+    event_id: string
+    name: string | null
+    email: string | null
+    quantity: number
+    amount_cents: number
+    total_cents: number
+    status: "en_attente" | "reserve" | "paye" | "annule"
+    created_at: string
+  }>("event_tickets")
+  const events = useRows<VipEvent>("vip_events")
+  const [error, setError] = useState<string | null>(null)
+  const list = [...(events.rows ?? [])].sort((a, b) => String(a.starts_at ?? "").localeCompare(String(b.starts_at ?? "")))
+  return (
+    <>
+      <p className="adm-intro">Qui vient à chaque rendez-vous, combien de personnes, et ce qui reste à régler sur place.</p>
+      {(error || tickets.error) && <p className="adm-error">{error ?? tickets.error}</p>}
+      {list.length === 0 && <p className="adm-empty">Aucun événement pour le moment.</p>}
+      {list.map((event) => {
+        const rows = (tickets.rows ?? []).filter((t) => t.event_id === event.id && (t.status === "reserve" || t.status === "paye"))
+        const people = rows.reduce((n, t) => n + t.quantity, 0)
+        const onSite = rows.reduce((n, t) => n + (t.total_cents - t.amount_cents), 0)
+        return (
+          <section key={event.id} className="adm-panel adm-list">
+            <h2>{event.title}</h2>
+            <p className="adm-intro">
+              {event.starts_at ? `${dateTime(event.starts_at)} · ` : ""}
+              <b>
+                {people} personne{people > 1 ? "s" : ""}
+                {event.capacity ? ` sur ${event.capacity}` : ""}
+              </b>
+              {onSite > 0 && ` · ${euros(onSite)} à encaisser sur place`}
+            </p>
+            {rows.length === 0 && <p className="adm-empty">Personne pour l’instant.</p>}
+            {rows.map((t) => (
+              <div key={t.id} className="adm-row">
+                <span>
+                  <b>
+                    {t.name || t.email} · {t.quantity} place{t.quantity > 1 ? "s" : ""}
+                  </b>
+                  <small>
+                    {t.email} · code {t.code} ·{" "}
+                    {t.status === "paye"
+                      ? `payé ${euros(t.amount_cents)}${t.total_cents > t.amount_cents ? `, reste ${euros(t.total_cents - t.amount_cents)}` : ""}`
+                      : "réservé, gratuit"}
+                  </small>
+                </span>
+                <div className="adm-actions">
+                  <button
+                    className="adm-secondary"
+                    onClick={async () => {
+                      if (!window.confirm("Annuler cette inscription ? Un éventuel remboursement se fait dans Stripe.")) return
+                      try {
+                        await adminSave("event_tickets", { id: t.id, status: "annule" })
+                        await tickets.reload()
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "L’annulation a échoué.")
+                      }
+                    }}
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )
+      })}
     </>
   )
 }
@@ -2234,6 +2345,7 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
   const [rows, setRows] = useState<AdminCustomer[] | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [version, setVersion] = useState(0)
   useEffect(() => {
     const timer = window.setTimeout(() => {
       adminCustomers(query).then(
@@ -2245,7 +2357,16 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
       )
     }, 250)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [query, version])
+  const setVip = async (customer: AdminCustomer, status: "vip" | "non_vip" | null) => {
+    setError(null)
+    try {
+      await adminSetVip(customer.user_id, status)
+      setVersion((v) => v + 1)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Le changement a échoué.")
+    }
+  }
   return (
     <>
       <p className="adm-intro">
@@ -2273,11 +2394,40 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
                   {c.orders} commande{c.orders > 1 ? "s" : ""} · {euros(c.spent_cents)} · {c.points} points
                 </small>
               </button>
-              {c.is_admin && <em className="is-on">Équipe</em>}
+              {c.is_vip ? <em className="is-on">VIP</em> : c.is_admin && <em className="is-on">Équipe</em>}
             </div>
             {open === c.user_id && (
               <div className="adm-order-detail">
                 <p>Numéro de membre : {c.member_code}</p>
+                <p>
+                  Cercle VIP :{" "}
+                  <b>
+                    {c.is_vip
+                      ? c.vip_source === "manuel"
+                        ? "membre, sur votre invitation"
+                        : "membre, grâce à ses achats"
+                      : c.vip_source === "manuel"
+                        ? "retiré par vous"
+                        : "non membre"}
+                  </b>
+                </p>
+                <div className="adm-actions">
+                  {!c.is_vip && (
+                    <button className="adm-primary" onClick={() => void setVip(c, "vip")}>
+                      Faire entrer dans le Cercle
+                    </button>
+                  )}
+                  {c.is_vip && (
+                    <button className="adm-secondary" onClick={() => void setVip(c, "non_vip")}>
+                      Retirer du Cercle
+                    </button>
+                  )}
+                  {c.vip_source === "manuel" && (
+                    <button className="adm-secondary" onClick={() => void setVip(c, null)}>
+                      Revenir au seuil d’achats
+                    </button>
+                  )}
+                </div>
                 <CustomerMessage customer={c} />
                 <div className="adm-actions">
                   <button className="adm-secondary" onClick={onLoyalty}>
@@ -2572,7 +2722,7 @@ function TeamNotifications({
       eyebrow="LA BOUTIQUE EN DIRECT"
       title="Notifications"
       items={items}
-      categories={["commande", "faveur", "remboursement", "reservation", "carte_cadeau", "fidelite"]}
+      categories={["commande", "vip", "faveur", "remboursement", "reservation", "carte_cadeau", "fidelite"]}
       emptyTitle="Tout est calme"
       emptyText="Les commandes, les réservations, les demandes de faveur et les remboursements arriveront ici, dès qu’ils ont lieu."
       onOpen={(item) => {
@@ -2598,8 +2748,8 @@ function TeamNotifications({
 const menu: { title: string; tabs: string[] }[] = [
   { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
   { title: "Catalogue", tabs: ["Produits", "Maisons", "Shopify"] },
-  { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences"] },
-  { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Événements VIP", "Le Cercle VIP", "Annonces"] },
+  { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
+  { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
   {
     title: "Réglages",
     tabs: ["Fonctions de l’app", "La boutique", "Coffret découverte", "Système de points", "Vente de cartes", "Mondial Relay", "Équipe"],
@@ -2702,6 +2852,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots open={setTab} />}
         {tab === "Promotions" && <Promotions />}
+        {tab === "Participants" && <Participants />}
         {tab === "Demandes de faveur" && <Favors open={setTab} />}
         {tab === "Films et visuels" && <Visuals />}
         {tab === "Alertes sorties" && <Alerts />}

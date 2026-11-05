@@ -9,6 +9,11 @@ import {
   fetchMyBookings,
   fetchMyGiftCards,
   fetchMyLaunchAlerts,
+  fetchMyTickets,
+  fetchMyVip,
+  refreshContent,
+  type EventTicket,
+  type VipStatus,
   deleteNotification,
   fetchNotifications,
   readNotifications,
@@ -63,6 +68,8 @@ export type OrdersState = {
   loyalty: Loyalty | null
   giftCards: GiftCardRow[]
   launchAlerts: string[]
+  vip: VipStatus | null
+  tickets: EventTicket[]
   inbox: NotificationRow[]
   // Fil du compte indisponible : le suivi se calcule alors à partir des commandes
   inboxReady: boolean
@@ -106,6 +113,8 @@ let state: OrdersState = {
   loyalty: null,
   giftCards: [],
   launchAlerts: [],
+  vip: null,
+  tickets: [],
   inbox: [],
   inboxReady: false,
   liveNotification: null,
@@ -326,6 +335,12 @@ export async function refreshOrders() {
       },
       () => undefined,
     )
+    Promise.all([fetchMyVip(), fetchMyTickets()]).then(
+      ([vip, tickets]) => {
+        if (!accountChanged(who)) setOrdersState({ vip, tickets })
+      },
+      () => undefined,
+    )
     fetchLoyalty().then(
       (loyalty) => {
         if (!accountChanged(who)) setOrdersState({ loyalty })
@@ -335,7 +350,7 @@ export async function refreshOrders() {
       },
     )
   } else {
-    setOrdersState({ loyalty: null, launchAlerts: [] })
+    setOrdersState({ loyalty: null, launchAlerts: [], vip: null, tickets: [] })
   }
   const [mine, ...guests] = await Promise.allSettled([
     state.customer ? fetchMyOrders() : Promise.resolve([]),
@@ -415,6 +430,8 @@ function applyUser(user: User | null) {
   void refreshOrders()
   void syncFavorites(user?.id ?? null)
   void syncCart(user?.id ?? null)
+  // Les rendez-vous privés ne sont transmis qu'aux membres : ils se rechargent avec le compte
+  void refreshContent()
   watchInbox(user?.id ?? null)
 }
 

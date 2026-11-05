@@ -25,6 +25,7 @@ export type Experience = {
   payment_note: string | null
   image: string | null
   video?: string | null
+  vip_only?: boolean
   max_participants: number
   position: number
   published: boolean
@@ -71,6 +72,14 @@ export type VipEvent = {
   date_label: string | null
   description: string | null
   image: string | null
+  video?: string | null
+  starts_at?: string | null
+  location?: string | null
+  capacity?: number | null
+  price?: number | null
+  deposit?: number | null
+  max_per_booking?: number
+  booking_open?: boolean
   position: number
   published: boolean
 }
@@ -156,6 +165,7 @@ export type Settings = {
   home_experience_title?: string | null
   home_journal_title?: string | null
   vip_title?: string | null
+  vip_threshold_euros?: number | null
   coffret_enabled?: boolean
   coffret_title?: string | null
   coffret_price?: number | null
@@ -194,6 +204,7 @@ export type ProductPromotion = {
   ends_at: string | null
   notified_count: number
   notified_at: string | null
+  vip_only?: boolean
 }
 export type VisualOverride = {
   key: string
@@ -276,6 +287,7 @@ export type TableName =
   | "product_promotions"
   | "visual_overrides"
   | "favor_requests"
+  | "event_tickets"
   | "gift_card_movements"
   | "reward_redemptions"
 
@@ -525,6 +537,7 @@ const bookingMessages: Record<string, string> = {
   PARTICIPANTS_INVALIDES: "Le nombre de participants est invalide.",
   SORTIE_INDISPONIBLE: "Cette sortie n’est plus disponible.",
   TROP_DE_DEMANDES: "Trop de demandes pour le moment. Merci de réessayer plus tard.",
+  VIP_REQUIS: "Ce rendez-vous est réservé aux membres du Cercle VANORA.",
   PAS_DE_FAVORIS: "Ajoutez d’abord des parfums à vos favoris.",
   CONNEXION_REQUISE: "Connectez-vous pour envoyer cette demande.",
   MESSAGE_INVALIDE: "Merci d’écrire un message.",
@@ -788,6 +801,80 @@ export async function removeLaunchAlert(launchId: string) {
   if (error) throw new Error("Le retrait a échoué. Merci de réessayer.")
 }
 
+// --- Cercle VIP
+export type VipStatus = {
+  vip: boolean
+  source: "manuel" | "automatique" | null
+  spent_cents: number
+  threshold_cents: number | null
+}
+export type EventTicket = {
+  id: string
+  code: string
+  event_id: string
+  title: string
+  starts_at: string | null
+  location: string | null
+  quantity: number
+  amount_cents: number
+  total_cents: number
+  status: "en_attente" | "reserve" | "paye" | "annule"
+  created_at: string
+}
+
+const vipMessages: Record<string, string> = {
+  VIP_REQUIS: "Ce rendez-vous est réservé aux membres du Cercle VANORA.",
+  COMPLET: "Il ne reste plus assez de places pour ce rendez-vous.",
+  TROP_DE_PLACES: "Ce nombre de places dépasse la limite par réservation.",
+  EVENEMENT_INDISPONIBLE: "Ce rendez-vous n’est plus ouvert à la réservation.",
+  BILLET_PAYANT: "Ce rendez-vous se règle par paiement.",
+  ANNULATION_IMPOSSIBLE: "Cette place ne peut plus être annulée dans l’app. Contactez VANORA.",
+  CONNEXION_REQUISE: "Connectez-vous pour réserver.",
+}
+const vipError = (message: string) =>
+  vipMessages[Object.keys(vipMessages).find((k) => message.includes(k)) ?? ""] ??
+  "Une erreur est survenue. Merci de réessayer."
+
+export async function fetchMyVip(): Promise<VipStatus | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc("my_vip")
+  if (error) throw new Error(error.message)
+  return data as VipStatus | null
+}
+
+export async function fetchMyTickets(): Promise<EventTicket[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.rpc("my_event_tickets")
+  if (error) throw new Error(error.message)
+  return data as EventTicket[]
+}
+
+export async function fetchEventAvailability(): Promise<Record<string, number | null>> {
+  if (!supabase) return {}
+  const { data, error } = await supabase.rpc("vip_event_availability")
+  if (error) return {}
+  return Object.fromEntries((data as { event_id: string; remaining: number | null }[]).map((r) => [r.event_id, r.remaining]))
+}
+
+export async function fetchVipTeaser(): Promise<number> {
+  if (!supabase) return 0
+  const { data } = await supabase.rpc("vip_events_teaser")
+  return Number(data ?? 0)
+}
+
+export async function bookVipEvent(eventId: string, quantity: number): Promise<string> {
+  if (!supabase) throw new Error(vipMessages.CONNEXION_REQUISE)
+  const { data, error } = await supabase.rpc("book_vip_event", { p_event: eventId, p_quantity: quantity })
+  if (error) throw new Error(vipError(error.message))
+  return data as string
+}
+
+export async function cancelVipTicket(id: string) {
+  if (!supabase) return
+  const { error } = await supabase.rpc("cancel_vip_ticket", { p_id: id })
+  if (error) throw new Error(vipError(error.message))
+}
+
 export async function requestFavor(message: string, products: { handle: string; title: string }[]) {
   if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
   const { error } = await supabase.rpc("request_favor", { p_message: message, p_products: products })
@@ -799,7 +886,7 @@ export type NotificationRow = {
   id: string
   audience: "client" | "admin"
   user_id: string | null
-  category: "commande" | "remboursement" | "reservation" | "fidelite" | "carte_cadeau" | "sortie" | "message" | "promotion" | "faveur"
+  category: "commande" | "remboursement" | "reservation" | "fidelite" | "carte_cadeau" | "sortie" | "message" | "promotion" | "faveur" | "vip"
   title: string
   body: string | null
   target: string | null
@@ -903,9 +990,13 @@ export type AdminCustomer = {
   points: number
   member_code: string
   is_admin: boolean
+  is_vip?: boolean
+  vip_source?: "manuel" | "automatique" | null
 }
 export type TeamMember = { user_id: string; email: string; created_at: string; is_me: boolean }
 
+export const adminSetVip = (userId: string, status: "vip" | "non_vip" | null) =>
+  adminCall<void>("admin_set_vip", { p_user: userId, p_status: status })
 export const adminAnswerFavor = (id: string, reply: string) =>
   adminCall<void>("admin_answer_favor", { p_id: id, p_reply: reply })
 export const adminSendMessage = (userId: string, title: string, body: string) =>

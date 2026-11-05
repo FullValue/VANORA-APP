@@ -36,7 +36,12 @@ import {
   addLaunchAlert,
   adminSession,
   bookSlot,
+  bookVipEvent,
+  cancelVipTicket,
+  fetchEventAvailability,
   fetchGiftCardForCheckout,
+  fetchVipTeaser,
+  type VipEvent,
   isOn,
   lookupGiftCard,
   removeLaunchAlert,
@@ -50,6 +55,7 @@ import {
 import { BOX_HANDLE, useCart } from "./commerce/cart"
 import {
   buyGiftCard,
+  payVipTicket,
   getQuote,
   giftCardShare,
   inAppPayment,
@@ -892,7 +898,7 @@ function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
     ...(isOn(settings.feature_launches) && launches.length > 0
       ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
       : []),
-    ...(isOn(settings.feature_vip) && (vipEvents.length > 0 || settings.vip_intro)
+    ...(isOn(settings.feature_vip) && (vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros)
       ? ([["vip", "Cercle VIP", "heart"]] as [Screen, string, IconName][])
       : []),
     ...(isOn(settings.feature_advisor) ? ([["ai", "Conseiller", "spark"]] as [Screen, string, IconName][]) : []),
@@ -1050,7 +1056,7 @@ function Home({
   openArticle: (id: string) => void
 }) {
   const { unread } = useFeed()
-  const { customerName, customer, loyalty } = useOrders()
+  const { customerName, customer, loyalty, vip } = useOrders()
   const { settings, experiences, launches, rewards } = useContent()
   const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
@@ -1105,7 +1111,8 @@ function Home({
               <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
               <span className="home-member-copy">
                 <small>
-                  CARTE MEMBRE · {[customer.firstName, customer.lastName].filter(Boolean).join(" ").toUpperCase() || loyalty.member_code}
+                  {vip?.vip ? "CERCLE VANORA" : "CARTE MEMBRE"} ·{" "}
+                  {[customer.firstName, customer.lastName].filter(Boolean).join(" ").toUpperCase() || loyalty.member_code}
                 </small>
                 <b>
                   {loyalty.points} point{loyalty.points > 1 ? "s" : ""}
@@ -3594,7 +3601,11 @@ function Experiences({
           <article className="experience-hero">
             <img src={hero.image ?? photos.hero} alt="" />
             <div className="experience-overlay">
-              {hero.kicker && <span className="eyebrow">{hero.kicker.toUpperCase()}</span>}
+              {hero.vip_only ? (
+                <span className="eyebrow vip-only-tag">RÉSERVÉ AU CERCLE</span>
+              ) : (
+                hero.kicker && <span className="eyebrow">{hero.kicker.toUpperCase()}</span>
+              )}
               <h2>{hero.title}</h2>
               <ExperienceFacts experience={hero} />
               <Button variant="light" onClick={() => openExperience(hero.id)} icon="arrow">
@@ -3612,6 +3623,7 @@ function Experiences({
                 <article key={e.id} onClick={() => openExperience(e.id)}>
                   <span>{String(i + 1).padStart(2, "0")}</span>
                   <div>
+                    {e.vip_only && <span className="vip-only-tag">RÉSERVÉ AU CERCLE</span>}
                     <h3>{e.title}</h3>
                     {e.description && <p>{e.description}</p>}
                   </div>
@@ -4629,14 +4641,14 @@ function Account({
             <Icon name="arrow" size={17} />
           </button>}
 
-          {isOn(shop.feature_vip) && (vipEvents.length > 0 || shop.vip_intro) && (
+          {isOn(shop.feature_vip) && (vipEvents.length > 0 || shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip) && (
           <article className="account-vip" onClick={() => go("vip")}>
             <img src={shop.vip_image || "/vanora/editorial/magistral-hero.jpg"} alt="" />
             <div>
-              <span className="eyebrow">MON ESPACE VIP</span>
-              <h2>Avant-premières et rendez-vous privés</h2>
+              <span className="eyebrow">{ordersState.vip?.vip ? "MEMBRE DU CERCLE" : "MON ESPACE VIP"}</span>
+              <h2>{ordersState.vip?.vip ? "Vos rendez-vous privés" : "Avant-premières et rendez-vous privés"}</h2>
               <span className="insert-link">
-                Découvrir le programme <Icon name="arrow" size={15} />
+                {ordersState.vip?.vip ? "Voir les rendez-vous" : "Découvrir le Cercle"} <Icon name="arrow" size={15} />
               </span>
             </div>
           </article>
@@ -4910,28 +4922,172 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
   )
 }
 
+const eventDate = (iso: string) =>
+  new Date(iso).toLocaleString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+
+// Rendez-vous privé : la photo ou le film de Vanora en fond, les places et le paiement par-dessus
+function VipEventCard({ event, remaining }: { event: VipEvent; remaining: number | null | undefined }) {
+  const { customer } = useOrders()
+  const [quantity, setQuantity] = useState(1)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const price = Number(event.price) || 0
+  const deposit = price > 0 ? Math.min(Number(event.deposit ?? price), price) : 0
+  const max = Math.max(1, Math.min(event.max_per_booking ?? 2, remaining ?? 99))
+  const full = remaining === 0
+  const closed = event.booking_open === false || (event.starts_at ? event.starts_at <= new Date().toISOString() : false)
+  const book = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      if (price > 0) {
+        const paid = await payVipTicket(event.id, quantity, customer?.email ?? "")
+        if (paid) setDone("Votre billet est payé. La confirmation arrive dans vos notifications.")
+      } else {
+        const code = await bookVipEvent(event.id, quantity)
+        setDone(`Place réservée · code ${code}`)
+      }
+      await refreshOrders()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "La réservation a échoué.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <article className="vip-event">
+      {event.video ? (
+        <video className="vip-event-media" src={event.video} poster={event.image ?? undefined} autoPlay muted loop playsInline />
+      ) : (
+        event.image && <img className="vip-event-media" src={event.image} alt="" />
+      )}
+      <div className="vip-event-body">
+        <span className="eyebrow">
+          {event.starts_at ? eventDate(event.starts_at).toUpperCase() : (event.date_label ?? "").toUpperCase()}
+        </span>
+        <h3>{event.title}</h3>
+        {event.location && <p className="vip-event-place">{event.location}</p>}
+        {event.description && <p>{event.description}</p>}
+        <div className="vip-event-facts">
+          {price > 0 ? (
+            <span>
+              {euro(price)} par personne
+              {deposit < price && ` · acompte ${euro(deposit)} dans l’app, ${euro(price - deposit)} sur place`}
+            </span>
+          ) : (
+            <span>Offert aux membres du Cercle</span>
+          )}
+          {remaining != null && <span>{full ? "Complet" : `${remaining} place${remaining > 1 ? "s" : ""} restante${remaining > 1 ? "s" : ""}`}</span>}
+        </div>
+        {done ? (
+          <div className="inline-success">
+            <Icon name="check" />
+            <span>{done}</span>
+          </div>
+        ) : (
+          !closed &&
+          !full && (
+            <div className="vip-event-book">
+              <div className="quantity" aria-label="Nombre de places">
+                <button type="button" aria-label="Une place de moins" onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
+                  <Icon name="minus" />
+                </button>
+                <span>{quantity}</span>
+                <button type="button" aria-label="Une place de plus" onClick={() => setQuantity((q) => Math.min(max, q + 1))}>
+                  <Icon name="plus" />
+                </button>
+              </div>
+              {price > 0 && !inAppPayment ? (
+                <small>Le paiement se fait depuis l’app mobile.</small>
+              ) : (
+                <Button variant="light" disabled={busy} onClick={() => void book()} icon="arrow">
+                  {busy
+                    ? "…"
+                    : price > 0
+                      ? `${deposit < price ? "Payer l’acompte" : "Payer"} ${euro(deposit * quantity)}`
+                      : `Réserver ${quantity} place${quantity > 1 ? "s" : ""}`}
+                </Button>
+              )}
+            </div>
+          )
+        )}
+        {closed && !done && <small className="vip-event-closed">Réservations fermées</small>}
+        {error && (
+          <p className="checkout-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </article>
+  )
+}
+
 function Vip({ go }: { go: (s: Screen) => void }) {
   const { settings, vipEvents, loaded } = useContent()
+  const { customer, vip, tickets } = useOrders()
+  const [availability, setAvailability] = useState<Record<string, number | null>>({})
+  const [teaser, setTeaser] = useState(0)
+  const [cancelError, setCancelError] = useState<string | null>(null)
+  const isVip = Boolean(vip?.vip)
+  useEffect(() => {
+    if (isVip) void fetchEventAvailability().then(setAvailability)
+    else void fetchVipTeaser().then(setTeaser)
+  }, [isVip, tickets.length])
   const benefits = (settings.vip_benefits ?? "")
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-  const empty = loaded && !settings.vip_intro && benefits.length === 0 && vipEvents.length === 0
+  const upcoming = vipEvents.filter((e) => !e.starts_at || e.starts_at > new Date().toISOString())
+  const threshold = vip?.threshold_cents ?? (settings.vip_threshold_euros ? Math.round(settings.vip_threshold_euros * 100) : null)
   return (
     <>
-      <Header
-        title="Espace VIP"
-        onBack={() => go("account")}
-        onNavigate={go}
-        cart={false}
-      />
+      <Header title="Cercle VANORA" onBack={() => go("account")} onNavigate={go} cart={false} />
       <main className="page vip-page">
         <section className="vip-hero">
-          <span className="eyebrow">CERCLE VANORA</span>
+          <span className="eyebrow">{isVip ? "MEMBRE DU CERCLE" : "CERCLE VANORA"}</span>
           <h1>{settings.vip_title?.trim() || "Une relation privilégiée au parfum"}</h1>
           {settings.vip_intro && <p>{settings.vip_intro}</p>}
         </section>
-        {empty && <p className="orders-message">Le Cercle sera bientôt présenté ici.</p>}
+        {!isVip && loaded && (
+          <section className="vip-gate">
+            <b>Accès réservé aux membres du Cercle</b>
+            {!customer ? (
+              <>
+                <p>Connectez-vous pour découvrir votre accès au Cercle.</p>
+                <Button variant="outline" onClick={() => go("auth")} icon="arrow">
+                  Se connecter
+                </Button>
+              </>
+            ) : threshold ? (
+              <>
+                <p>
+                  {vip && vip.spent_cents < threshold
+                    ? `Encore ${euro((threshold - vip.spent_cents) / 100)} d’achats pour rejoindre le Cercle, ou sur invitation de VANORA.`
+                    : "Vous rejoindrez le Cercle avec votre prochaine commande, ou sur invitation de VANORA."}
+                </p>
+                {vip && (
+                  <span className="home-member-progress vip-progress">
+                    <i style={{ width: `${Math.min(100, (vip.spent_cents / threshold) * 100)}%` }} />
+                  </span>
+                )}
+              </>
+            ) : (
+              <p>Le Cercle s’ouvre sur invitation de VANORA.</p>
+            )}
+            {teaser > 0 && (
+              <small>
+                {teaser} rendez-vous privé{teaser > 1 ? "s" : ""} à venir pour les membres.
+              </small>
+            )}
+          </section>
+        )}
         {benefits.length > 0 && (
           <>
             <SectionTitle title="Les attentions du Cercle" />
@@ -4944,19 +5100,50 @@ function Vip({ go }: { go: (s: Screen) => void }) {
             </ul>
           </>
         )}
-        {vipEvents.length > 0 && (
-          <SectionTitle eyebrow="ÉVÉNEMENTS PRIVÉS" title="Les prochains rendez-vous" />
+        {isVip && tickets.length > 0 && (
+          <>
+            <SectionTitle eyebrow="VOS BILLETS" title="Vos rendez-vous" />
+            {cancelError && <p className="checkout-error">{cancelError}</p>}
+            {tickets.map((t) => (
+              <article className="loyalty-line" key={t.id}>
+                <div>
+                  <b>{t.title}</b>
+                  <small>
+                    {t.starts_at ? eventDate(t.starts_at) : ""} · {t.quantity} place{t.quantity > 1 ? "s" : ""} · code {t.code}
+                    {t.total_cents > t.amount_cents &&
+                      ` · ${euro((t.total_cents - t.amount_cents) / 100)} à régler sur place`}
+                  </small>
+                </div>
+                {t.status === "reserve" && (
+                  <button
+                    className="inline-link"
+                    onClick={async () => {
+                      if (!window.confirm("Libérer cette place ?")) return
+                      setCancelError(null)
+                      try {
+                        await cancelVipTicket(t.id)
+                        await refreshOrders()
+                      } catch (err) {
+                        setCancelError(err instanceof Error ? err.message : "L’annulation a échoué.")
+                      }
+                    }}
+                  >
+                    Annuler
+                  </button>
+                )}
+              </article>
+            ))}
+          </>
         )}
-        {vipEvents.map((event) => (
-          <article className="private-event" key={event.id}>
-            {event.image && <img className="private-event-photo" src={event.image} alt="" />}
-            <div>
-              {event.date_label && <span>{event.date_label.toUpperCase()}</span>}
-              <h3>{event.title}</h3>
-              {event.description && <p>{event.description}</p>}
-            </div>
-          </article>
-        ))}
+        {isVip && (
+          <>
+            <SectionTitle eyebrow="ÉVÉNEMENTS PRIVÉS" title="Les prochains rendez-vous" />
+            {upcoming.length === 0 && <p className="orders-message">Les prochains rendez-vous seront annoncés ici.</p>}
+            {upcoming.map((event) => (
+              <VipEventCard key={event.id} event={event} remaining={availability[event.id]} />
+            ))}
+          </>
+        )}
       </main>
     </>
   )
@@ -5492,7 +5679,7 @@ function Notifications({
           eyebrow="VOTRE FIL VANORA"
           title="Notifications"
           items={items}
-          categories={["promotion", "commande", "remboursement", "reservation", "fidelite", "carte_cadeau", "faveur", "sortie", "message", "annonce"]}
+          categories={["vip", "promotion", "commande", "remboursement", "reservation", "fidelite", "carte_cadeau", "faveur", "sortie", "message", "annonce"]}
           emptyTitle="Rien pour le moment"
           emptyText="Le suivi de vos commandes, vos réservations, vos points et les nouvelles de VANORA arriveront ici."
           onOpen={(item) => {
@@ -6250,10 +6437,11 @@ function App() {
   // Réaffiche l'app quand Shopify a mis le catalogue à jour
   useCatalogueVersion()
   const { productOverrides, maisonOverrides, promotions, visualOverrides } = useContent()
+  const isVip = Boolean(useOrders().vip?.vip)
   useEffect(() => {
     applyVisualOverrides(visualOverrides)
-    setCatalogueOverrides(productOverrides, maisonOverrides, promotions)
-  }, [productOverrides, maisonOverrides, promotions, visualOverrides])
+    setCatalogueOverrides(productOverrides, maisonOverrides, promotions, isVip)
+  }, [productOverrides, maisonOverrides, promotions, visualOverrides, isVip])
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
     window.location.hash === "#admin"
