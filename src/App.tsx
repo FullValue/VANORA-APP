@@ -40,14 +40,18 @@ import {
   inAppPayment,
   openExternalCheckout,
   payInApp,
+  findRelayPoints,
   type Quote,
+  type RelayPoint,
   type ShippingAddress,
 } from "./commerce/payment"
 import { toggleFavorite, useFavorites } from "./commerce/favorites"
 import {
   customerAccountsConfigured,
+  findOrder,
   isSignInReturn,
   markNotificationsRead,
+  rememberCheckout,
   notificationsLastRead,
   refreshOrders,
   signIn,
@@ -2572,6 +2576,9 @@ function Payment({ go }: { go: (s: Screen) => void }) {
   const [code, setCode] = useState("")
   const [quote, setQuote] = useState<Quote | null>(null)
   const [delivery, setDelivery] = useState<string | null>(null)
+  const [relayZip, setRelayZip] = useState("")
+  const [relayPoints, setRelayPoints] = useState<RelayPoint[] | null>(null)
+  const [relayPoint, setRelayPoint] = useState<RelayPoint | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const entries = cart.lines.map(({ handle, variant, quantity }) => ({ handle, variant, quantity }))
@@ -2580,6 +2587,8 @@ function Payment({ go }: { go: (s: Screen) => void }) {
     // L'adresse change les modes et les tarifs : ils doivent être recalculés
     setQuote(null)
     setDelivery(null)
+    setRelayPoints(null)
+    setRelayPoint(null)
   }
   const field = (
     key: keyof ShippingAddress,
@@ -2613,6 +2622,12 @@ function Payment({ go }: { go: (s: Screen) => void }) {
       const next = await getQuote(entries, address, code.trim())
       setQuote(next)
       setDelivery(next.options[0]?.handle ?? null)
+      setRelayZip(address.zip)
+    })
+  const searchRelays = () =>
+    run(async () => {
+      setRelayPoint(null)
+      setRelayPoints(await findRelayPoints(relayZip, address.countryCode))
     })
   const option = quote?.options.find((o) => o.handle === delivery)
   const total = quote && option ? quote.merchandise + option.cost : null
@@ -2691,6 +2706,33 @@ function Payment({ go }: { go: (s: Screen) => void }) {
                 <strong>{o.cost === 0 ? "Offerte" : euro(o.cost)}</strong>
               </button>
             ))}
+            {option?.relay && (
+              <div className="relay-picker">
+                <label>
+                  Code postal du point relais
+                  <input value={relayZip} onChange={(e) => setRelayZip(e.target.value)} />
+                </label>
+                <Button variant="outline" disabled={busy || !relayZip.trim()} onClick={searchRelays}>
+                  Chercher les points relais
+                </Button>
+                {relayPoints?.length === 0 && <p>Aucun point relais trouvé près de ce code postal.</p>}
+                {relayPoints?.map((point) => (
+                  <button
+                    key={point.id}
+                    className={relayPoint?.id === point.id ? "delivery selected" : "delivery"}
+                    aria-pressed={relayPoint?.id === point.id}
+                    onClick={() => setRelayPoint(point)}
+                  >
+                    <span>
+                      <b>{point.name}</b>
+                      <small>
+                        {point.address1}, {point.zip} {point.city}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {quote.discountRefused && (
               <p className="checkout-error">Ce code promotionnel n’est pas valable pour ce panier.</p>
             )}
@@ -2715,12 +2757,19 @@ function Payment({ go }: { go: (s: Screen) => void }) {
               </div>
             </div>
             <Button
-              disabled={busy || !delivery}
+              disabled={busy || !delivery || (option?.relay && !relayPoint)}
               icon="arrow"
               onClick={() =>
                 run(async () => {
-                  const paid = await payInApp(entries, address, code.trim(), delivery!)
-                  if (paid) {
+                  const checkoutId = await payInApp(
+                    entries,
+                    address,
+                    code.trim(),
+                    delivery!,
+                    option?.relay ? relayPoint : null,
+                  )
+                  if (checkoutId) {
+                    rememberCheckout(checkoutId, address.email)
                     cart.clear()
                     go("paid")
                   }
@@ -2759,6 +2808,9 @@ function Paid({ go }: { go: (s: Screen) => void }) {
         <span className="eyebrow">PAIEMENT CONFIRMÉ</span>
         <h1>Merci.</h1>
         <p>Votre commande est enregistrée. Vous allez recevoir sa confirmation par e-mail.</p>
+        <Button variant="outline" onClick={() => go("orders")}>
+          Suivre ma commande
+        </Button>
         <Button onClick={() => go("home")} icon="arrow">
           Retour à l’accueil
         </Button>
@@ -2774,40 +2826,57 @@ const orderDate = (iso: string) =>
     year: "numeric",
   })
 
-// Connexion requise : les commandes appartiennent au compte Shopify du client
-function OrdersGate({ children }: { children: ReactNode }) {
-  const { status, error } = useOrders()
-  if (status === "ready") return <>{children}</>
-  if (status === "loading") {
-    return <p className="orders-message">Chargement de vos commandes…</p>
-  }
-  if (status === "unavailable") {
-    return (
-      <div className="orders-message">
-        <p>Le suivi de commande sera disponible dès l’activation des comptes clients.</p>
-      </div>
-    )
-  }
+// Retrouver une commande sans compte, avec son numéro et l'e-mail utilisé
+function OrderLookup({ openOrder }: { openOrder: (id: string) => void }) {
+  const [orderName, setOrderName] = useState("")
+  const [email, setEmail] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   return (
-    <div className="orders-message">
+    <form
+      className="form-section order-lookup"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setBusy(true)
+        setError(null)
+        try {
+          const order = await findOrder(orderName, email)
+          openOrder(order.id)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Le suivi est momentanément indisponible.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <h2>Suivre une commande</h2>
+      <label>
+        Numéro de commande
+        <input
+          required
+          value={orderName}
+          onChange={(e) => setOrderName(e.target.value)}
+        />
+      </label>
+      <label>
+        E-mail de la commande
+        <input
+          type="email"
+          required
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </label>
       {error && (
         <p className="checkout-error" role="alert">
           {error}
         </p>
       )}
-      {status === "error" ? (
-        <Button onClick={() => void refreshOrders()} icon="arrow">
-          Réessayer
-        </Button>
-      ) : (
-        <>
-          <p>Connectez-vous pour suivre vos commandes et recevoir leurs mises à jour.</p>
-          <Button onClick={() => void signIn()} icon="arrow">
-            Se connecter
-          </Button>
-        </>
-      )}
-    </div>
+      <Button type="submit" disabled={busy} icon="arrow">
+        {busy ? "Recherche…" : "Suivre ma commande"}
+      </Button>
+    </form>
   )
 }
 
@@ -2842,7 +2911,7 @@ function Orders({
   go: (s: Screen) => void
   openOrder: (id: string) => void
 }) {
-  const { orders } = useOrders()
+  const { orders, status, error } = useOrders()
   return (
     <>
       <Header
@@ -2852,16 +2921,15 @@ function Orders({
         cart={false}
       />
       <main className="page orders-page">
-        <OrdersGate>
-          {orders.length === 0 ? (
-            <div className="orders-message">
-              <p>Vous n’avez pas encore passé de commande.</p>
-              <Button onClick={() => go("shop")} icon="arrow">
-                Découvrir les parfums
-              </Button>
-            </div>
-          ) : (
-            orders.map((order) => {
+        {status === "loading" && orders.length === 0 && (
+          <p className="orders-message">Chargement de vos commandes…</p>
+        )}
+        {error && (
+          <p className="checkout-error" role="alert">
+            {error}
+          </p>
+        )}
+        {orders.map((order) => {
               const progress = orderProgress(order)
               const first = order.lineItems.nodes[0]
               const others = order.lineItems.nodes.length - 1
@@ -2887,9 +2955,13 @@ function Orders({
                   <Icon name="chevron" size={16} />
                 </button>
               )
-            })
-          )}
-        </OrdersGate>
+        })}
+        <OrderLookup openOrder={openOrder} />
+        {status === "signedOut" && (
+          <Button variant="outline" onClick={() => void signIn()}>
+            Se connecter à mon compte
+          </Button>
+        )}
       </main>
     </>
   )
@@ -2908,7 +2980,7 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
         cart={false}
       />
       <main className="page order-page">
-        <OrdersGate>
+        <>
           {!order || !progress ? (
             <div className="orders-message">
               <p>Cette commande est introuvable.</p>
@@ -2991,7 +3063,7 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
               </a>
             </>
           )}
-        </OrdersGate>
+        </>
       </main>
     </>
   )

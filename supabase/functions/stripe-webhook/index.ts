@@ -29,6 +29,20 @@ async function createShopifyOrder(
     countryCode: address.countryCode,
     phone: address.phone,
   }
+  // Point relais : le colis part à l'adresse du point, le client reste le destinataire
+  const relay = shipping.relayPoint
+  const deliveryAddress = relay
+    ? {
+        firstName: address.firstName,
+        lastName: address.lastName,
+        company: relay.name,
+        address1: relay.address1,
+        zip: relay.zip,
+        city: relay.city,
+        countryCode: relay.countryCode,
+        phone: address.phone,
+      }
+    : shippingAddress
   const order: Record<string, unknown> = {
     currency: "EUR",
     email: address.email,
@@ -44,7 +58,7 @@ async function createShopifyOrder(
         lastName: address.lastName,
       },
     },
-    shippingAddress,
+    shippingAddress: deliveryAddress,
     billingAddress: shippingAddress,
     shippingLines: [{ title: shipping.title, code: shipping.code, priceSet: money(shipping.price) }],
     financialStatus: "PAID",
@@ -60,7 +74,9 @@ async function createShopifyOrder(
       },
     ],
     tags: ["app-vanora"],
-    note: `Paiement Stripe ${intentId}`,
+    note: [`Paiement Stripe ${intentId}`, relay && `Point Relais Mondial Relay n° ${relay.id} (${relay.name})`]
+      .filter(Boolean)
+      .join("\n"),
     test,
   }
   if (discount) {

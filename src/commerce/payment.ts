@@ -23,7 +23,17 @@ export type ShippingAddress = {
   phone: string
 }
 
-export type DeliveryOption = { handle: string; title: string; cost: number }
+export type DeliveryOption = { handle: string; title: string; cost: number; relay?: boolean }
+
+export type RelayPoint = {
+  id: string
+  name: string
+  address1: string
+  zip: string
+  city: string
+  countryCode: string
+  distance: number | null
+}
 
 export type Quote = {
   merchandiseBefore: number
@@ -46,21 +56,31 @@ export function getQuote(entries: CartEntry[], address: ShippingAddress, discoun
   })
 }
 
+export async function findRelayPoints(zip: string, countryCode: string) {
+  const { points } = await invokeFunction<{ points: RelayPoint[] }>("relay-points", { zip, countryCode })
+  return points
+}
+
 let initialized = false
 
-// Renvoie vrai si le client a payé, faux s'il a fermé la fiche sans payer
+// Renvoie la référence du paiement si le client a payé, rien s'il a fermé la fiche
 export async function payInApp(
   entries: CartEntry[],
   address: ShippingAddress,
   discountCode: string,
   deliveryHandle: string,
-): Promise<boolean> {
-  const { clientSecret } = await invokeFunction<{ clientSecret: string }>("checkout", {
+  relayPoint: RelayPoint | null,
+): Promise<string | null> {
+  const { clientSecret, checkoutId } = await invokeFunction<{
+    clientSecret: string
+    checkoutId: string
+  }>("checkout", {
     action: "pay",
     lines: toLines(entries),
     address,
     discountCode,
     deliveryHandle,
+    relayPoint,
   })
   if (!initialized) {
     await Stripe.initialize({ publishableKey: publishableKey! })
@@ -80,7 +100,7 @@ export async function payInApp(
   if (paymentResult === PaymentSheetEventsEnum.Failed) {
     throw new Error("Le paiement a échoué. Aucun montant n’a été débité.")
   }
-  return paymentResult === PaymentSheetEventsEnum.Completed
+  return paymentResult === PaymentSheetEventsEnum.Completed ? checkoutId : null
 }
 
 // Sans Stripe configuré, le paiement passe par la page sécurisée de la boutique

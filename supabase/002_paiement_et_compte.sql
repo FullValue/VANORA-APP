@@ -42,3 +42,9 @@ end;
 $$;
 revoke all on function request_account_deletion(text) from public;
 grant execute on function request_account_deletion(text) to anon, authenticated;
+
+-- Mondial Relay : activation et tarifs, réglés dans l'admin
+alter table settings
+  add column relay_enabled boolean not null default false,
+  add column relay_price numeric(10, 2) check (relay_price >= 0),
+  add column relay_free_above numeric(10, 2) check (relay_free_above >= 0);

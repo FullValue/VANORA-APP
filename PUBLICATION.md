@@ -43,8 +43,9 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 ## Ordre de mise en production
 
 1. Exécuter `supabase/002_paiement_et_compte.sql` dans Supabase.
-2. Ajouter dans Supabase les secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SHOPIFY_ADMIN_TOKEN` et `SHOPIFY_STORE_DOMAIN`.
-3. Installer les fonctions serveur `checkout` et `stripe-webhook`, avec `--no-verify-jwt`.
+2. Ajouter dans Supabase les secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SHOPIFY_ADMIN_TOKEN` et `SHOPIFY_STORE_DOMAIN`, puis `MONDIAL_RELAY_ENSEIGNE` et `MONDIAL_RELAY_PRIVATE_KEY`.
+3. Installer les fonctions serveur `checkout`, `stripe-webhook`, `order-tracking` et `relay-points`, avec `--no-verify-jwt`.
+   Activer ensuite Mondial Relay et son tarif dans l'admin, onglet Réglages.
 4. Vérifier le webhook Stripe : `https://ccwtjmkejpcbeihnoynr.supabase.co/functions/v1/stripe-webhook`, événement `payment_intent.succeeded`.
 5. Renseigner `VITE_SHOPIFY_CUSTOMER_CLIENT_ID` et `VITE_SHOPIFY_STOREFRONT_TOKEN` dans `.env`.
 6. Compiler avec `pnpm mobile`, puis ouvrir le projet avec `pnpm ios` ou `pnpm android`.
@@ -54,5 +55,5 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 ## Reste à faire avant la soumission
 
 - Captures d'écran des stores, une fois l'app lancée sur simulateur.
-- Sélecteur de point relais, si cette livraison doit être proposée.
+- Vérifier la recherche de points relais avec les identifiants Mondial Relay de Vanora.
 - Contenus de Vanora dans l'admin : expériences, créneaux, récompenses, programme VIP.

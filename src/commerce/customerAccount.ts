@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 import { App as NativeApp } from "@capacitor/app"
 import { Browser } from "@capacitor/browser"
 import { Capacitor, CapacitorHttp } from "@capacitor/core"
+import { invokeFunction } from "../backend"
 import {
   buildNotifications,
   type CustomerOrder,
@@ -123,6 +124,68 @@ export function useOrders() {
 }
 
 export const notificationsLastRead = () => safe.get(LAST_READ_KEY) ?? ""
+
+// --- Commandes retrouvées sans compte : gardées sur l'appareil, relues auprès du serveur
+type GuestReference = { email: string; orderName?: string; checkoutId?: string }
+const GUESTS_KEY = "vanora.guest.orders.v1"
+let accountOrders: CustomerOrder[] = []
+let guestOrders: CustomerOrder[] = []
+
+const guestReferences = (): GuestReference[] => {
+  try {
+    return JSON.parse(safe.get(GUESTS_KEY) ?? "[]")
+  } catch {
+    return []
+  }
+}
+
+function publishOrders(next: Partial<OrdersState> = {}) {
+  const seen = new Set<string>()
+  const orders = [...accountOrders, ...guestOrders]
+    .filter((o) => !seen.has(o.id) && Boolean(seen.add(o.id)))
+    .sort((a, b) => b.processedAt.localeCompare(a.processedAt))
+  const notifications = buildNotifications(orders)
+  setOrdersState({ ...next, orders, notifications, unread: unreadOf(notifications) })
+}
+
+function forgetAccount(status: OrdersState["status"]) {
+  accountOrders = []
+  publishOrders({ status, customerName: null })
+}
+
+export async function refreshGuestOrders() {
+  const references = guestReferences()
+  if (references.length === 0) return
+  const results = await Promise.allSettled(
+    references.map((reference) =>
+      invokeFunction<{ order: CustomerOrder | null }>("order-tracking", reference),
+    ),
+  )
+  guestOrders = results.flatMap((r) => (r.status === "fulfilled" && r.value.order ? [r.value.order] : []))
+  publishOrders()
+}
+
+function rememberReference(reference: GuestReference) {
+  safe.set(GUESTS_KEY, JSON.stringify([...guestReferences(), reference]))
+}
+
+// Après un paiement dans l'app : la commande apparaît dès que Shopify l'a créée
+export function rememberCheckout(checkoutId: string, email: string) {
+  rememberReference({ checkoutId, email: email.trim().toLowerCase() })
+  for (const delay of [4000, 12000, 30000]) {
+    setTimeout(() => void refreshGuestOrders(), delay)
+  }
+}
+
+export async function findOrder(orderName: string, email: string) {
+  const reference = { orderName: orderName.trim(), email: email.trim().toLowerCase() }
+  const { order } = await invokeFunction<{ order: CustomerOrder | null }>("order-tracking", reference)
+  if (!order) throw new Error("Aucune commande ne correspond à ce numéro et à cet e-mail.")
+  rememberReference(reference)
+  guestOrders = [...guestOrders, order]
+  publishOrders()
+  return order
+}
 
 export function markNotificationsRead() {
   safe.set(LAST_READ_KEY, new Date().toISOString())
@@ -270,7 +333,7 @@ export async function refreshOrders() {
   if (!customerAccountsConfigured) return
   const token = await validAccessToken()
   if (!token) {
-    setOrdersState({ status: "signedOut", orders: [], notifications: [], unread: 0, customerName: null })
+    forgetAccount("signedOut")
     return
   }
   if (state.orders.length === 0) setOrdersState({ status: "loading", error: null })
@@ -285,7 +348,7 @@ export async function refreshOrders() {
     })
     if (res.status === 401) {
       forget()
-      setOrdersState({ status: "signedOut", orders: [], notifications: [], unread: 0, customerName: null })
+      forgetAccount("signedOut")
       return
     }
     const body = (await res.json()) as {
@@ -295,13 +358,9 @@ export async function refreshOrders() {
     if (body.errors?.length || !body.data) {
       throw new Error(body.errors?.[0]?.message ?? "Réponse invalide.")
     }
-    const orders = body.data.customer.orders.nodes
-    const notifications = buildNotifications(orders)
-    setOrdersState({
+    accountOrders = body.data.customer.orders.nodes
+    publishOrders({
       status: "ready",
-      orders,
-      notifications,
-      unread: unreadOf(notifications),
       customerName: body.data.customer.firstName,
       error: null,
     })
@@ -314,7 +373,7 @@ export async function refreshOrders() {
 export async function signOut() {
   const hint = tokens?.idToken
   forget()
-  setOrdersState({ status: "signedOut", orders: [], notifications: [], unread: 0, customerName: null })
+  forgetAccount("signedOut")
   if (!customerAccountsConfigured || !hint) return
   const config = await openIdConfig()
   const url = new URL(config.end_session_endpoint)
@@ -330,6 +389,13 @@ const REFRESH_AFTER = 2 * 60 * 1000
 let lastLoad = 0
 
 export function startCustomerAccount() {
+  void refreshGuestOrders()
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - lastLoad > REFRESH_AFTER) {
+      lastLoad = Date.now()
+      void refreshGuestOrders()
+    }
+  })
   if (!customerAccountsConfigured) return
   const load = () => {
     lastLoad = Date.now()

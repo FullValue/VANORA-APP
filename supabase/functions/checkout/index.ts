@@ -31,6 +31,45 @@ type Address = {
   phone?: string
 }
 
+const db = () =>
+  createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
+
+const RELAY_HANDLE = "mondial-relay"
+
+// Tarif réglé par Vanora dans l'admin ; l'option n'existe que si elle est activée
+async function relayOption(merchandise: number, countryCode: string) {
+  if (!Deno.env.get("MONDIAL_RELAY_ENSEIGNE")) return null
+  if (!["FR", "BE", "LU", "NL", "ES", "PT", "AT", "DE", "IT"].includes(countryCode)) return null
+  const { data } = await db()
+    .from("settings")
+    .select("relay_enabled, relay_price, relay_free_above")
+    .eq("id", 1)
+    .single()
+  if (!data?.relay_enabled || data.relay_price == null) return null
+  const free = data.relay_free_above != null && merchandise >= Number(data.relay_free_above)
+  return {
+    handle: RELAY_HANDLE,
+    title: "Mondial Relay – Point Relais",
+    cost: free ? 0 : Number(data.relay_price),
+    relay: true,
+  }
+}
+
+function readRelayPoint(value: Record<string, unknown> | undefined) {
+  const point = {
+    id: text(value?.id, 10),
+    name: text(value?.name),
+    address1: text(value?.address1),
+    zip: text(value?.zip, 20),
+    city: text(value?.city),
+    countryCode: text(value?.countryCode, 2).toUpperCase(),
+  }
+  if (!/^[0-9A-Za-z]{1,10}$/.test(point.id) || !point.name || !point.address1 || !point.zip || !point.city) {
+    throw new Refusal("Merci de choisir un point relais.")
+  }
+  return point
+}
+
 async function storefront(query: string, variables: Record<string, unknown>) {
   const domain = Deno.env.get("SHOPIFY_STORE_DOMAIN")
   const res = await fetch(`https://${domain}/api/2026-10/graphql.json`, {
@@ -162,6 +201,8 @@ async function quote(lines: Line[], address: Address, code: string) {
       title: o.title,
       cost: Number(o.estimatedCost.amount),
     }))
+  const relay = await relayOption(merchandise, address.countryCode)
+  if (relay) options.push(relay)
   const discountAccepted = code
     ? cart.discountCodes.some((d: { code: string; applicable: boolean }) => d.applicable)
     : false
@@ -198,11 +239,9 @@ Deno.serve(async (req) => {
     const amount = Math.round(total * 100)
     if (amount < 50) throw new Refusal("Le montant de cette commande est trop faible.")
 
-    const db = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    )
-    const { data: checkout, error } = await db
+    const relayPoint = option.handle === RELAY_HANDLE ? readRelayPoint(body.relayPoint) : null
+    const client = db()
+    const { data: checkout, error } = await client
       .from("checkouts")
       .insert({
         email: address.email,
@@ -210,7 +249,7 @@ Deno.serve(async (req) => {
         payload: {
           address,
           lines: result.resolved,
-          shipping: { title: option.title, code: option.handle, price: option.cost },
+          shipping: { title: option.title, code: option.handle, price: option.cost, relayPoint },
           discount: result.discountCode ? { code: result.discountCode, amount: result.discount } : null,
         },
       })
@@ -229,8 +268,8 @@ Deno.serve(async (req) => {
       },
       { idempotencyKey: checkout.id },
     )
-    await db.from("checkouts").update({ stripe_intent: intent.id }).eq("id", checkout.id)
-    return reply({ clientSecret: intent.client_secret, total })
+    await client.from("checkouts").update({ stripe_intent: intent.id }).eq("id", checkout.id)
+    return reply({ clientSecret: intent.client_secret, checkoutId: checkout.id, total })
   } catch (error) {
     if (error instanceof Refusal) return reply({ error: error.message }, 400)
     console.error(error)

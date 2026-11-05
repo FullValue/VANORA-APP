@@ -113,6 +113,9 @@ export type Settings = {
   loyalty_intro: string | null
   vip_intro: string | null
   vip_benefits: string | null
+  relay_enabled?: boolean
+  relay_price?: number | null
+  relay_free_above?: number | null
 }
 
 export type Checkout = {
