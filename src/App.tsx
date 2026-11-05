@@ -5329,6 +5329,7 @@ function Gift({ go }: { go: (s: Screen) => void }) {
   const [firstName, setFirstName] = useState(customer?.firstName ?? "")
   const [lastName, setLastName] = useState(customer?.lastName ?? "")
   const [recipientName, setRecipientName] = useState("")
+  const [recipientEmail, setRecipientEmail] = useState("")
   const [message, setMessage] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -5373,6 +5374,7 @@ function Gift({ go }: { go: (s: Screen) => void }) {
                         amount: chosen,
                         address: { email, firstName, lastName },
                         recipientName,
+                        recipientEmail,
                         message,
                       })
                       if (checkoutId) {
@@ -5406,6 +5408,16 @@ function Gift({ go }: { go: (s: Screen) => void }) {
                     <input maxLength={100} value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
                   </label>
                   <label>
+                    E-mail du destinataire (facultatif)
+                    <input
+                      type="email"
+                      autoComplete="off"
+                      value={recipientEmail}
+                      onChange={(e) => setRecipientEmail(e.target.value)}
+                    />
+                    <small className="field-help">La carte lui est envoyée directement, avec votre message.</small>
+                  </label>
+                  <label>
                     Votre message (facultatif)
                     <textarea maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
                   </label>
@@ -5437,7 +5449,7 @@ function Gift({ go }: { go: (s: Screen) => void }) {
                     <p className="orders-message">L’achat d’une carte cadeau se fait depuis l’app mobile.</p>
                   )}
                   <p className="legal">
-                    Le code s’affiche ici après le paiement. Il s’utilise dans l’app VANORA, pas sur le site.
+                    Le code s’affiche ici après le paiement et vous est envoyé par e-mail. Il s’utilise dans l’app VANORA, pas sur le site.
                   </p>
                 </form>
               </>

@@ -4,6 +4,7 @@
 // Déploiement : supabase functions deploy stripe-webhook --no-verify-jwt
 import Stripe from "npm:stripe@17"
 import { createClient } from "npm:@supabase/supabase-js@2"
+import { giftCardEmails, sendQuietly } from "../_shared/email.ts"
 import { finishOrder } from "../_shared/order.ts"
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!)
@@ -71,10 +72,31 @@ Deno.serve(async (req) => {
       const { error: saveError } = await db.from("checkouts").update({ status: "commandee" }).eq("id", checkoutId)
       if (saveError) throw new Error(saveError.message)
     } else if (claimed.payload.kind === "gift_card") {
-      const { error: issueError } = await db.rpc("issue_gift_card", { p_checkout: checkoutId })
+      const { data: giftCode, error: issueError } = await db.rpc("issue_gift_card", { p_checkout: checkoutId })
       if (issueError) throw new Error(issueError.message)
       const { error: saveError } = await db.from("checkouts").update({ status: "commandee" }).eq("id", checkoutId)
       if (saveError) throw new Error(saveError.message)
+      // Arrivé ici, la carte vient d'être émise : un rappel de Stripe sur une commande finie s'arrête avant
+      {
+        const [{ data: card }, { data: shop }] = await Promise.all([
+          db.from("gift_cards").select("expires_at").eq("checkout_id", checkoutId).maybeSingle(),
+          db.from("settings").select("email").eq("id", 1).maybeSingle(),
+        ])
+        const gift = claimed.payload.gift ?? {}
+        await sendQuietly(
+          ...giftCardEmails({
+            code: giftCode,
+            cents: claimed.amount_cents,
+            buyerFirstName: claimed.payload.address.firstName,
+            buyerEmail: claimed.email,
+            recipientName: gift.recipientName,
+            recipientEmail: gift.recipientEmail,
+            message: gift.message,
+            expiresAt: card?.expires_at,
+            replyTo: shop?.email ?? null,
+          }),
+        )
+      }
     } else {
       await finishOrder(db, claimed, intent.id, !intent.livemode)
     }

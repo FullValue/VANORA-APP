@@ -32,6 +32,7 @@ import {
   adminSetRedemptionStatus,
   adminUpload,
   backendMode,
+  invokeFunction,
   type AdminCustomer,
   type VipEvent,
   type FavorRequest,
@@ -1699,6 +1700,39 @@ function LoyaltyMembers() {
   )
 }
 
+function EmailTest() {
+  const [state, setState] = useState<{ busy?: boolean; ok?: string; error?: string }>({})
+  return (
+    <div className="adm-panel adm-form">
+      <h2>E-mails</h2>
+      <p className="adm-intro">
+        Les cartes cadeaux et le mot de passe oublié partent par e-mail depuis contact@vanora-parfums.com. Ce bouton
+        envoie un message de test à l’e-mail de contact enregistré ci-dessus.
+      </p>
+      {state.ok && <p className="adm-ok">{state.ok}</p>}
+      {state.error && <p className="adm-error">{state.error}</p>}
+      <div className="adm-actions">
+        <button
+          type="button"
+          className="adm-secondary"
+          disabled={state.busy}
+          onClick={async () => {
+            setState({ busy: true })
+            try {
+              const { to } = await invokeFunction<{ to: string }>("notify", {})
+              setState({ ok: `Envoyé à ${to}. Regardez la boîte de réception, et les indésirables.` })
+            } catch (err) {
+              setState({ error: err instanceof Error ? err.message : "L’envoi a échoué." })
+            }
+          }}
+        >
+          {state.busy ? "Envoi…" : "Envoyer un e-mail de test"}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function SettingsPanel({ group }: { group: string }) {
   const { rows, error, reload } = useRows<Row>("settings")
   if (error) return <p className="adm-error">{error}</p>
@@ -1717,6 +1751,7 @@ function SettingsPanel({ group }: { group: string }) {
           }}
         />
       </div>
+      {group === "La boutique" && <EmailTest />}
     </>
   )
 }

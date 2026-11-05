@@ -313,7 +313,13 @@ async function buyGiftCard(body: any, req: Request) {
         lines: [{ title: `Carte cadeau VANORA ${euros} €`, quantity: 1 }],
         shipping: { title: "Envoi numérique", code: "carte-cadeau", price: 0 },
         discount: null,
-        gift: { recipientName: text(body.recipientName) || null, message: text(body.message, 300) || null },
+        gift: {
+          recipientName: text(body.recipientName) || null,
+          recipientEmail: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(text(body.recipientEmail, 320))
+            ? text(body.recipientEmail, 320).toLowerCase()
+            : null,
+          message: text(body.message, 300) || null,
+        },
       },
     })
     .select("id")

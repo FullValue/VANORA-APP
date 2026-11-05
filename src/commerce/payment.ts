@@ -128,6 +128,7 @@ export async function buyGiftCard(input: {
   amount: number
   address: Pick<ShippingAddress, "email" | "firstName" | "lastName">
   recipientName: string
+  recipientEmail: string
   message: string
 }): Promise<string | null> {
   const { clientSecret, checkoutId } = await invokeFunction<{ clientSecret: string; checkoutId: string }>(
