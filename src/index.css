@@ -1371,3 +1371,15 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .adm-order-head select { flex: none; max-width: 150px; padding: 8px 10px; border: 1px solid #d9d4c9; border-radius: 9px; background: white; font: inherit; font-size: 13px; }
 .adm-order-detail { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 10px; background: #faf8f4; font-size: 12px; line-height: 1.5; }
 .adm-order-detail a { color: inherit; }
+
+/* Compte client */
+.auth-page h1 { margin-bottom: 8px; }
+.auth-links { display: grid; gap: 12px; justify-items: center; margin: 22px 0 40px; }
+.auth-links button, .inline-link, .payment-signin { border: 0; background: none; padding: 0; color: inherit; font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.payment-signin { display: block; margin: 0 0 18px; }
+.account-auth-actions { display: grid; gap: 8px; margin-top: 12px; }
+.account-auth-actions .button { min-height: 44px; }
+.profile-email { margin-bottom: 14px; font-size: 13px; color: var(--muted); }
+.profile-page .form-section { margin-bottom: 28px; }
+.refund-box { margin: 18px 0; }
+.adm-refund { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #f7e6df; font-size: 12px; font-weight: 600; color: #9c3b2e; }

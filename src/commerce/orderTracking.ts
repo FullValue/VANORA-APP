@@ -47,6 +47,8 @@ export type CustomerOrder = {
   fulfillments: { nodes: Fulfillment[] }
   // Statuts saisis par Vanora dans l'admin
   manualEvents?: { status: TrackedOrder["order_status"]; at: string }[]
+  contactEmail?: string
+  refundRequestedAt?: string | null
 }
 
 // Commande suivie par Vanora : même présentation qu'une commande Shopify
@@ -91,6 +93,8 @@ export function fromTrackedOrder(row: TrackedOrder): CustomerOrder {
         : [],
     },
     manualEvents: row.status_history,
+    contactEmail: row.email,
+    refundRequestedAt: row.refund_requested_at,
   }
 }
 

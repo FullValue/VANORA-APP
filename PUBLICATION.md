@@ -42,12 +42,12 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 
 ## Ordre de mise en production
 
-1. Exécuter `supabase/002_paiement_et_compte.sql`, puis `supabase/003_commandes.sql`, dans Supabase.
+1. Exécuter `supabase/002_paiement_et_compte.sql`, `supabase/003_commandes.sql`, puis `supabase/004_comptes_et_remboursements.sql`, dans Supabase.
 2. Ajouter dans Supabase les secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` et `SHOPIFY_STORE_DOMAIN`. `SHOPIFY_ADMIN_TOKEN` est facultatif : il crée aussi la commande dans Shopify et décompte le stock. Pour Mondial Relay, `MONDIAL_RELAY_ENSEIGNE` et `MONDIAL_RELAY_PRIVATE_KEY`.
 3. Installer les fonctions serveur `checkout`, `stripe-webhook` et `relay-points`, avec `--no-verify-jwt`.
    Activer ensuite Mondial Relay et son tarif dans l'admin, onglet Réglages.
 4. Vérifier le webhook Stripe : `https://ccwtjmkejpcbeihnoynr.supabase.co/functions/v1/stripe-webhook`, événement `payment_intent.succeeded`.
-5. Renseigner `VITE_SHOPIFY_CUSTOMER_CLIENT_ID` et `VITE_SHOPIFY_STOREFRONT_TOKEN` dans `.env`.
+5. Dans Supabase, Authentication → URL Configuration : Site URL `https://vanora-parfums.com`, Redirect URL `shop.96571490650.app://**`. Configurer un SMTP (Resend ou équivalent) pour les e-mails de confirmation et de mot de passe.
 6. Compiler avec `pnpm mobile`, puis ouvrir le projet avec `pnpm ios` ou `pnpm android`.
 7. Vérifier sur un vrai téléphone : connexion, commande, suivi et admin.
 8. Envoyer à App Store Connect et à Google Play Console.

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -47,15 +47,17 @@ import {
 } from "./commerce/payment"
 import { toggleFavorite, useFavorites } from "./commerce/favorites"
 import {
-  customerAccountsConfigured,
+  askRefund,
+  customerSignIn,
+  customerSignUp,
   findOrder,
-  isSignInReturn,
   markNotificationsRead,
   rememberCheckout,
   notificationsLastRead,
-  refreshOrders,
-  signIn,
+  sendPasswordReset,
   signOut,
+  updatePassword,
+  updateProfile,
   useOrders,
 } from "./commerce/customerAccount"
 import {
@@ -138,8 +140,6 @@ function euro(value: number) {
     minimumFractionDigits: value % 1 ? 2 : 0,
   })
 }
-
-const SHOPIFY_ACCOUNT_URL = "https://vanora-parfums.com/account"
 
 const isNew = (handle: string) =>
   catalogue.collections
@@ -2562,16 +2562,17 @@ const shippingCountries: [string, string][] = [
 
 function Payment({ go }: { go: (s: Screen) => void }) {
   const cart = useCart()
+  const { customer } = useOrders()
   const [address, setAddress] = useState<ShippingAddress>({
-    email: "",
-    firstName: "",
-    lastName: "",
-    address1: "",
-    address2: "",
-    zip: "",
-    city: "",
-    countryCode: "FR",
-    phone: "",
+    email: customer?.email ?? "",
+    firstName: customer?.firstName ?? "",
+    lastName: customer?.lastName ?? "",
+    address1: customer?.address1 ?? "",
+    address2: customer?.address2 ?? "",
+    zip: customer?.zip ?? "",
+    city: customer?.city ?? "",
+    countryCode: customer?.countryCode ?? "FR",
+    phone: customer?.phone ?? "",
   })
   const [code, setCode] = useState("")
   const [quote, setQuote] = useState<Quote | null>(null)
@@ -2640,6 +2641,11 @@ function Payment({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page checkout-page">
+        {!customer && (
+          <button className="payment-signin" onClick={() => go("auth")}>
+            Déjà client ? Se connecter pour retrouver vos informations
+          </button>
+        )}
         <section className="form-section">
           <h2>Vos coordonnées</h2>
           {field("email", "Adresse e-mail", "email", "email")}
@@ -2958,7 +2964,7 @@ function Orders({
         })}
         <OrderLookup openOrder={openOrder} />
         {status === "signedOut" && (
-          <Button variant="outline" onClick={() => void signIn()}>
+          <Button variant="outline" onClick={() => go("auth")}>
             Se connecter à mon compte
           </Button>
         )}
@@ -3053,6 +3059,7 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
                   <b>{euro(Number(order.totalPrice.amount))}</b>
                 </div>
               </div>
+              {order.manualEvents && <RefundRequest order={order} />}
               {order.statusPageUrl && <a
                 className="order-status-link"
                 href={order.statusPageUrl}
@@ -3924,17 +3931,12 @@ function Onboarding({ go }: { go: (s: Screen) => void }) {
               La parfumerie de niche
               <span>à votre image</span>
             </h1>
-            <button
-              className="ob-start-cta"
-              onClick={() => (customerAccountsConfigured ? void signIn() : go("home"))}
-            >
-              {customerAccountsConfigured ? "Se connecter ou créer un compte" : "Entrer"}
+            <button className="ob-start-cta" onClick={() => go("auth")}>
+              Se connecter ou créer un compte
             </button>
-            {customerAccountsConfigured && (
-              <button className="ob-start-skip" onClick={() => go("home")}>
-                Continuer sans compte
-              </button>
-            )}
+            <button className="ob-start-skip" onClick={() => go("home")}>
+              Continuer sans compte
+            </button>
           </div>
         </section>
       </div>
@@ -3961,7 +3963,10 @@ function Account({
       () => setIsAdmin(false),
     )
   }, [])
-  const displayName = ordersState.customerName
+  const displayName = ordersState.customer
+    ? [ordersState.customer.firstName, ordersState.customer.lastName].filter(Boolean).join(" ") ||
+      ordersState.customer.email
+    : null
   const activeOrder = ordersState.orders.find((o) => orderProgress(o).active)
   const orderCount = ordersState.orders.length
   const tiles: { icon: IconName; label: string; note: string; screen?: Screen }[] = [
@@ -3989,7 +3994,7 @@ function Account({
       ? [{ icon: "gift" as const, label: "Cartes cadeaux", note: "Offrir", screen: "gift" as const }]
       : []),
   ]
-  const settings: { icon: IconName; label: string; note?: string; screen?: Screen; href?: string }[] = [
+  const settings: { icon: IconName; label: string; note?: string; screen?: Screen }[] = [
     {
       icon: "bell",
       label: "Notifications",
@@ -3998,10 +4003,7 @@ function Account({
     },
     { icon: "settings", label: "Mes données", screen: "preferences" },
     ...(signedIn
-      ? [
-          { icon: "map" as const, label: "Adresses", href: SHOPIFY_ACCOUNT_URL },
-          { icon: "user" as const, label: "Informations personnelles", href: SHOPIFY_ACCOUNT_URL },
-        ]
+      ? [{ icon: "user" as const, label: "Mon profil et mon adresse", screen: "profile" as const }]
       : []),
     { icon: "journal", label: "Aide et contact", screen: "contact" },
     ...(isAdmin ? [{ icon: "scan" as const, label: "Administration", screen: "admin" as const }] : []),
@@ -4018,9 +4020,25 @@ function Account({
             <div>
               <h1>{displayName ?? "Mon compte"}</h1>
               {!signedIn && ordersState.status === "signedOut" && (
-                <button className="account-signin" onClick={() => void signIn()}>
-                  Se connecter ou créer un compte
-                </button>
+                <div className="account-auth-actions">
+                  <Button
+                    onClick={() => {
+                      authStartMode = "login"
+                      go("auth")
+                    }}
+                  >
+                    Se connecter
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      authStartMode = "signup"
+                      go("auth")
+                    }}
+                  >
+                    Créer un compte
+                  </Button>
+                </div>
               )}
             </div>
           </div>
@@ -4098,12 +4116,7 @@ function Account({
 
           <div className="account-settings">
             {settings.map((x) => (
-              <button
-                key={x.label}
-                onClick={() =>
-                  x.href ? window.open(x.href, "_blank", "noreferrer") : x.screen && go(x.screen)
-                }
-              >
+              <button key={x.label} onClick={() => x.screen && go(x.screen)}>
                 <span className="menu-icon">
                   <Icon name={x.icon} size={18} />
                 </span>
@@ -4604,7 +4617,7 @@ function Notifications({
         {status === "signedOut" && (
           <div className="orders-message">
             <p>Connectez-vous pour recevoir ici le suivi de vos commandes.</p>
-            <Button onClick={() => void signIn()} icon="arrow">
+            <Button onClick={() => go("auth")} icon="arrow">
               Se connecter
             </Button>
           </div>
@@ -4629,10 +4642,10 @@ function Preferences({ go }: { go: (s: Screen) => void }) {
       <main className="page preferences-page">
         <h1>Mes données</h1>
         <p>
-          Vos coordonnées et vos préférences d’e-mails se gèrent depuis{" "}
-          <a href={SHOPIFY_ACCOUNT_URL} target="_blank" rel="noreferrer">
-            votre compte client
-          </a>
+          Vos coordonnées se modifient dans{" "}
+          <button className="inline-link" onClick={() => go("profile")}>
+            votre profil
+          </button>
           .
         </p>
         <section className="danger-zone">
@@ -4684,6 +4697,352 @@ function Preferences({ go }: { go: (s: Screen) => void }) {
         </section>
       </main>
     </>
+  )
+}
+
+// Écran demandé par le dernier bouton touché : connexion ou inscription
+let authStartMode: "login" | "signup" = "login"
+
+function AuthScreen({ go }: { go: (s: Screen) => void }) {
+  const { customer } = useOrders()
+  const [mode, setMode] = useState<"login" | "signup" | "reset">(authStartMode)
+  const [firstName, setFirstName] = useState("")
+  const [lastName, setLastName] = useState("")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  useEffect(() => {
+    if (customer) go("account")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer])
+  const switchMode = (next: typeof mode) => {
+    setMode(next)
+    setError(null)
+    setMessage(null)
+  }
+  const titles = { login: "Connexion", signup: "Créer un compte", reset: "Mot de passe oublié" }
+  return (
+    <>
+      <Header title={titles[mode]} onBack={() => go("account")} onNavigate={go} cart={false} />
+      <main className="page auth-page">
+        <form
+          className="form-section"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            setBusy(true)
+            setError(null)
+            setMessage(null)
+            try {
+              if (mode === "login") {
+                await customerSignIn(email, password)
+              } else if (mode === "signup") {
+                const ready = await customerSignUp({ email, password, firstName, lastName })
+                if (!ready) {
+                  setMessage("Votre compte est créé. Confirmez-le avec le lien envoyé à votre adresse e-mail.")
+                  setMode("login")
+                }
+              } else {
+                await sendPasswordReset(email)
+                setMessage("Si un compte existe, un e-mail vient de vous être envoyé pour choisir un nouveau mot de passe.")
+              }
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Une erreur est survenue.")
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          <h1>{titles[mode]}</h1>
+          {mode === "signup" && (
+            <div className="two-cols">
+              <label>
+                Prénom
+                <input required autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+              </label>
+              <label>
+                Nom
+                <input required autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+              </label>
+            </div>
+          )}
+          <label>
+            E-mail
+            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          {mode !== "reset" && (
+            <label>
+              Mot de passe
+              <input
+                type="password"
+                required
+                minLength={mode === "signup" ? 8 : undefined}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+          )}
+          {error && (
+            <p className="checkout-error" role="alert">
+              {error}
+            </p>
+          )}
+          {message && (
+            <div className="inline-success">
+              <Icon name="check" />
+              <span>{message}</span>
+            </div>
+          )}
+          <Button type="submit" disabled={busy} icon="arrow">
+            {busy
+              ? "Veuillez patienter…"
+              : mode === "login"
+                ? "Se connecter"
+                : mode === "signup"
+                  ? "Créer mon compte"
+                  : "Recevoir le lien"}
+          </Button>
+        </form>
+        <div className="auth-links">
+          {mode !== "login" && (
+            <button onClick={() => switchMode("login")}>J’ai déjà un compte</button>
+          )}
+          {mode !== "signup" && (
+            <button onClick={() => switchMode("signup")}>Créer un compte</button>
+          )}
+          {mode === "login" && (
+            <button onClick={() => switchMode("reset")}>Mot de passe oublié ?</button>
+          )}
+        </div>
+      </main>
+    </>
+  )
+}
+
+// Saisie d'un nouveau mot de passe : depuis le profil ou depuis le lien reçu par e-mail
+function PasswordForm({ onDone }: { onDone?: () => void }) {
+  const [password, setPassword] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
+  return (
+    <form
+      className="form-section"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setBusy(true)
+        setError(null)
+        setDone(false)
+        try {
+          await updatePassword(password)
+          setPassword("")
+          setDone(true)
+          onDone?.()
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Le mot de passe n’a pas été changé.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <h2>Nouveau mot de passe</h2>
+      <label>
+        Mot de passe (8 caractères minimum)
+        <input
+          type="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      {error && (
+        <p className="checkout-error" role="alert">
+          {error}
+        </p>
+      )}
+      {done && (
+        <div className="inline-success">
+          <Icon name="check" />
+          <span>Votre mot de passe a été changé.</span>
+        </div>
+      )}
+      <Button type="submit" variant="outline" disabled={busy}>
+        {busy ? "Enregistrement…" : "Changer le mot de passe"}
+      </Button>
+    </form>
+  )
+}
+
+function Profile({ go }: { go: (s: Screen) => void }) {
+  const { customer } = useOrders()
+  const [profile, setProfile] = useState({
+    firstName: customer?.firstName ?? "",
+    lastName: customer?.lastName ?? "",
+    phone: customer?.phone ?? "",
+    address1: customer?.address1 ?? "",
+    address2: customer?.address2 ?? "",
+    zip: customer?.zip ?? "",
+    city: customer?.city ?? "",
+    countryCode: customer?.countryCode ?? "FR",
+  })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const field = (key: keyof typeof profile, label: string, autoComplete?: string) => (
+    <label>
+      {label}
+      <input
+        autoComplete={autoComplete}
+        value={profile[key]}
+        onChange={(e) => {
+          setSaved(false)
+          setProfile((p) => ({ ...p, [key]: e.target.value }))
+        }}
+      />
+    </label>
+  )
+  return (
+    <>
+      <Header title="Mon profil" onBack={() => go("account")} onNavigate={go} cart={false} />
+      <main className="page profile-page">
+        {!customer ? (
+          <div className="orders-message">
+            <p>Connectez-vous pour accéder à votre profil.</p>
+            <Button onClick={() => go("auth")} icon="arrow">
+              Se connecter
+            </Button>
+          </div>
+        ) : (
+          <>
+            <p className="profile-email">{customer.email}</p>
+            <form
+              className="form-section"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                setBusy(true)
+                setError(null)
+                try {
+                  await updateProfile(profile)
+                  setSaved(true)
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Le profil n’a pas été enregistré.")
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              <h2>Mes informations</h2>
+              <div className="two-cols">
+                {field("firstName", "Prénom", "given-name")}
+                {field("lastName", "Nom", "family-name")}
+              </div>
+              {field("phone", "Téléphone", "tel")}
+              <h2>Mon adresse de livraison</h2>
+              {field("address1", "Adresse", "address-line1")}
+              {field("address2", "Complément", "address-line2")}
+              <div className="two-cols">
+                {field("zip", "Code postal", "postal-code")}
+                {field("city", "Ville", "address-level2")}
+              </div>
+              <label>
+                Pays
+                <select
+                  value={profile.countryCode}
+                  onChange={(e) => setProfile((p) => ({ ...p, countryCode: e.target.value }))}
+                >
+                  {shippingCountries.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {error && (
+                <p className="checkout-error" role="alert">
+                  {error}
+                </p>
+              )}
+              {saved && (
+                <div className="inline-success">
+                  <Icon name="check" />
+                  <span>Vos informations sont enregistrées.</span>
+                </div>
+              )}
+              <Button type="submit" disabled={busy}>
+                {busy ? "Enregistrement…" : "Enregistrer"}
+              </Button>
+            </form>
+            <PasswordForm />
+            <button
+              className="account-logout"
+              onClick={() => {
+                void signOut()
+                go("home")
+              }}
+            >
+              Se déconnecter
+            </button>
+          </>
+        )}
+      </main>
+    </>
+  )
+}
+
+// Demande de remboursement : enregistrée pour l'admin, puis e-mail prêt à envoyer à Vanora
+function RefundRequest({ order }: { order: CustomerOrder }) {
+  const { settings } = useContent()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const mail = settings.email
+    ? `mailto:${settings.email}?subject=${encodeURIComponent(`Demande de remboursement ${order.name}`)}&body=${encodeURIComponent(`Bonjour,\n\nJe souhaite demander l’annulation et le remboursement de ma commande ${order.name}.\n\nMerci.`)}`
+    : null
+  if (order.cancelledAt) return null
+  if (order.refundRequestedAt) {
+    return (
+      <div className="refund-box">
+        <div className="inline-success">
+          <Icon name="check" />
+          <span>Votre demande de remboursement a été transmise à VANORA.</span>
+        </div>
+        {mail && (
+          <a className="order-status-link" href={mail}>
+            Écrire à VANORA au sujet de cette demande
+          </a>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="refund-box">
+      {error && (
+        <p className="checkout-error" role="alert">
+          {error}
+        </p>
+      )}
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setError(null)
+          try {
+            await askRefund(order)
+            if (mail) window.location.href = mail
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "La demande n’a pas pu être envoyée.")
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {busy ? "Envoi…" : "Demander un remboursement"}
+      </Button>
+    </div>
   )
 }
 
@@ -4831,14 +5190,13 @@ function App() {
   useCatalogueVersion()
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
-    isSignInReturn()
-      ? "orders"
-      : window.location.hash === "#admin"
+    window.location.hash === "#admin"
         ? "admin"
         : window.location.hash === "#inscription"
           ? "onboarding"
           : "home",
   )
+  const { passwordRecovery } = useOrders()
   const [experienceId, setExperienceId] = useState<string | null>(null)
   const [booking, setBooking] = useState<ConfirmedBooking | null>(null)
   const [orderId, setOrderId] = useState<string | null>(null)
@@ -4946,6 +5304,8 @@ function App() {
     notifications: <Notifications go={go} openOrder={openOrder} />,
     preferences: <Preferences go={go} />,
     contact: <Contact go={go} />,
+    auth: <AuthScreen go={go} />,
+    profile: <Profile go={go} />,
     favorites: <Favorites go={go} openProduct={openProduct} />,
     admin: (
       <Admin
@@ -4969,6 +5329,8 @@ function App() {
     "product",
     "contact",
     "favorites",
+    "auth",
+    "profile",
     "launch",
     "loyalty",
     "vip",
@@ -4983,7 +5345,16 @@ function App() {
       <div className={screen === "admin" ? "app admin-mode" : "app"}>
         <StoneFilters />
         {screen !== "admin" && <EntryPreloader />}
-        {screens[screen]}
+        {passwordRecovery ? (
+          <>
+            <Header title="Nouveau mot de passe" onNavigate={go} cart={false} />
+            <main className="page">
+              <PasswordForm />
+            </main>
+          </>
+        ) : (
+          screens[screen]
+        )}
         {!noNav.includes(screen) && (
           <BottomNav current={screen} onNavigate={go} />
         )}

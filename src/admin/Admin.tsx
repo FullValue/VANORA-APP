@@ -756,6 +756,12 @@ function Orders() {
                   ))}
                 </select>
               </div>
+              {order.refund_requested_at && (
+                <p className="adm-refund">
+                  Remboursement demandé le {dateTime(order.refund_requested_at)}. À faire dans Stripe, puis passer la
+                  commande en « Annulée ».
+                </p>
+              )}
               {order.status === "erreur" && order.error && (
                 <p className="adm-error">Commande non créée dans Shopify : {order.error}</p>
               )}

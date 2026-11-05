@@ -241,9 +241,13 @@ Deno.serve(async (req) => {
 
     const relayPoint = option.handle === RELAY_HANDLE ? readRelayPoint(body.relayPoint) : null
     const client = db()
+    // Le compte vient du jeton vérifié par Supabase, jamais d'une valeur envoyée par l'app
+    const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? ""
+    const { data: auth } = token ? await client.auth.getUser(token) : { data: { user: null } }
     const { data: checkout, error } = await client
       .from("checkouts")
       .insert({
+        user_id: auth.user?.id ?? null,
         email: address.email,
         amount_cents: amount,
         payload: {

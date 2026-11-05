@@ -11,7 +11,8 @@ const url: string | undefined = env.VITE_SUPABASE_URL
 const anonKey: string | undefined = env.VITE_SUPABASE_ANON_KEY
 export const backendMode: "supabase" | "local" | "none" =
   url && anonKey ? "supabase" : env.DEV ? "local" : "none"
-const supabase = url && anonKey ? createClient(url, anonKey) : null
+export const supabase =
+  url && anonKey ? createClient(url, anonKey, { auth: { flowType: "pkce", detectSessionInUrl: false } }) : null
 
 export type Experience = {
   id: string
@@ -127,6 +128,7 @@ export type Checkout = {
   status: "en_attente" | "creation" | "commandee" | "erreur"
   order_code: string | null
   order_status: OrderStatus | null
+  refund_requested_at: string | null
   stripe_intent: string | null
   shopify_order: string | null
   error: string | null
@@ -477,6 +479,8 @@ export async function addLaunchAlert(launchId: string, email: string) {
 
 export type TrackedOrder = {
   id: string
+  email: string
+  refund_requested_at: string | null
   order_code: string
   order_status: OrderStatus
   status_history: { status: OrderStatus; at: string }[]
@@ -497,6 +501,23 @@ export async function trackOrder(reference: string, email: string): Promise<Trac
   })
   if (error) throw new Error("Le suivi est momentanément indisponible.")
   return (data as TrackedOrder[])[0] ?? null
+}
+
+export async function fetchMyOrders(): Promise<TrackedOrder[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.rpc("my_orders")
+  if (error) throw new Error(error.message)
+  return data as TrackedOrder[]
+}
+
+export async function requestRefund(orderId: string, email: string) {
+  if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
+  const { data, error } = await supabase.rpc("request_refund", {
+    p_order_id: orderId,
+    p_email: email,
+  })
+  if (error) throw new Error("La demande n’a pas pu être enregistrée. Merci de réessayer.")
+  return data as string
 }
 
 export async function requestAccountDeletion(email: string) {
