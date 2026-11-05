@@ -10,6 +10,8 @@ import {
   backendMode,
   type AdminSession,
   type Booking,
+  type Checkout,
+  type DeletionRequest,
   type Experience,
   type LaunchAlert,
   type Launch,
@@ -687,6 +689,78 @@ function Alerts() {
   )
 }
 
+const paymentLabels: Record<Checkout["status"], string> = {
+  en_attente: "Non payé",
+  creation: "Création en cours",
+  commandee: "Commande créée",
+  erreur: "À traiter",
+}
+
+function Payments() {
+  const { rows, error } = useRows<Checkout>("checkouts")
+  // Un panier abandonné reste « Non payé » : seuls les paiements utiles sont listés
+  const list = [...(rows ?? [])]
+    .filter((c) => c.status !== "en_attente")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return (
+    <>
+      <p className="adm-intro">
+        Les paiements Stripe de l’app. « À traiter » signifie que le client a payé mais que la
+        commande n’a pas pu être créée dans Shopify.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-list">
+        {list.length === 0 && <p className="adm-empty">Aucun paiement pour le moment.</p>}
+        {list.map((c) => (
+          <div key={c.id} className="adm-row">
+            <span>
+              <b>
+                {(c.amount_cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}
+                {c.shopify_order && ` · ${c.shopify_order}`}
+              </b>
+              <small>
+                {c.email} · {dateTime(c.created_at)}
+              </small>
+              {c.error && <small className="adm-error">{c.error}</small>}
+            </span>
+            <em className={c.status === "commandee" ? "is-on" : ""}>{paymentLabels[c.status]}</em>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function DeletionRequests() {
+  const { rows, error, reload } = useRows<DeletionRequest>("account_deletion_requests")
+  return (
+    <>
+      <p className="adm-intro">
+        Supprimez le client dans Shopify, puis marquez la demande comme traitée.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-panel adm-list">
+        {rows?.length === 0 && <p className="adm-empty">Aucune demande pour le moment.</p>}
+        {rows?.map((r) => (
+          <button
+            key={r.id}
+            onClick={async () => {
+              await adminSave("account_deletion_requests", { ...r, handled: !r.handled })
+              await reload()
+            }}
+          >
+            <span>
+              <b>{r.email}</b>
+              <small>{dateTime(r.created_at)}</small>
+            </span>
+            <em className={r.handled ? "is-on" : ""}>{r.handled ? "Traitée" : "À traiter"}</em>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
 function SettingsPanel() {
   const { rows, error, reload } = useRows<Row>("settings")
   if (error) return <p className="adm-error">{error}</p>
@@ -856,6 +930,8 @@ const tabs = [
   "Événements VIP",
   "Annonces",
   "Récompenses",
+  "Paiements",
+  "Demandes de suppression",
   "Réglages",
   "Shopify",
 ]
@@ -923,6 +999,8 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots />}
         {tab === "Alertes sorties" && <Alerts />}
+        {tab === "Paiements" && <Payments />}
+        {tab === "Demandes de suppression" && <DeletionRequests />}
         {tab === "Réglages" && <SettingsPanel />}
         {tab === "Shopify" && <ShopifyLinks />}
         {sections[tab] && <Collection key={tab} section={sections[tab]} />}

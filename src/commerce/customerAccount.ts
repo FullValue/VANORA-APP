@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from "react"
+import { App as NativeApp } from "@capacitor/app"
+import { Browser } from "@capacitor/browser"
+import { Capacitor, CapacitorHttp } from "@capacitor/core"
 import {
   buildNotifications,
   type CustomerOrder,
@@ -10,6 +13,30 @@ import {
 const env = import.meta.env ?? {}
 const domain: string | undefined = env.VITE_SHOPIFY_STORE_DOMAIN
 const clientId: string | undefined = env.VITE_SHOPIFY_CUSTOMER_CLIENT_ID
+const isNative = Capacitor.isNativePlatform()
+const NATIVE_REDIRECT = "shop.96571490650.app://callback"
+
+// Dans l'app native, les appels passent par la couche réseau du téléphone
+async function request(
+  url: string,
+  init: { method?: string; headers?: Record<string, string>; form?: Record<string, string>; json?: unknown } = {},
+): Promise<{ ok: boolean; status: number; json: () => Promise<any> }> {
+  if (isNative) {
+    const res = await CapacitorHttp.request({
+      url,
+      method: init.method ?? "GET",
+      headers: init.headers,
+      data: init.form ?? init.json,
+    })
+    const data = typeof res.data === "string" ? JSON.parse(res.data || "null") : res.data
+    return { ok: res.status < 400, status: res.status, json: async () => data }
+  }
+  return fetch(url, {
+    method: init.method,
+    headers: init.headers,
+    body: init.form ? new URLSearchParams(init.form) : init.json ? JSON.stringify(init.json) : undefined,
+  })
+}
 
 export const customerAccountsConfigured = Boolean(domain && clientId)
 
@@ -112,7 +139,7 @@ const randomToken = () => base64url(crypto.getRandomValues(new Uint8Array(32)))
 
 // Les adresses sont découvertes auprès de la boutique, comme le recommande Shopify
 async function openIdConfig() {
-  const res = await fetch(`https://${domain}/.well-known/openid-configuration`)
+  const res = await request(`https://${domain}/.well-known/openid-configuration`)
   if (!res.ok) throw new Error("Service de connexion indisponible.")
   return (await res.json()) as {
     authorization_endpoint: string
@@ -121,14 +148,15 @@ async function openIdConfig() {
   }
 }
 
-const redirectUri = () => env.VITE_SHOPIFY_CUSTOMER_REDIRECT_URI || `${location.origin}/`
+const redirectUri = () =>
+  isNative ? NATIVE_REDIRECT : env.VITE_SHOPIFY_CUSTOMER_REDIRECT_URI || `${location.origin}/`
 
 export async function signIn() {
   const config = await openIdConfig()
   const verifier = randomToken()
   const authState = randomToken()
   const nonce = randomToken()
-  safe.set(PENDING_KEY, JSON.stringify({ verifier, state: authState }), sessionStorage)
+  safe.set(PENDING_KEY, JSON.stringify({ verifier, state: authState }))
   const challenge = base64url(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
   )
@@ -144,7 +172,8 @@ export async function signIn() {
     code_challenge_method: "S256",
     locale: "fr",
   }).toString()
-  location.assign(url.toString())
+  if (isNative) await Browser.open({ url: url.toString() })
+  else location.assign(url.toString())
 }
 
 function saveTokens(body: {
@@ -169,10 +198,10 @@ function forget() {
 
 async function tokenRequest(params: Record<string, string>) {
   const config = await openIdConfig()
-  const res = await fetch(config.token_endpoint, {
+  const res = await request(config.token_endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: clientId!, ...params }),
+    form: { client_id: clientId!, ...params },
   })
   if (!res.ok) throw new Error("La connexion a échoué. Veuillez réessayer.")
   saveTokens(await res.json())
@@ -181,14 +210,14 @@ async function tokenRequest(params: Record<string, string>) {
 // Retour de la page de connexion Shopify
 export const isSignInReturn = () => new URLSearchParams(location.search).has("state")
 
-async function finishSignIn() {
-  const params = new URLSearchParams(location.search)
+async function finishSignIn(search: string) {
+  const params = new URLSearchParams(search)
   const code = params.get("code")
   const returned = params.get("state")
   if (!returned) return
-  const pending = JSON.parse(safe.get(PENDING_KEY, sessionStorage) ?? "null")
-  safe.remove(PENDING_KEY, sessionStorage)
-  history.replaceState(null, "", location.pathname)
+  const pending = JSON.parse(safe.get(PENDING_KEY) ?? "null")
+  safe.remove(PENDING_KEY)
+  if (!isNative) history.replaceState(null, "", location.pathname)
   if (!code || !pending || pending.state !== returned) {
     throw new Error("La connexion n’a pas abouti. Veuillez réessayer.")
   }
@@ -246,13 +275,13 @@ export async function refreshOrders() {
   }
   if (state.orders.length === 0) setOrdersState({ status: "loading", error: null })
   try {
-    const discovery = await fetch(`https://${domain}/.well-known/customer-account-api`)
+    const discovery = await request(`https://${domain}/.well-known/customer-account-api`)
     const { graphql_api: endpoint } = (await discovery.json()) as { graphql_api: string }
-    const res = await fetch(endpoint, {
+    const res = await request(endpoint, {
       method: "POST",
       // Le jeton s'envoie tel quel, sans préfixe « Bearer »
       headers: { "Content-Type": "application/json", Authorization: token },
-      body: JSON.stringify({ query: ordersQuery }),
+      json: { query: ordersQuery },
     })
     if (res.status === 401) {
       forget()
@@ -293,7 +322,8 @@ export async function signOut() {
     id_token_hint: hint,
     post_logout_redirect_uri: redirectUri(),
   }).toString()
-  location.assign(url.toString())
+  if (isNative) await Browser.open({ url: url.toString() })
+  else location.assign(url.toString())
 }
 
 const REFRESH_AFTER = 2 * 60 * 1000
@@ -305,14 +335,22 @@ export function startCustomerAccount() {
     lastLoad = Date.now()
     void refreshOrders()
   }
-  if (isSignInReturn()) {
+  const finish = (search: string) => {
     setOrdersState({ status: "loading" })
-    finishSignIn().then(load, (error: Error) =>
+    finishSignIn(search).then(load, (error: Error) =>
       setOrdersState({ status: "signedOut", error: error.message }),
     )
-  } else {
-    load()
   }
+  if (isNative) {
+    // Shopify rouvre l'app à la fin de la connexion
+    void NativeApp.addListener("appUrlOpen", ({ url }) => {
+      if (!url.startsWith(NATIVE_REDIRECT)) return
+      void Browser.close()
+      finish(new URL(url).search)
+    })
+  }
+  if (!isNative && isSignInReturn()) finish(location.search)
+  else load()
   // Le statut d'un colis change sans que l'app le sache : on relit au retour dans l'app
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && tokens && Date.now() - lastLoad > REFRESH_AFTER) load()

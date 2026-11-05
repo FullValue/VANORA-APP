@@ -62,6 +62,9 @@ function useCartState() {
       lines,
       count: lines.reduce((sum, l) => sum + l.quantity, 0),
       subtotal: lines.reduce((sum, l) => sum + l.total, 0),
+      clear() {
+        setEntries([])
+      },
       add(handle: string, variant: string) {
         setEntries((current) =>
           current.some((e) => same(e, handle, variant))

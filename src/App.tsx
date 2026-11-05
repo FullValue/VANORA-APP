@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
 
@@ -27,12 +27,22 @@ import {
 import Admin from "./admin/Admin"
 import {
   addLaunchAlert,
+  adminSession,
   bookSlot,
+  requestAccountDeletion,
   useContent,
   type Experience,
   type Launch as LaunchRow,
 } from "./backend"
 import { useCart } from "./commerce/cart"
+import {
+  getQuote,
+  inAppPayment,
+  openExternalCheckout,
+  payInApp,
+  type Quote,
+  type ShippingAddress,
+} from "./commerce/payment"
 import { toggleFavorite, useFavorites } from "./commerce/favorites"
 import {
   customerAccountsConfigured,
@@ -2409,6 +2419,10 @@ function Cart({
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pay = async () => {
+    if (inAppPayment) {
+      go("payment")
+      return
+    }
     setPaying(true)
     setError(null)
     try {
@@ -2419,7 +2433,8 @@ function Cart({
           quantity,
         })),
       )
-      window.location.assign(url)
+      await openExternalCheckout(url)
+      setPaying(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Le paiement n’a pas pu démarrer.")
       setPaying(false)
@@ -2526,6 +2541,227 @@ function Cart({
             </div>
           </>
         )}
+      </main>
+    </>
+  )
+}
+
+// Pays desservis par la boutique, tels que configurés dans Shopify
+const shippingCountries: [string, string][] = [
+  ["FR", "France"], ["DE", "Allemagne"], ["AT", "Autriche"], ["BE", "Belgique"], ["BG", "Bulgarie"],
+  ["CY", "Chypre"], ["HR", "Croatie"], ["DK", "Danemark"], ["ES", "Espagne"], ["EE", "Estonie"],
+  ["FI", "Finlande"], ["GR", "Grèce"], ["HU", "Hongrie"], ["IE", "Irlande"], ["IT", "Italie"],
+  ["LV", "Lettonie"], ["LT", "Lituanie"], ["LU", "Luxembourg"], ["MT", "Malte"], ["NL", "Pays-Bas"],
+  ["PL", "Pologne"], ["PT", "Portugal"], ["RO", "Roumanie"], ["SK", "Slovaquie"], ["SI", "Slovénie"],
+  ["SE", "Suède"], ["CZ", "Tchéquie"],
+]
+
+function Payment({ go }: { go: (s: Screen) => void }) {
+  const cart = useCart()
+  const [address, setAddress] = useState<ShippingAddress>({
+    email: "",
+    firstName: "",
+    lastName: "",
+    address1: "",
+    address2: "",
+    zip: "",
+    city: "",
+    countryCode: "FR",
+    phone: "",
+  })
+  const [code, setCode] = useState("")
+  const [quote, setQuote] = useState<Quote | null>(null)
+  const [delivery, setDelivery] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const entries = cart.lines.map(({ handle, variant, quantity }) => ({ handle, variant, quantity }))
+  const change = (key: keyof ShippingAddress, value: string) => {
+    setAddress((a) => ({ ...a, [key]: value }))
+    // L'adresse change les modes et les tarifs : ils doivent être recalculés
+    setQuote(null)
+    setDelivery(null)
+  }
+  const field = (
+    key: keyof ShippingAddress,
+    label: string,
+    type = "text",
+    autoComplete?: string,
+  ) => (
+    <label>
+      {label}
+      <input
+        type={type}
+        autoComplete={autoComplete}
+        value={address[key]}
+        onChange={(e) => change(key, e.target.value)}
+      />
+    </label>
+  )
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Une erreur est survenue.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const showOptions = () =>
+    run(async () => {
+      const next = await getQuote(entries, address, code.trim())
+      setQuote(next)
+      setDelivery(next.options[0]?.handle ?? null)
+    })
+  const option = quote?.options.find((o) => o.handle === delivery)
+  const total = quote && option ? quote.merchandise + option.cost : null
+  return (
+    <>
+      <Header
+        title="Paiement sécurisé"
+        onBack={() => go("cart")}
+        onNavigate={go}
+        cart={false}
+      />
+      <main className="page checkout-page">
+        <section className="form-section">
+          <h2>Vos coordonnées</h2>
+          {field("email", "Adresse e-mail", "email", "email")}
+          <div className="two-cols">
+            {field("firstName", "Prénom", "text", "given-name")}
+            {field("lastName", "Nom", "text", "family-name")}
+          </div>
+          {field("phone", "Téléphone (facultatif)", "tel", "tel")}
+        </section>
+        <section className="form-section">
+          <h2>Adresse de livraison</h2>
+          {field("address1", "Adresse", "text", "address-line1")}
+          {field("address2", "Complément (facultatif)", "text", "address-line2")}
+          <div className="two-cols">
+            {field("zip", "Code postal", "text", "postal-code")}
+            {field("city", "Ville", "text", "address-level2")}
+          </div>
+          <label>
+            Pays
+            <select
+              value={address.countryCode}
+              onChange={(e) => change("countryCode", e.target.value)}
+            >
+              {shippingCountries.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Code promotionnel (facultatif)
+            <input
+              value={code}
+              autoCapitalize="characters"
+              onChange={(e) => {
+                setCode(e.target.value)
+                setQuote(null)
+              }}
+            />
+          </label>
+        </section>
+        {!quote && (
+          <Button disabled={busy} onClick={showOptions} icon="arrow">
+            {busy ? "Calcul…" : "Voir les modes de livraison"}
+          </Button>
+        )}
+        {quote && (
+          <section className="checkout-panel">
+            <h2>Mode de livraison</h2>
+            {quote.options.length === 0 && (
+              <p>Aucune livraison n’est disponible pour cette adresse.</p>
+            )}
+            {quote.options.map((o) => (
+              <button
+                key={o.handle}
+                className={delivery === o.handle ? "delivery selected" : "delivery"}
+                aria-pressed={delivery === o.handle}
+                onClick={() => setDelivery(o.handle)}
+              >
+                <span>
+                  <b>{o.title}</b>
+                </span>
+                <strong>{o.cost === 0 ? "Offerte" : euro(o.cost)}</strong>
+              </button>
+            ))}
+            {quote.discountRefused && (
+              <p className="checkout-error">Ce code promotionnel n’est pas valable pour ce panier.</p>
+            )}
+            <div className="summary">
+              <div>
+                <span>Articles</span>
+                <b>{euro(quote.merchandiseBefore)}</b>
+              </div>
+              {quote.discount > 0 && (
+                <div>
+                  <span>Réduction {quote.discountCode}</span>
+                  <b>− {euro(quote.discount)}</b>
+                </div>
+              )}
+              <div>
+                <span>Livraison</span>
+                <span>{option ? (option.cost === 0 ? "Offerte" : euro(option.cost)) : "—"}</span>
+              </div>
+              <div className="total">
+                <span>Total TTC</span>
+                <strong>{total !== null ? euro(total) : "—"}</strong>
+              </div>
+            </div>
+            <Button
+              disabled={busy || !delivery}
+              icon="arrow"
+              onClick={() =>
+                run(async () => {
+                  const paid = await payInApp(entries, address, code.trim(), delivery!)
+                  if (paid) {
+                    cart.clear()
+                    go("paid")
+                  }
+                })
+              }
+            >
+              {busy ? "Préparation…" : total !== null ? `Payer ${euro(total)}` : "Payer"}
+            </Button>
+            <p className="legal">
+              En payant, vous acceptez les{" "}
+              <a href="https://vanora-parfums.com/policies/terms-of-sale" target="_blank" rel="noreferrer">
+                conditions générales de vente
+              </a>
+              .
+            </p>
+          </section>
+        )}
+        {error && (
+          <p className="checkout-error" role="alert">
+            {error}
+          </p>
+        )}
+      </main>
+    </>
+  )
+}
+
+function Paid({ go }: { go: (s: Screen) => void }) {
+  return (
+    <>
+      <Header title="Commande" onNavigate={go} cart={false} />
+      <main className="page success-page">
+        <div className="success-icon">
+          <Icon name="check" size={30} />
+        </div>
+        <span className="eyebrow">PAIEMENT CONFIRMÉ</span>
+        <h1>Merci.</h1>
+        <p>Votre commande est enregistrée. Vous allez recevoir sa confirmation par e-mail.</p>
+        <Button onClick={() => go("home")} icon="arrow">
+          Retour à l’accueil
+        </Button>
       </main>
     </>
   )
@@ -3646,6 +3882,13 @@ function Account({
   const favoriteCount = useFavorites().length
   const { rewards, settings: shop, vipEvents } = useContent()
   const signedIn = ordersState.status === "ready"
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => {
+    adminSession().then(
+      (session) => setIsAdmin(Boolean(session)),
+      () => setIsAdmin(false),
+    )
+  }, [])
   const displayName = ordersState.customerName
   const activeOrder = ordersState.orders.find((o) => orderProgress(o).active)
   const orderCount = ordersState.orders.length
@@ -3689,6 +3932,7 @@ function Account({
         ]
       : []),
     { icon: "journal", label: "Aide et contact", screen: "contact" },
+    ...(isAdmin ? [{ icon: "scan" as const, label: "Administration", screen: "admin" as const }] : []),
   ]
   return (
     <>
@@ -4299,7 +4543,9 @@ function Notifications({
 }
 
 function Preferences({ go }: { go: (s: Screen) => void }) {
-  const { settings } = useContent()
+  const [email, setEmail] = useState("")
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   return (
     <>
       <Header
@@ -4324,15 +4570,44 @@ function Preferences({ go }: { go: (s: Screen) => void }) {
             données peuvent être conservées pour respecter nos obligations
             légales.
           </p>
-          {settings.email ? (
-            <a
-              className="button button-outline"
-              href={`mailto:${settings.email}?subject=${encodeURIComponent("Demande de suppression de mon compte")}`}
-            >
-              Demander la suppression
-            </a>
+          {sent ? (
+            <div className="inline-success">
+              <Icon name="check" />
+              <span>Votre demande est enregistrée. Nous reviendrons vers vous par e-mail.</span>
+            </div>
           ) : (
-            <p>Contactez la boutique pour faire cette demande.</p>
+            <form
+              className="form-section"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                setError(null)
+                try {
+                  await requestAccountDeletion(email)
+                  setSent(true)
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "La demande a échoué.")
+                }
+              }}
+            >
+              <label>
+                E-mail de votre compte
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+              {error && (
+                <p className="checkout-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <Button type="submit" variant="outline">
+                Demander la suppression
+              </Button>
+            </form>
           )}
         </section>
       </main>
@@ -4428,6 +4703,11 @@ function Contact({ go }: { go: (s: Screen) => void }) {
           </p>
         )}
         <h2 className="contact-legal-title">Informations</h2>
+        <p>
+          <button className="contact-admin" onClick={() => go("admin")}>
+            Espace administrateur
+          </button>
+        </p>
         {legalLinks.map(([label, path]) => (
           <p key={path}>
             <a href={`https://vanora-parfums.com${path}`} target="_blank" rel="noreferrer">
@@ -4553,6 +4833,8 @@ function App() {
       />
     ),
     cart: <Cart go={go} openProduct={openProduct} />,
+    payment: <Payment go={go} />,
+    paid: <Paid go={go} />,
     orders: <Orders go={go} openOrder={openOrder} />,
     order: <Order go={go} orderId={orderId} />,
     experiences: <Experiences
@@ -4606,6 +4888,8 @@ function App() {
     "onboarding",
     "article",
     "cart",
+    "payment",
+    "paid",
     "orders",
     "order",
     "booking",

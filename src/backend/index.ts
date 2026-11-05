@@ -115,6 +115,23 @@ export type Settings = {
   vip_benefits: string | null
 }
 
+export type Checkout = {
+  id: string
+  email: string
+  amount_cents: number
+  status: "en_attente" | "creation" | "commandee" | "erreur"
+  stripe_intent: string | null
+  shopify_order: string | null
+  error: string | null
+  created_at: string
+}
+export type DeletionRequest = {
+  id: string
+  email: string
+  handled: boolean
+  created_at: string
+}
+
 export type TableName =
   | "settings"
   | "experiences"
@@ -126,6 +143,8 @@ export type TableName =
   | "announcements"
   | "rewards"
   | "articles"
+  | "checkouts"
+  | "account_deletion_requests"
 
 export type Row = Record<string, unknown> & { id?: string | number }
 
@@ -432,6 +451,25 @@ export async function addLaunchAlert(launchId: string, email: string) {
     p_email: email,
   })
   if (error) throw new Error(friendly(error.message))
+}
+
+export async function requestAccountDeletion(email: string) {
+  if (!EMAIL_PATTERN.test(email)) throw new Error(bookingMessages.EMAIL_INVALIDE)
+  if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
+  const { error } = await supabase.rpc("request_account_deletion", { p_email: email })
+  if (error) throw new Error(friendly(error.message))
+}
+
+// Fonctions serveur : les messages d'erreur destinés au client viennent du serveur
+export async function invokeFunction<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  if (!supabase) throw new Error("Le paiement n’est pas disponible pour le moment.")
+  const { data, error } = await supabase.functions.invoke(name, { body })
+  if (error) {
+    const response = (error as { context?: Response }).context
+    const detail = await response?.json?.().catch(() => null)
+    throw new Error(detail?.error ?? "Connexion impossible. Merci de réessayer.")
+  }
+  return data as T
 }
 
 // --- Administration : la base refuse elle-même tout accès à un compte non administrateur
