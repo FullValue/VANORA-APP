@@ -1416,10 +1416,11 @@ function Home({
           />
           <JournalFeature article={journal[0]} onOpen={openArticle} />
           <div className="horizontal-list matiere-list">
-            <MatiereCards
-              articles={journal.filter((a) => a.category === "matieres")}
-              onOpen={openArticle}
-            />
+            {journal
+              .filter((a) => a.category === "matieres")
+              .map((a) => (
+                <MatiereCard key={a.id} article={a} onOpen={openArticle} />
+              ))}
           </div>
         </section>
         )}
@@ -4247,199 +4248,6 @@ function JournalFeature({
   )
 }
 
-// Illustrations dessinées des familles olfactives (trait d'encre, aplats doux).
-// Elles remplacent les visuels d'ambiance d'origine ; une photo déposée par l'équipe
-// dans l'admin (Journal → Photo) reste prioritaire.
-const INK = "#3f2c20"
-type Illustration = { bg: string; draw: ReactNode }
-
-function rosemaryLeaves() {
-  const leaves: ReactNode[] = []
-  for (let i = 0; i < 9; i++) {
-    const t = 0.12 + i * 0.095
-    const x = 48 + (74 - 48) * t
-    const y = 104 + (18 - 104) * t
-    const side = i % 2 ? 1 : -1
-    leaves.push(
-      <ellipse
-        key={i}
-        cx={x + side * 7}
-        cy={y + 2}
-        rx="3"
-        ry="9"
-        transform={`rotate(${side * 52 + 17} ${x + side * 7} ${y + 2})`}
-        fill="#7d8f63"
-        stroke={INK}
-        strokeWidth="1.1"
-      />,
-    )
-  }
-  return leaves
-}
-
-const ring = (n: number) =>
-  Array.from({ length: n }, (_, i) => i)
-
-const matiereIllustrations: Record<string, Illustration> = {
-  boise: {
-    bg: "#e9dfd0",
-    draw: (
-      <>
-        <ellipse cx="60" cy="62" rx="38" ry="35" fill="#c9a77c" stroke={INK} strokeWidth="2" />
-        {[29, 22, 15, 8].map((r, i) => (
-          <ellipse key={r} cx={61 + i * 0.6} cy={63 + i * 0.4} rx={r} ry={r * 0.93} fill="none" stroke={INK} strokeWidth="1.1" opacity={0.85} />
-        ))}
-        <circle cx="63" cy="65" r="2" fill={INK} />
-        <path d="M60 27 L64 40 L59 47 L62 54" fill="none" stroke={INK} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      </>
-    ),
-  },
-  floral: {
-    bg: "#efdcd6",
-    draw: (
-      <>
-        <path d="M60 64 C57 80 62 92 60 106" fill="none" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-        <path d="M60 88 C68 78 80 78 86 82 C78 90 68 92 60 88Z" fill="#9aa77e" stroke={INK} strokeWidth="1.2" />
-        {ring(5).map((i) => (
-          <ellipse key={i} cx="60" cy="31" rx="9.5" ry="16" transform={`rotate(${i * 72} 60 48)`} fill="#dc9d8e" stroke={INK} strokeWidth="1.3" />
-        ))}
-        <circle cx="60" cy="48" r="6.5" fill="#e8c06a" stroke={INK} strokeWidth="1.3" />
-      </>
-    ),
-  },
-  hesperide: {
-    bg: "#f1e6c4",
-    draw: (
-      <>
-        <path d="M86 26 C96 22 104 26 106 32 C98 36 90 34 86 26Z" fill="#8f9f6a" stroke={INK} strokeWidth="1.2" />
-        <circle cx="58" cy="64" r="36" fill="#e8b84a" stroke={INK} strokeWidth="2" />
-        <circle cx="58" cy="64" r="29" fill="#f6dc8a" stroke={INK} strokeWidth="1" />
-        {ring(8).map((i) => {
-          const a = (i * Math.PI) / 4
-          return <line key={i} x1="58" y1="64" x2={58 + 28 * Math.cos(a)} y2={64 + 28 * Math.sin(a)} stroke={INK} strokeWidth="1.1" />
-        })}
-        <circle cx="58" cy="64" r="3" fill="#fff4d0" stroke={INK} strokeWidth="1" />
-      </>
-    ),
-  },
-  ambre: {
-    bg: "#ead8c0",
-    draw: (
-      <>
-        {[
-          [52, 58, 1.5],
-          [80, 72, 1],
-          [40, 90, 0.75],
-        ].map(([x, y, s]) => (
-          <g key={x} transform={`translate(${x} ${y}) scale(${s})`}>
-            <path d="M0 -20 C12 -4 13 9 0 13 C-13 9 -12 -4 0 -20Z" fill="#c8813a" stroke={INK} strokeWidth={1.6 / s} />
-            <path d="M-5 2 C-6 -3 -4 -7 -2 -10" fill="none" stroke="#f5d9a8" strokeWidth={2 / s} strokeLinecap="round" />
-          </g>
-        ))}
-      </>
-    ),
-  },
-  oriental: {
-    bg: "#e2d6cc",
-    draw: (
-      <>
-        <path d="M58 22 C48 30 66 36 56 46 C48 54 64 58 58 66" fill="none" stroke={INK} strokeWidth="1.3" strokeLinecap="round" opacity="0.7" />
-        <path d="M66 30 C60 36 72 42 64 50" fill="none" stroke={INK} strokeWidth="1.1" strokeLinecap="round" opacity="0.5" />
-        <line x1="60" y1="94" x2="58" y2="68" stroke={INK} strokeWidth="2" strokeLinecap="round" />
-        <circle cx="58" cy="67" r="2.4" fill="#d9783f" />
-        <path d="M34 92 H86 C84 102 76 106 60 106 C44 106 36 102 34 92Z" fill="#8a5a44" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
-      </>
-    ),
-  },
-  epice: {
-    bg: "#ecd5c3",
-    draw: (
-      <>
-        {ring(8).map((i) => (
-          <g key={i} transform={`rotate(${i * 45} 60 60)`}>
-            <path d="M60 58 C53 50 53 34 60 26 C67 34 67 50 60 58Z" fill="#a8573a" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
-            <ellipse cx="60" cy="40" rx="2.4" ry="4" fill="#e9c08f" />
-          </g>
-        ))}
-        <circle cx="60" cy="60" r="5" fill="#6e3523" stroke={INK} strokeWidth="1.2" />
-      </>
-    ),
-  },
-  cuir: {
-    bg: "#dccbbb",
-    draw: (
-      <g transform="rotate(-9 60 60)">
-        <rect x="24" y="30" width="72" height="60" rx="9" fill="#7b4b32" stroke={INK} strokeWidth="2" />
-        <rect x="30" y="36" width="60" height="48" rx="6" fill="none" stroke="#f1e2cf" strokeWidth="1.3" strokeDasharray="3.5 3" />
-        <circle cx="76" cy="60" r="3.2" fill="#dccbbb" stroke={INK} strokeWidth="1" />
-        <circle cx="64" cy="60" r="3.2" fill="#dccbbb" stroke={INK} strokeWidth="1" />
-      </g>
-    ),
-  },
-  aromatique: {
-    bg: "#dfe3d2",
-    draw: (
-      <>
-        <line x1="48" y1="106" x2="74" y2="18" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-        {rosemaryLeaves()}
-      </>
-    ),
-  },
-  musc: {
-    bg: "#e8e3dc",
-    draw: (
-      <>
-        <path d="M60 82 C60 92 58 100 60 108" fill="none" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-        <path d="M44 74 C50 86 58 84 60 80 C62 84 70 86 76 74" fill="#a39079" stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />
-        {[
-          [47, 56, 15],
-          [73, 56, 15],
-          [60, 40, 15],
-          [60, 66, 14],
-        ].map(([x, y, r]) => (
-          <circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill="#fbf8f3" stroke={INK} strokeWidth="1.3" />
-        ))}
-      </>
-    ),
-  },
-  gourmand: {
-    bg: "#eadccb",
-    draw: (
-      <>
-        <path d="M28 96 C48 66 72 44 96 30" fill="none" stroke={INK} strokeWidth="8" strokeLinecap="round" />
-        <path d="M28 96 C48 66 72 44 96 30" fill="none" stroke="#5a3d2b" strokeWidth="5.5" strokeLinecap="round" />
-        <path d="M24 84 C46 60 66 42 90 22" fill="none" stroke={INK} strokeWidth="8" strokeLinecap="round" />
-        <path d="M24 84 C46 60 66 42 90 22" fill="none" stroke="#6b4a34" strokeWidth="5.5" strokeLinecap="round" />
-        <path d="M48 70 C52 76 56 78 62 76" fill="none" stroke="#c7a46a" strokeWidth="3" strokeLinecap="round" />
-        {ring(5).map((i) => (
-          <ellipse key={i} cx="86" cy="80" rx="5" ry="9" transform={`rotate(${i * 72} 86 89)`} fill="#f2e3b0" stroke={INK} strokeWidth="1.1" />
-        ))}
-        <circle cx="86" cy="89" r="3" fill="#e0b85a" stroke={INK} strokeWidth="1" />
-      </>
-    ),
-  },
-  fruite: {
-    bg: "#f0d9d2",
-    draw: (
-      <>
-        <path d="M46 70 C50 50 58 36 66 26 M74 72 C72 54 70 40 66 26" fill="none" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-        <path d="M66 26 C74 18 86 18 92 22 C86 30 74 32 66 26Z" fill="#8f9f6a" stroke={INK} strokeWidth="1.2" />
-        <circle cx="45" cy="80" r="14" fill="#b8323a" stroke={INK} strokeWidth="1.6" />
-        <circle cx="75" cy="84" r="14" fill="#a62a33" stroke={INK} strokeWidth="1.6" />
-        <ellipse cx="40" cy="75" rx="3" ry="4.5" fill="#f3c2bd" />
-        <ellipse cx="70" cy="79" rx="3" ry="4.5" fill="#f3c2bd" />
-      </>
-    ),
-  },
-}
-
-const familyToIllustration: Record<string, string> = {
-  bois: "boise", fleur: "floral", agrume: "hesperide", ambre: "ambre", epice: "epice",
-  cuir: "cuir", aromatique: "aromatique", musc: "musc", gourmand: "gourmand", fruit: "fruite",
-}
-
-const isDefaultJournalImage = (src?: string) => !src || src.startsWith("/vanora/journal/")
-
 function MatiereCard({
   article,
   onOpen,
@@ -4447,36 +4255,11 @@ function MatiereCard({
   article: JournalArticle
   onOpen: (id: string) => void
 }) {
-  const art =
-    matiereIllustrations[article.id] ??
-    matiereIllustrations[familyToIllustration[article.family ?? ""] ?? ""]
   return (
     <article className="matiere-card" onClick={() => onOpen(article.id)}>
-      {art && isDefaultJournalImage(article.image) ? (
-        <svg className="matiere-art" viewBox="0 0 120 120" role="img" aria-label={article.title} style={{ background: art.bg }}>
-          {art.draw}
-        </svg>
-      ) : (
-        <img src={article.image} alt="" loading="lazy" />
-      )}
+      <img src={article.image} alt="" loading="lazy" />
       <h3>{article.title}</h3>
     </article>
-  )
-}
-
-function MatiereCards({
-  articles,
-  onOpen,
-}: {
-  articles: JournalArticle[]
-  onOpen: (id: string) => void
-}) {
-  return (
-    <>
-      {articles.map((a) => (
-        <MatiereCard key={a.id} article={a} onOpen={onOpen} />
-      ))}
-    </>
   )
 }
 
@@ -4594,11 +4377,15 @@ function Journal({
               />
               {category === "matieres" ? (
                 <div className="matiere-grid">
-                  <MatiereCards articles={matieres} onOpen={openArticle} />
+                  {matieres.map((a) => (
+                    <MatiereCard key={a.id} article={a} onOpen={openArticle} />
+                  ))}
                 </div>
               ) : (
                 <div className="horizontal-list matiere-list">
-                  <MatiereCards articles={matieres} onOpen={openArticle} />
+                  {matieres.map((a) => (
+                    <MatiereCard key={a.id} article={a} onOpen={openArticle} />
+                  ))}
                 </div>
               )}
             </section>
