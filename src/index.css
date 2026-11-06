@@ -780,6 +780,7 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .matiere-list .matiere-card { min-width: 150px; scroll-snap-align: start; }
 .matiere-card { cursor: pointer; }
 .matiere-card img { aspect-ratio: 1; border-radius: 14px; object-fit: cover; background: var(--stone); }
+.matiere-card .matiere-art { display: block; width: 100%; aspect-ratio: 1; border-radius: 14px; }
 .matiere-card h3 { font-size: 12px; font-weight: 500; line-height: 1.35; margin-top: 9px; }
 .matiere-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 10px; }
 .journal-top { padding-bottom: 18px; }
