@@ -159,7 +159,19 @@ alter table vip_events
   add column booking_open boolean not null default true;
 
 -- Les rendez-vous ne sont transmis qu'aux membres du Cercle et à l'équipe
-drop policy "publié ou admin" on vip_events;
+-- Toutes les anciennes règles de lecture sont retirées, quel que soit leur nom exact dans la base
+do $$
+declare
+  v_policy record;
+begin
+  for v_policy in
+    select policyname from pg_policies
+    where schemaname = 'public' and tablename = 'vip_events' and cmd = 'SELECT'
+  loop
+    execute format('drop policy %I on vip_events', v_policy.policyname);
+  end loop;
+end;
+$$;
 create policy "membres du Cercle ou admin" on vip_events
   for select using ((published and is_vip(auth.uid())) or is_admin());
 
