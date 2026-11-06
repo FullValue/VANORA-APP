@@ -342,41 +342,64 @@ async function buyGiftCard(body: any, req: Request) {
 
 const BOX_HANDLE = "__coffret"
 
-// Coffret découverte : une ligne propre à l'app, au prix fixé dans l'admin. Les parfums choisis
-// sont vérifiés dans Shopify, Vanora prépare les échantillons à la main.
+// Coffret découverte : une ligne propre à l'app. Format, parfums, suppléments et exclusions viennent
+// de l'admin et sont vérifiés ici ; la variante transmise vaut « idDuFormat|parfum1,parfum2,… ».
 async function boxLines(boxes: Line[]) {
   if (boxes.length === 0) return { lines: [], total: 0, shipping: null as number | null }
-  const { data: s } = await db()
+  const client = db()
+  const { data: s } = await client
     .from("settings")
-    .select("coffret_enabled, coffret_title, coffret_price, coffret_count, coffret_sample_label, coffret_shipping_price")
+    .select("coffret_enabled, coffret_shipping_price")
     .eq("id", 1)
     .single()
-  if (!s?.coffret_enabled || s.coffret_price == null || !s.coffret_count) {
-    throw new Refusal("Le coffret découverte n’est pas disponible pour le moment.")
-  }
+  if (!s?.coffret_enabled) throw new Refusal("Le coffret découverte n’est pas disponible pour le moment.")
+  const { data: formats } = await client.from("coffret_formats").select("*").eq("published", true).order("position")
   const lines = []
   for (const box of boxes) {
-    const handles = box.variant.split(",").map((h) => h.trim()).filter(Boolean)
-    if (handles.length !== s.coffret_count || new Set(handles).size !== handles.length) {
-      throw new Refusal(`Votre coffret doit contenir ${s.coffret_count} parfums différents.`)
+    const [formatId, list] = box.variant.includes("|") ? box.variant.split("|") : [formats?.[0]?.id, box.variant]
+    const format = (formats ?? []).find((f: { id: string }) => f.id === formatId)
+    if (!format) throw new Refusal("Ce format de coffret n’est plus proposé.")
+    const handles = (list ?? "").split(",").map((h) => h.trim()).filter(Boolean)
+    if (handles.length !== format.sample_count) {
+      throw new Refusal(`Votre coffret doit contenir ${format.sample_count} parfums.`)
     }
+    if (!format.allow_duplicates && new Set(handles).size !== handles.length) {
+      throw new Refusal("Un même parfum ne peut figurer qu’une fois dans ce coffret.")
+    }
+    const unique = [...new Set(handles)]
+    const { data: overrides } = await client
+      .from("product_overrides")
+      .select("handle, coffret_supplement, coffret_excluded, hidden")
+      .in("handle", unique)
     const data = await storefront(
-      `query Box(${handles.map((_, i) => `$h${i}: String!`).join(", ")}) {
-        ${handles.map((_, i) => `p${i}: product(handle: $h${i}) { title vendor availableForSale }`).join("\n")}
+      `query Box(${unique.map((_, i) => `$h${i}: String!`).join(", ")}) {
+        ${unique.map((_, i) => `p${i}: product(handle: $h${i}) { title vendor collections(first: 100) { nodes { handle } } }`).join("\n")}
       }`,
-      Object.fromEntries(handles.map((h, i) => [`h${i}`, h])),
+      Object.fromEntries(unique.map((h, i) => [`h${i}`, h])),
     )
-    const titles = handles.map((_, i) => {
-      const product = data[`p${i}`]
-      if (!product) throw new Refusal("Un parfum de votre coffret n’est plus disponible.")
+    let supplements = 0
+    const names = handles.map((handle) => {
+      const product = data[`p${unique.indexOf(handle)}`]
+      const rule = (overrides ?? []).find((o: { handle: string }) => o.handle === handle)
+      if (!product || rule?.coffret_excluded || rule?.hidden) {
+        throw new Refusal("Un parfum de votre coffret n’est plus proposé en échantillon.")
+      }
+      if (
+        format.collection &&
+        !product.collections.nodes.some((c: { handle: string }) => c.handle === format.collection)
+      ) {
+        throw new Refusal("Un parfum de votre coffret ne fait pas partie de ce format.")
+      }
+      supplements += Number(rule?.coffret_supplement ?? 0)
       return `${product.vendor} ${product.title}`
     })
     lines.push({
       merchandiseId: null,
       quantity: box.quantity,
-      title: `${s.coffret_title} (${handles.length}${s.coffret_sample_label ? ` × ${s.coffret_sample_label}` : ""}) : ${titles.join(", ")}`,
-      unitPrice: Number(s.coffret_price),
+      title: `${format.title} (${handles.length}${format.sample_label ? ` × ${format.sample_label}` : ""}) : ${names.join(", ")}`,
+      unitPrice: Math.round((Number(format.price) + supplements) * 100) / 100,
       samples: handles,
+      format: format.id,
     })
   }
   return {

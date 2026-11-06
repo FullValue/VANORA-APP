@@ -37,10 +37,14 @@ import {
   adminSession,
   bookSlot,
   bookVipEvent,
+  refreshContent,
   cancelVipTicket,
   fetchEventAvailability,
   fetchGiftCardForCheckout,
   fetchVipTeaser,
+  cancelBookingByClient,
+  rescheduleBookingByClient,
+  type CoffretFormat,
   type VipEvent,
   isOn,
   lookupGiftCard,
@@ -85,6 +89,7 @@ import {
   rememberGiftPurchase,
   notificationsLastRead,
   sendFavorRequest,
+  toggleStockAlert,
   sendPasswordReset,
   signOut,
   updatePassword,
@@ -882,15 +887,18 @@ function Maisons({ open }: { open: (handle: string) => void }) {
   )
 }
 
-const boxAvailable = (settings: Partial<Settings>) =>
-  Boolean(settings.coffret_enabled && Number(settings.coffret_price) > 0 && Number(settings.coffret_count) > 0)
+const boxAvailable = (settings: Partial<Settings>, formats: CoffretFormat[]) =>
+  Boolean(settings.coffret_enabled && formats.length > 0)
+
+// Parfums choisis depuis une fiche produit, repris à l'ouverture du coffret
+let discoveryDraft: string[] = []
 
 // Raccourcis vers chaque univers, discrets, gravés dans le haut de l'accueil
 function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
-  const { settings, launches, vipEvents } = useContent()
+  const { settings, launches, vipEvents, coffretFormats } = useContent()
   const items: [Screen, string, IconName][] = [
     ["shop", "Boutique", "bag"],
-    ...(boxAvailable(settings) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
+    ...(boxAvailable(settings, coffretFormats) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
     ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_journal) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
@@ -915,27 +923,26 @@ function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-// Coffret découverte : le client choisit ses échantillons parmi les parfums disponibles
+// Coffret découverte : format, parfums, puis récapitulatif avant le panier
 function Discovery({ go }: { go: (s: Screen) => void }) {
   useCatalogueVersion()
-  const { settings, loaded } = useContent()
+  const { settings, loaded, coffretFormats, productOverrides } = useContent()
   const cart = useCart()
-  const count = Number(settings.coffret_count) || 5
-  const [selected, setSelected] = useState<string[]>([])
+  const [formatId, setFormatId] = useState<string | null>(coffretFormats.length === 1 ? coffretFormats[0].id : null)
+  const [selected, setSelected] = useState<string[]>(() => {
+    const draft = discoveryDraft
+    discoveryDraft = []
+    return draft
+  })
+  const [step, setStep] = useState<"choix" | "recap">("choix")
   const [query, setQuery] = useState("")
-  const pool = (settings.coffret_collection ? productsIn(settings.coffret_collection) : catalogue.products).filter(
-    (p) => p.available && /parfum|extrait|eau de/i.test(p.type ?? ""),
-  )
-  const words = normalize(query).split(/\s+/).filter(Boolean)
-  const list = words.length
-    ? pool.filter((p) => {
-        const text = normalize([p.name, p.brand, ...p.notes.top, ...p.notes.heart, ...p.notes.base].join(" "))
-        return words.every((w) => text.includes(w))
-      })
-    : pool
-  const toggle = (handle: string) =>
-    setSelected((s) => (s.includes(handle) ? s.filter((h) => h !== handle) : s.length < count ? [...s, handle] : s))
-  if (loaded && !boxAvailable(settings)) {
+  useEffect(() => {
+    if (!formatId && coffretFormats.length === 1) setFormatId(coffretFormats[0].id)
+  }, [coffretFormats, formatId])
+  const format = coffretFormats.find((f) => f.id === formatId)
+  const rule = (handle: string) => productOverrides.find((o) => o.handle === handle)
+  const supplementOf = (handle: string) => Number(rule(handle)?.coffret_supplement ?? 0)
+  if (loaded && !boxAvailable(settings, coffretFormats)) {
     return (
       <>
         <Header title="Coffret découverte" onBack={() => go("home")} onNavigate={go} cart={false} />
@@ -945,32 +952,142 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
       </>
     )
   }
-  const left = count - selected.length
+  if (!format) {
+    return (
+      <>
+        <Header title="Coffret découverte" onBack={() => go("home")} onNavigate={go} cart={false} />
+        <main className="page discovery-page">
+          <div className="page-intro compact">
+            <span className="eyebrow">SUR MESURE</span>
+            <h1>Choisissez votre coffret</h1>
+          </div>
+          <div className="coffret-formats">
+            {coffretFormats.map((f) => (
+              <button key={f.id} className="coffret-format" onClick={() => setFormatId(f.id)}>
+                {f.image && <img src={f.image} alt="" />}
+                <span>
+                  <b>{f.title}</b>
+                  <small>
+                    {f.sample_count} échantillon{f.sample_count > 1 ? "s" : ""}
+                    {f.sample_label ? ` de ${f.sample_label}` : ""}
+                  </small>
+                  {f.description && <small>{f.description}</small>}
+                </span>
+                <strong>{euro(Number(f.price))}</strong>
+              </button>
+            ))}
+          </div>
+        </main>
+      </>
+    )
+  }
+  const count = format.sample_count
+  const pool = (format.collection ? productsIn(format.collection) : catalogue.products).filter(
+    (p) => p.available && /parfum|extrait|eau de/i.test(p.type ?? "") && !rule(p.handle)?.coffret_excluded,
+  )
+  const words = normalize(query).split(/\s+/).filter(Boolean)
+  const list = words.length
+    ? pool.filter((p) => {
+        const text = normalize([p.name, p.brand, ...p.notes.top, ...p.notes.heart, ...p.notes.base].join(" "))
+        return words.every((w) => text.includes(w))
+      })
+    : pool
+  const chosen = selected.filter((h) => pool.some((p) => p.handle === h)).slice(0, count)
+  const add = (handle: string) => setSelected((s) => (s.length < count ? [...s, handle] : s))
+  const removeAt = (index: number) => setSelected((s) => s.filter((_, i) => i !== index))
+  const toggle = (handle: string) => {
+    const index = chosen.indexOf(handle)
+    if (index >= 0 && !format.allow_duplicates) removeAt(index)
+    else add(handle)
+  }
+  const supplements = chosen.reduce((sum, h) => sum + supplementOf(h), 0)
+  const total = Number(format.price) + supplements
+  const left = count - chosen.length
+  const back = () => (step === "recap" ? setStep("choix") : coffretFormats.length > 1 ? setFormatId(null) : go("home"))
+  if (step === "recap") {
+    return (
+      <>
+        <Header title={format.title} onBack={back} onNavigate={go} cart={false} />
+        <main className="page discovery-page">
+          <div className="page-intro compact">
+            <span className="eyebrow">RÉCAPITULATIF</span>
+            <h1>Votre coffret</h1>
+            <p>
+              {count} échantillon{count > 1 ? "s" : ""}
+              {format.sample_label ? ` de ${format.sample_label}` : ""}, préparés par VANORA.
+            </p>
+          </div>
+          <div className="coffret-recap">
+            {chosen.map((handle, i) => {
+              const product = productByHandle.get(handle)
+              return (
+                <div key={`${handle}/${i}`}>
+                  <span className="coffret-recap-index">{i + 1}</span>
+                  {product?.images[0] && <img src={product.images[0]} alt="" />}
+                  <span>
+                    <small>{product?.brand}</small>
+                    <b>{product?.name}</b>
+                  </span>
+                  {supplementOf(handle) > 0 && <em>+ {euro(supplementOf(handle))}</em>}
+                </div>
+              )
+            })}
+          </div>
+          <div className="summary">
+            <div>
+              <span>{format.title}</span>
+              <b>{euro(Number(format.price))}</b>
+            </div>
+            {supplements > 0 && (
+              <div>
+                <span>Suppléments</span>
+                <b>+ {euro(supplements)}</b>
+              </div>
+            )}
+            <div className="total">
+              <span>Total</span>
+              <strong>{euro(total)}</strong>
+            </div>
+          </div>
+          <Button
+            icon="bag"
+            onClick={() => {
+              cart.add(BOX_HANDLE, `${format.id}|${chosen.join(",")}`)
+              go("cart")
+            }}
+          >
+            Ajouter au panier · {euro(total)}
+          </Button>
+          <Button variant="outline" onClick={() => setStep("choix")}>
+            Modifier ma sélection
+          </Button>
+        </main>
+      </>
+    )
+  }
   return (
     <>
-      <Header title={settings.coffret_title || "Discovery Set"} onBack={() => go("home")} onNavigate={go} cart={false} />
+      <Header title={format.title} onBack={back} onNavigate={go} cart={false} />
       <main className="page discovery-page">
         <div className="page-intro compact">
           <span className="eyebrow">SUR MESURE</span>
           <h1>Composez votre coffret</h1>
           <p>
-            {settings.coffret_description?.trim() ||
-              `Choisissez ${count} parfums${settings.coffret_sample_label ? `, en échantillons de ${settings.coffret_sample_label}` : ""}.`}
+            {format.description?.trim() ||
+              `Choisissez ${count} parfums${format.sample_label ? `, en échantillons de ${format.sample_label}` : ""}.`}
           </p>
         </div>
         <div className="progress-block">
           <div className="progress-copy">
             <strong>
-              {selected.length} sur {count}
+              {chosen.length} sur {count}
             </strong>
             <span>
-              {left === 0
-                ? "Votre coffret est complet"
-                : `${left} emplacement${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}`}
+              {left === 0 ? "Votre coffret est complet" : `${left} emplacement${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}`}
             </span>
           </div>
           <div className="progress-track">
-            <i style={{ width: `${(selected.length / count) * 100}%` }} />
+            <i style={{ width: `${(chosen.length / count) * 100}%` }} />
           </div>
         </div>
         <div className="sample-tray" style={{ gridTemplateColumns: `repeat(${Math.min(count, 6)}, 1fr)` }}>
@@ -978,11 +1095,11 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
             <button
               type="button"
               key={x}
-              className={selected[x] ? "tray-slot filled" : "tray-slot"}
-              aria-label={selected[x] ? `Retirer ${productByHandle.get(selected[x])?.name}` : "Emplacement libre"}
-              onClick={() => selected[x] && toggle(selected[x])}
+              className={chosen[x] ? "tray-slot filled" : "tray-slot"}
+              aria-label={chosen[x] ? `Retirer ${productByHandle.get(chosen[x])?.name}` : "Emplacement libre"}
+              onClick={() => chosen[x] && removeAt(x)}
             >
-              {selected[x] ? (
+              {chosen[x] ? (
                 <>
                   <i />
                   <span>{x + 1}</span>
@@ -1004,17 +1121,21 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
         <div className="sample-list">
           {list.length === 0 && <p className="orders-message">Aucun parfum ne correspond.</p>}
           {list.slice(0, 120).map((p) => {
-            const on = selected.includes(p.handle)
+            const times = chosen.filter((h) => h === p.handle).length
             return (
-              <article className={on ? "sample selected" : "sample"} key={p.handle} onClick={() => toggle(p.handle)}>
+              <article className={times ? "sample selected" : "sample"} key={p.handle} onClick={() => toggle(p.handle)}>
                 <img src={p.images[0]} alt="" loading="lazy" />
                 <div>
                   <span>{p.brand}</span>
                   <h3>{p.name}</h3>
-                  <p>{settings.coffret_sample_label || "Échantillon"}</p>
+                  <p>
+                    {format.sample_label || "Échantillon"}
+                    {supplementOf(p.handle) > 0 && ` · + ${euro(supplementOf(p.handle))}`}
+                    {times > 1 && ` · × ${times}`}
+                  </p>
                 </div>
-                <button type="button" aria-label={on ? "Retirer" : "Ajouter"}>
-                  <Icon name={on ? "check" : "plus"} />
+                <button type="button" aria-label={times ? "Retirer" : "Ajouter"}>
+                  <Icon name={times && !format.allow_duplicates ? "check" : "plus"} />
                 </button>
               </article>
             )
@@ -1023,20 +1144,13 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
         <div className="sticky-buy discovery-buy">
           <div>
             <span>
-              Coffret {count}
-              {settings.coffret_sample_label ? ` × ${settings.coffret_sample_label}` : ""}
+              {format.title} · {count}
+              {format.sample_label ? ` × ${format.sample_label}` : ""}
             </span>
-            <strong>{euro(Number(settings.coffret_price))}</strong>
+            <strong>{euro(total)}</strong>
           </div>
-          <Button
-            disabled={left !== 0}
-            icon="bag"
-            onClick={() => {
-              cart.add(BOX_HANDLE, selected.join(","))
-              go("cart")
-            }}
-          >
-            {left === 0 ? "Ajouter au panier" : `Encore ${left}`}
+          <Button disabled={left !== 0} icon="arrow" onClick={() => setStep("recap")}>
+            {left === 0 ? "Voir le récapitulatif" : `Encore ${left}`}
           </Button>
         </div>
       </main>
@@ -1057,13 +1171,14 @@ function Home({
 }) {
   const { unread } = useFeed()
   const { customerName, customer, loyalty, vip } = useOrders()
-  const { settings, experiences, launches, rewards } = useContent()
+  const { settings, experiences, launches, rewards, coffretFormats } = useContent()
   const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
   const experience = experiences[0]
   const launch = launches[0]
   const gift = giftAmounts(settings).length > 0
-  const boxOn = boxAvailable(settings)
+  const boxOn = boxAvailable(settings, coffretFormats)
+  const firstFormat = coffretFormats[0]
   const nextReward = loyalty
     ? rewards
         .filter((r) => r.points != null && r.points > loyalty.points)
@@ -1193,14 +1308,16 @@ function Home({
           {boxOn && (
             <button className="bento-tile bento-kit" onClick={() => go("discovery")}>
               <span className="eyebrow">SUR MESURE</span>
-              <h2>Composer mon {settings.coffret_title || "Discovery Set"}</h2>
+              <h2>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</h2>
               <span className="bento-vials" aria-hidden="true">
-                {Array.from({ length: Math.min(Number(settings.coffret_count) || 5, 6) }, (_, x) => (
+                {Array.from({ length: Math.min(firstFormat?.sample_count ?? 5, 6) }, (_, x) => (
                   <i key={x} />
                 ))}
               </span>
               <span className="bento-foot">
-                {settings.coffret_count} échantillons · {euro(Number(settings.coffret_price))}{" "}
+                {coffretFormats.length > 1
+                  ? `${coffretFormats.length} formats · dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
+                  : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}{" "}
                 <Icon name="arrow" size={15} />
               </span>
             </button>
@@ -1723,6 +1840,24 @@ function SearchSheet({
   )
 }
 
+// Concentration lisible à partir du type Shopify, quelle que soit sa casse
+function concentrationOf(p: CatalogueProduct) {
+  const t = (p.type ?? "").toLowerCase()
+  if (t.includes("extrait")) return "Extrait de parfum"
+  if (t.includes("eau de parfum")) return "Eau de parfum"
+  if (t.includes("eau de toilette")) return "Eau de toilette"
+  if (t.includes("eau de cologne")) return "Eau de cologne"
+  if (t.includes("huile")) return "Huile de parfum"
+  if (t.trim() === "parfum") return "Parfum"
+  return ""
+}
+
+// Format d'un flacon à partir de sa variante : « 100ml », « 100 ML » et « 100 ml » se regroupent
+function sizeOf(label: string) {
+  const match = label.replace(",", ".").match(/(\d+(?:\.\d+)?)\s*ml/i)
+  return match ? `${Number(match[1])} ml` : ""
+}
+
 function Shop({
   go,
   openProduct,
@@ -1744,18 +1879,26 @@ function Shop({
   const [maxPrice, setMaxPrice] = useState("")
   const [inStock, setInStock] = useState(false)
   const [sort, setSort] = useState("")
+  const [concentration, setConcentration] = useState("")
+  const [size, setSize] = useState("")
   const unfiltered = query ? searchProducts(query) : productsIn(collection)
   const familyOf = (p: CatalogueProduct) => p.family?.split(" ")[0] ?? ""
   const familyOptions = [...new Set(unfiltered.map(familyOf).filter(Boolean))].sort()
   const brandOptions = [...new Set(unfiltered.map((p) => p.brand).filter(Boolean))].sort()
-  const filtersActive = Boolean(family || brand || maxPrice || inStock || sort)
+  const concentrationOptions = [...new Set(unfiltered.map(concentrationOf).filter(Boolean))].sort()
+  const sizeOptions = [...new Set(unfiltered.flatMap((p) => p.variants.map((v) => sizeOf(v.label))).filter(Boolean))].sort(
+    (a, b) => parseFloat(a) - parseFloat(b),
+  )
+  const filtersActive = Boolean(family || brand || maxPrice || inStock || sort || concentration || size)
   const list = unfiltered
     .filter(
       (p) =>
         (!family || familyOf(p) === family) &&
         (!brand || p.brand === brand) &&
         (!maxPrice || p.price <= Number(maxPrice)) &&
-        (!inStock || p.available),
+        (!inStock || p.available) &&
+        (!concentration || concentrationOf(p) === concentration) &&
+        (!size || p.variants.some((v) => sizeOf(v.label) === size)),
     )
     .sort((a, b) =>
       sort === "asc" ? a.price - b.price : sort === "desc" ? b.price - a.price : 0,
@@ -1766,12 +1909,14 @@ function Shop({
     setMaxPrice("")
     setInStock(false)
     setSort("")
+    setConcentration("")
+    setSize("")
   }
-  const { experiences, settings: shopSettings } = useContent()
+  const { experiences, settings: shopSettings, coffretFormats: shopFormats } = useContent()
   const inserts = (query || filtersActive ? [] : shopInserts(collection, list)).filter(
     (i) =>
       (i.kind !== "gift" || giftAmounts(shopSettings).length > 0) &&
-      (i.kind !== "kit" || boxAvailable(shopSettings)) &&
+      (i.kind !== "kit" || boxAvailable(shopSettings, shopFormats)) &&
       (i.kind !== "experience" || (experiences.length > 0 && isOn(shopSettings.feature_experiences))),
   )
   const current = query
@@ -1912,6 +2057,28 @@ function Shop({
                 <select value={brand} onChange={(e) => setBrand(e.target.value)}>
                   <option value="">Toutes</option>
                   {brandOptions.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-row">
+                <span>Concentration</span>
+                <select value={concentration} onChange={(e) => setConcentration(e.target.value)}>
+                  <option value="">Toutes</option>
+                  {concentrationOptions.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="filter-row">
+                <span>Format</span>
+                <select value={size} onChange={(e) => setSize(e.target.value)}>
+                  <option value="">Tous</option>
+                  {sizeOptions.map((x) => (
                     <option key={x} value={x}>
                       {x}
                     </option>
@@ -2767,6 +2934,7 @@ function Product({
             </div>
           </section>
         )}
+        <ProductExtras product={product} go={go} />
         <div className="sticky-buy">
           <div>
             <span>{variant.label}</span>
@@ -2793,6 +2961,68 @@ function Product({
         </div>
       </main>
     </>
+  )
+}
+
+// Sous l'achat : être prévenu du retour en stock, ou choisir le parfum en échantillon dans un coffret
+function ProductExtras({ product, go }: { product: CatalogueProduct; go: (s: Screen) => void }) {
+  const { customer, stockAlerts } = useOrders()
+  const { settings, coffretFormats, productOverrides } = useContent()
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const soldOut = !product.variants.some((v) => v.available)
+  const watching = stockAlerts.includes(product.handle)
+  const sampleable =
+    boxAvailable(settings, coffretFormats) &&
+    product.available &&
+    /parfum|extrait|eau de/i.test(product.type ?? "") &&
+    !productOverrides.find((o) => o.handle === product.handle)?.coffret_excluded
+  if (!soldOut && !sampleable) return null
+  return (
+    <section className="product-extras">
+      {soldOut &&
+        (customer ? (
+          <Button
+            variant="outline"
+            icon={watching ? "check" : "bell"}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              setError(null)
+              try {
+                await toggleStockAlert(product.handle, product.name)
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "L’alerte n’a pas pu être enregistrée.")
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {watching ? "Vous serez prévenu de son retour" : "Me prévenir de son retour"}
+          </Button>
+        ) : (
+          <Button variant="outline" icon="bell" onClick={() => go("auth")}>
+            Se connecter pour être prévenu de son retour
+          </Button>
+        ))}
+      {sampleable && (
+        <button
+          className="product-sample"
+          onClick={() => {
+            discoveryDraft = [product.handle]
+            go("discovery")
+          }}
+        >
+          <Icon name="spark" size={16} />
+          <span>
+            <b>Le découvrir en échantillon</b>
+            <small>Ajoutez-le à un coffret découverte</small>
+          </span>
+          <Icon name="arrow" size={15} />
+        </button>
+      )}
+      {error && <p className="checkout-error">{error}</p>}
+    </section>
   )
 }
 
@@ -3920,8 +4150,10 @@ function BookingConfirmed({
         <div className="success-icon">
           <Icon name="check" size={30} />
         </div>
-        <span className="eyebrow">RÉSERVATION CONFIRMÉE</span>
-        <h1>À bientôt chez VANORA</h1>
+        <span className="eyebrow">
+          {booking.experience.requires_validation ? "DEMANDE ENVOYÉE" : "RÉSERVATION CONFIRMÉE"}
+        </span>
+        <h1>{booking.experience.requires_validation ? "VANORA vous confirme très vite" : "À bientôt chez VANORA"}</h1>
         <p>Notez bien votre numéro. Avec un compte, votre réservation et ses changements arrivent aussi dans vos notifications.</p>
         <article className="stone-ticket">
           <span>
@@ -3948,7 +4180,7 @@ function BookingConfirmed({
         </Button>
         {(settings.phone || settings.email) && (
           <p className="booking-change">
-            Pour déplacer ou annuler, contactez-nous :{" "}
+            Une question sur votre rendez-vous ? Contactez-nous :{" "}
             {settings.email && <a href={`mailto:${settings.email}`}>{settings.email}</a>}
             {settings.email && settings.phone && " · "}
             {settings.phone && <a href={`tel:${settings.phone}`}>{settings.phone}</a>}
@@ -6166,9 +6398,77 @@ function RefundRequest({ order }: { order: CustomerOrder }) {
 }
 
 const bookingStatusLabels = {
+  en_attente: "En attente de confirmation",
   confirmee: "Confirmée",
   annulee: "Annulée",
-  honoree: "Honorée",
+  honoree: "Réalisée",
+  absent: "Absence",
+}
+
+function BookingActions({ booking }: { booking: import("./backend").MyBooking }) {
+  const { slots } = useContent()
+  const [moving, setMoving] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const open = booking.status === "en_attente" || booking.status === "confirmee"
+  const deadline = new Date(booking.starts_at).getTime() - (booking.cancel_deadline_hours ?? 24) * 3600000
+  if (!open || !booking.email) return null
+  if (Date.now() >= deadline) {
+    return <small className="booking-deadline">Le délai pour modifier ou annuler en ligne est passé.</small>
+  }
+  const others = slots.filter(
+    (s) => s.experience_id === booking.experience_id && s.id !== booking.slot_id && s.remaining >= booking.participants,
+  )
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      await refreshOrders()
+      await refreshContent()
+      setMoving(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Le changement a échoué.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="booking-actions">
+      <small>
+        Modifiable jusqu’au {slotLongDate(new Date(deadline).toISOString())} à {slotTime(new Date(deadline).toISOString())}
+      </small>
+      {moving ? (
+        <div className="booking-move">
+          {others.length === 0 && <p>Aucun autre créneau disponible pour le moment.</p>}
+          {others.slice(0, 12).map((s) => (
+            <button key={s.id} disabled={busy} onClick={() => void run(() => rescheduleBookingByClient(booking.code, booking.email!, s.id))}>
+              {slotLongDate(s.starts_at)} à {slotTime(s.starts_at)}
+            </button>
+          ))}
+          <button className="inline-link" onClick={() => setMoving(false)}>
+            Garder mon créneau
+          </button>
+        </div>
+      ) : (
+        <div className="booking-buttons">
+          <Button variant="outline" disabled={busy} onClick={() => setMoving(true)}>
+            Déplacer
+          </Button>
+          <button
+            className="inline-link"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("Annuler cette réservation ?")) void run(() => cancelBookingByClient(booking.code, booking.email!))
+            }}
+          >
+            Annuler la réservation
+          </button>
+        </div>
+      )}
+      {error && <p className="checkout-error">{error}</p>}
+    </div>
+  )
 }
 
 function Reservations({ go }: { go: (s: Screen) => void }) {
@@ -6207,6 +6507,7 @@ function Reservations({ go }: { go: (s: Screen) => void }) {
             </p>
             {b.payment_note && <p>{b.payment_note}</p>}
             <small>Réservation {b.code}</small>
+            <BookingActions booking={b} />
           </article>
         ))}
         {bookings.length > 0 && (settings.email || settings.phone) && (

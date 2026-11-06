@@ -26,6 +26,9 @@ export type Experience = {
   image: string | null
   video?: string | null
   vip_only?: boolean
+  min_notice_hours?: number
+  cancel_deadline_hours?: number
+  requires_validation?: boolean
   max_participants: number
   position: number
   published: boolean
@@ -51,7 +54,8 @@ export type Booking = {
   email: string
   phone: string | null
   participants: number
-  status: "confirmee" | "annulee" | "honoree"
+  status: "en_attente" | "confirmee" | "annulee" | "honoree" | "absent"
+  source?: "app" | "telephone" | "boutique"
   note: string | null
   created_at: string
 }
@@ -195,6 +199,21 @@ export type ProductOverride = {
   sillage: number | null
   longevity: number | null
   featured_position?: number | null
+  coffret_supplement?: number | null
+  coffret_excluded?: boolean
+}
+export type CoffretFormat = {
+  id: string
+  title: string
+  sample_count: number
+  sample_label: string | null
+  price: number
+  description: string | null
+  image: string | null
+  collection: string | null
+  allow_duplicates: boolean
+  position: number
+  published: boolean
 }
 export type ProductPromotion = {
   handle: string
@@ -288,6 +307,8 @@ export type TableName =
   | "visual_overrides"
   | "favor_requests"
   | "event_tickets"
+  | "coffret_formats"
+  | "stock_alerts"
   | "gift_card_movements"
   | "reward_redemptions"
 
@@ -400,6 +421,7 @@ export type Content = {
   maisonOverrides: MaisonOverride[]
   promotions: ProductPromotion[]
   visualOverrides: VisualOverride[]
+  coffretFormats: CoffretFormat[]
 }
 let content: Content = {
   loaded: false,
@@ -414,6 +436,7 @@ let content: Content = {
   maisonOverrides: [],
   promotions: [],
   visualOverrides: [],
+  coffretFormats: [],
 }
 const listeners = new Set<() => void>()
 
@@ -459,7 +482,7 @@ export async function refreshContent() {
     return
   }
   try {
-    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides] =
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats] =
       await Promise.all([
         publicTable<Settings>("settings", "id"),
         publicTable<Experience>("experiences"),
@@ -478,6 +501,7 @@ export async function refreshContent() {
         publicTable<MaisonOverride>("maison_overrides", "handle").catch(() => []),
         publicTable<ProductPromotion>("product_promotions", "handle").catch(() => []),
         publicTable<VisualOverride>("visual_overrides", "key").catch(() => []),
+        publicTable<CoffretFormat>("coffret_formats").catch(() => []),
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
@@ -496,6 +520,7 @@ export async function refreshContent() {
       maisonOverrides,
       promotions,
       visualOverrides,
+      coffretFormats: byPosition(coffretFormats),
     }
   } catch (error) {
     console.warn("Contenus Vanora indisponibles", error)
@@ -538,6 +563,9 @@ const bookingMessages: Record<string, string> = {
   SORTIE_INDISPONIBLE: "Cette sortie n’est plus disponible.",
   TROP_DE_DEMANDES: "Trop de demandes pour le moment. Merci de réessayer plus tard.",
   VIP_REQUIS: "Ce rendez-vous est réservé aux membres du Cercle VANORA.",
+  DELAI_DEPASSE: "Le délai pour modifier cette réservation est dépassé. Contactez VANORA.",
+  RESERVATION_CLOSE: "Cette réservation ne peut plus être modifiée.",
+  RESERVATION_INTROUVABLE: "Réservation introuvable.",
   PAS_DE_FAVORIS: "Ajoutez d’abord des parfums à vos favoris.",
   CONNEXION_REQUISE: "Connectez-vous pour envoyer cette demande.",
   MESSAGE_INVALIDE: "Merci d’écrire un message.",
@@ -665,6 +693,10 @@ export type MyBooking = {
   duration_min: number | null
   location: string | null
   payment_note: string | null
+  slot_id?: string
+  experience_id?: string
+  cancel_deadline_hours?: number
+  email?: string | null
 }
 
 export async function fetchMyBookings(): Promise<MyBooking[]> {
@@ -875,6 +907,33 @@ export async function cancelVipTicket(id: string) {
   if (error) throw new Error(vipError(error.message))
 }
 
+export async function cancelBookingByClient(code: string, email: string) {
+  if (!supabase) throw new Error(bookingMessages.CRENEAU_INDISPONIBLE)
+  const { error } = await supabase.rpc("cancel_booking", { p_code: code, p_email: email })
+  if (error) throw new Error(friendly(error.message))
+}
+
+export async function rescheduleBookingByClient(code: string, email: string, slotId: string) {
+  if (!supabase) throw new Error(bookingMessages.CRENEAU_INDISPONIBLE)
+  const { error } = await supabase.rpc("reschedule_booking", { p_code: code, p_email: email, p_slot: slotId })
+  if (error) throw new Error(friendly(error.message))
+}
+
+export async function fetchMyStockAlerts(): Promise<string[]> {
+  if (!supabase) return []
+  const { data, error } = await supabase.from("stock_alerts").select("handle")
+  if (error) throw new Error(error.message)
+  return (data as { handle: string }[]).map((r) => r.handle)
+}
+
+export async function setStockAlert(userId: string, handle: string, title: string, on: boolean) {
+  if (!supabase) return
+  const { error } = on
+    ? await supabase.from("stock_alerts").upsert({ user_id: userId, handle, title }, { ignoreDuplicates: true })
+    : await supabase.from("stock_alerts").delete().eq("user_id", userId).eq("handle", handle)
+  if (error) throw new Error("L’alerte n’a pas pu être enregistrée. Merci de réessayer.")
+}
+
 export async function requestFavor(message: string, products: { handle: string; title: string }[]) {
   if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
   const { error } = await supabase.rpc("request_favor", { p_message: message, p_products: products })
@@ -942,6 +1001,9 @@ const adminMessages: Record<string, string> = {
   ACCES_REFUSE: "Ce compte n’a pas accès à l’administration.",
   COMPTE_INTROUVABLE: "Aucun compte avec cet e-mail : la personne doit d’abord créer son compte dans l’app.",
   RETRAIT_DE_SOI: "Vous ne pouvez pas vous retirer vous-même de l’équipe.",
+  COMPLET: "Ce créneau n’a plus assez de places.",
+  CRENEAU_INDISPONIBLE: "Ce créneau n’existe plus.",
+  RESERVATION_INVALIDE: "Indiquez au moins un nom et un nombre de personnes.",
   MESSAGE_INVALIDE: "Indiquez au moins un titre.",
 }
 
@@ -995,6 +1057,27 @@ export type AdminCustomer = {
 }
 export type TeamMember = { user_id: string; email: string; created_at: string; is_me: boolean }
 
+export const adminCreateBooking = (input: {
+  slotId: string
+  name: string
+  email: string
+  phone: string
+  participants: number
+  note: string
+  source: "telephone" | "boutique"
+}) =>
+  adminCall<string>("admin_create_booking", {
+    p_slot: input.slotId,
+    p_name: input.name,
+    p_email: input.email,
+    p_phone: input.phone,
+    p_participants: input.participants,
+    p_note: input.note,
+    p_source: input.source,
+  })
+export const adminMoveBooking = (id: string, slotId: string) =>
+  adminCall<void>("admin_move_booking", { p_id: id, p_slot: slotId })
+export const adminNotifyRestock = (handle: string) => adminCall<number>("admin_notify_restock", { p_handle: handle })
 export const adminSetVip = (userId: string, status: "vip" | "non_vip" | null) =>
   adminCall<void>("admin_set_vip", { p_user: userId, p_status: status })
 export const adminAnswerFavor = (id: string, reply: string) =>

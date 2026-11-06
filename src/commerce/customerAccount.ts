@@ -10,6 +10,8 @@ import {
   fetchMyGiftCards,
   fetchMyLaunchAlerts,
   fetchMyTickets,
+  fetchMyStockAlerts,
+  setStockAlert,
   fetchMyVip,
   refreshContent,
   type EventTicket,
@@ -70,6 +72,7 @@ export type OrdersState = {
   launchAlerts: string[]
   vip: VipStatus | null
   tickets: EventTicket[]
+  stockAlerts: string[]
   inbox: NotificationRow[]
   // Fil du compte indisponible : le suivi se calcule alors à partir des commandes
   inboxReady: boolean
@@ -115,6 +118,7 @@ let state: OrdersState = {
   launchAlerts: [],
   vip: null,
   tickets: [],
+  stockAlerts: [],
   inbox: [],
   inboxReady: false,
   liveNotification: null,
@@ -303,6 +307,16 @@ export function rememberGiftPurchase(checkoutId: string, email: string) {
   }
 }
 
+// Alerte de retour en stock : rattachée au compte, le client est prévenu par notification
+export async function toggleStockAlert(handle: string, title: string) {
+  const { data } = (await supabase?.auth.getUser()) ?? { data: { user: null } }
+  const user = data.user
+  if (!user) throw new Error("Connectez-vous pour être prévenu.")
+  const on = !state.stockAlerts.includes(handle)
+  await setStockAlert(user.id, handle, title, on)
+  setOrdersState({ stockAlerts: on ? [...state.stockAlerts, handle] : state.stockAlerts.filter((h) => h !== handle) })
+}
+
 export async function sendFavorRequest(message: string, products: { handle: string; title: string }[]) {
   await requestFavor(message, products)
   await refreshInbox()
@@ -335,6 +349,12 @@ export async function refreshOrders() {
       },
       () => undefined,
     )
+    fetchMyStockAlerts().then(
+      (stockAlerts) => {
+        if (!accountChanged(who)) setOrdersState({ stockAlerts })
+      },
+      () => undefined,
+    )
     Promise.all([fetchMyVip(), fetchMyTickets()]).then(
       ([vip, tickets]) => {
         if (!accountChanged(who)) setOrdersState({ vip, tickets })
@@ -350,7 +370,7 @@ export async function refreshOrders() {
       },
     )
   } else {
-    setOrdersState({ loyalty: null, launchAlerts: [], vip: null, tickets: [] })
+    setOrdersState({ loyalty: null, launchAlerts: [], vip: null, tickets: [], stockAlerts: [] })
   }
   const [mine, ...guests] = await Promise.allSettled([
     state.customer ? fetchMyOrders() : Promise.resolve([]),

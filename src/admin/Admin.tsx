@@ -18,6 +18,9 @@ import {
   adminNotifyLaunch,
   adminSendMessage,
   adminSetVip,
+  adminCreateBooking,
+  adminMoveBooking,
+  adminNotifyRestock,
   deleteNotification,
   fetchNotifications,
   readNotifications,
@@ -122,6 +125,19 @@ const sections: Record<string, Section> = {
       },
       { key: "max_participants", label: "Participants maximum par réservation", type: "number", required: true },
       { key: "vip_only", label: "Réservée aux membres du Cercle", type: "bool" },
+      {
+        key: "min_notice_hours",
+        label: "Délai minimal de réservation (heures)",
+        type: "number",
+        help: "Par exemple 24 : on ne peut plus réserver un créneau qui commence dans moins de 24 h.",
+      },
+      {
+        key: "cancel_deadline_hours",
+        label: "Annulation ou déplacement possible jusqu’à (heures avant)",
+        type: "number",
+        help: "Au-delà, le client doit vous contacter.",
+      },
+      { key: "requires_validation", label: "Valider chaque réservation à la main", type: "bool" },
       position,
       published,
     ],
@@ -254,6 +270,34 @@ const sections: Record<string, Section> = {
   },
 }
 
+const coffretSection: Section = {
+  table: "coffret_formats",
+  title: "Coffrets",
+  intro: "Les formats de coffret découverte proposés aux clients. Les suppléments et exclusions se règlent parfum par parfum dans « Produits ».",
+  singular: "un format",
+  defaults: { published: true, position: 0, sample_count: 5, allow_duplicates: false },
+  summary: (r) => String(r.title),
+  detail: (r) => [`${r.sample_count} échantillons`, r.sample_label, r.price != null && `${r.price} €`].filter(Boolean).join(" · "),
+  fields: [
+    { key: "title", label: "Nom du format", required: true, help: "Par exemple : Discovery Set 5 ou Grand coffret 10" },
+    { key: "sample_count", label: "Nombre d’échantillons", type: "number", required: true },
+    { key: "sample_label", label: "Contenance d’un échantillon", help: "Par exemple : 1,5 ml" },
+    { key: "price", label: "Prix du coffret (€)", type: "number", required: true },
+    {
+      key: "collection",
+      label: "Parfums proposés",
+      type: "select",
+      options: catalogue.collections.map((c) => ({ value: c.handle, label: c.handle })),
+      help: "Vide : tous les parfums disponibles.",
+    },
+    { key: "allow_duplicates", label: "Autoriser plusieurs fois le même parfum", type: "bool" },
+    { key: "description", label: "Texte de présentation", type: "textarea" },
+    { key: "image", label: "Photo", type: "image" },
+    { key: "position", label: "Ordre d’affichage", type: "number" },
+    { key: "published", label: "Proposé dans l’app", type: "bool" },
+  ],
+}
+
 const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
   "La boutique": {
     intro: "Les coordonnées affichées dans l’app et utilisées pour le retrait en boutique.",
@@ -349,22 +393,9 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
     ],
   },
   "Coffret découverte": {
-    intro: "Le coffret que le client compose lui-même. Vanora prépare les échantillons à la réception de la commande.",
+    intro: "Activation générale et livraison. Les formats, prix et nombres d’échantillons se règlent dans « Coffrets ».",
     fields: [
       { key: "coffret_enabled", label: "Proposer le coffret dans l’app", type: "bool" },
-      { key: "coffret_title", label: "Nom du coffret", help: "Par exemple : Discovery Set" },
-      { key: "coffret_price", label: "Prix (€)", type: "number" },
-      { key: "coffret_count", label: "Nombre d’échantillons", type: "number" },
-      { key: "coffret_sample_label", label: "Contenance d’un échantillon", help: "Par exemple : 1,5 ml" },
-      {
-        key: "coffret_collection",
-        label: "Parfums proposés",
-        type: "select",
-        options: catalogue.collections.map((c) => ({ value: c.handle, label: c.handle })),
-        help: "Vide : tous les parfums disponibles.",
-      },
-      { key: "coffret_description", label: "Texte de présentation", type: "textarea" },
-      { key: "coffret_image", label: "Photo dans le panier", type: "image" },
       {
         key: "coffret_shipping_price",
         label: "Livraison d’un coffret seul (€)",
@@ -971,75 +1002,381 @@ function Slots({ open }: { open: (tab: string) => void }) {
 }
 
 const statusLabels: Record<Booking["status"], string> = {
+  en_attente: "À valider",
   confirmee: "Confirmée",
+  honoree: "Réalisée",
+  absent: "Absent",
   annulee: "Annulée",
-  honoree: "Honorée",
+}
+
+const sourceLabels = { app: "App", telephone: "Téléphone", boutique: "Boutique" }
+
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString("fr-CA")
+const startOfWeek = (d: Date) => {
+  const x = new Date(d)
+  x.setHours(0, 0, 0, 0)
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7))
+  return x
+}
+
+function NewBooking({
+  slots,
+  title,
+  onDone,
+  onCancel,
+}: {
+  slots: Slot[]
+  title: (id: string) => string
+  onDone: (code: string) => Promise<void>
+  onCancel: () => void
+}) {
+  const upcoming = slots
+    .filter((s) => s.starts_at > new Date(Date.now() - 3600000).toISOString())
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  const [slotId, setSlotId] = useState(upcoming[0]?.id ?? "")
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const [phone, setPhone] = useState("")
+  const [participants, setParticipants] = useState(1)
+  const [note, setNote] = useState("")
+  const [source, setSource] = useState<"telephone" | "boutique">("telephone")
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  return (
+    <form
+      className="adm-panel adm-form"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setBusy(true)
+        setError(null)
+        try {
+          await onDone(await adminCreateBooking({ slotId, name, email, phone, participants, note, source }))
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "La réservation a échoué.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <h2>Nouveau rendez-vous</h2>
+      <label className="adm-field">
+        <span>Créneau</span>
+        <select required value={slotId} onChange={(e) => setSlotId(e.target.value)}>
+          {upcoming.map((s) => (
+            <option key={s.id} value={s.id}>
+              {dateTime(s.starts_at)} · {title(s.experience_id)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="adm-field">
+        <span>Pris</span>
+        <select value={source} onChange={(e) => setSource(e.target.value as "telephone" | "boutique")}>
+          <option value="telephone">Par téléphone</option>
+          <option value="boutique">En boutique</option>
+        </select>
+      </label>
+      <label className="adm-field">
+        <span>Nom du client</span>
+        <input required value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="adm-field">
+        <span>Téléphone</span>
+        <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+      </label>
+      <label className="adm-field">
+        <span>E-mail (facultatif)</span>
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <small>S’il a un compte avec cet e-mail, le rendez-vous apparaît dans son app.</small>
+      </label>
+      <label className="adm-field">
+        <span>Nombre de personnes</span>
+        <input type="number" min="1" required value={participants} onChange={(e) => setParticipants(Number(e.target.value))} />
+      </label>
+      <label className="adm-field">
+        <span>Note interne (facultatif)</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-actions">
+        <button className="adm-primary" disabled={busy || !slotId}>
+          {busy ? "Enregistrement…" : "Enregistrer le rendez-vous"}
+        </button>
+        <button type="button" className="adm-secondary" onClick={onCancel}>
+          Annuler
+        </button>
+      </div>
+    </form>
+  )
 }
 
 function Bookings() {
   const bookings = useRows<Booking>("bookings")
   const slots = useRows<Slot>("slots")
   const experiences = useRows<Experience>("experiences")
+  const [view, setView] = useState<"jour" | "semaine" | "liste">("jour")
+  const [day, setDay] = useState(() => new Date())
+  const [experienceFilter, setExperienceFilter] = useState("")
+  const [statusFilter, setStatusFilter] = useState("")
+  const [creating, setCreating] = useState(false)
+  const [moving, setMoving] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const slotOf = (b: Booking) => slots.rows?.find((s) => s.id === b.slot_id)
-  const list = [...(bookings.rows ?? [])].sort((a, b) =>
-    (slotOf(b)?.starts_at ?? "").localeCompare(slotOf(a)?.starts_at ?? ""),
-  )
-  const setStatus = async (booking: Booking, status: Booking["status"]) => {
-    await adminSave("bookings", { ...booking, status })
-    await bookings.reload()
+  const title = (id: string) => experiences.rows?.find((e) => e.id === id)?.title ?? "Expérience supprimée"
+  const reload = async () => {
+    await Promise.all([bookings.reload(), slots.reload()])
   }
+  const shift = (step: number) =>
+    setDay((d) => {
+      const x = new Date(d)
+      x.setDate(x.getDate() + step * (view === "semaine" ? 7 : 1))
+      return x
+    })
+  const weekStart = startOfWeek(day)
+  const weekDaysList = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(weekStart)
+    d.setDate(d.getDate() + i)
+    return d
+  })
+  const visible = [...(bookings.rows ?? [])]
+    .filter((b) => {
+      const slot = slotOf(b)
+      if (!slot) return false
+      if (experienceFilter && slot.experience_id !== experienceFilter) return false
+      if (statusFilter && b.status !== statusFilter) return false
+      if (view === "jour") return dayKey(slot.starts_at) === dayKey(day.toISOString())
+      if (view === "semaine") return weekDaysList.some((d) => dayKey(d.toISOString()) === dayKey(slot.starts_at))
+      return true
+    })
+    .sort((a, b) => (slotOf(a)?.starts_at ?? "").localeCompare(slotOf(b)?.starts_at ?? ""))
+  const setStatus = async (booking: Booking, status: Booking["status"]) => {
+    setError(null)
+    try {
+      await adminSave("bookings", { id: booking.id, status })
+      await reload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Le statut n’a pas été enregistré.")
+    }
+  }
+  if (creating) {
+    return (
+      <NewBooking
+        slots={slots.rows ?? []}
+        title={title}
+        onCancel={() => setCreating(false)}
+        onDone={async (code) => {
+          await reload()
+          setCreating(false)
+          setMessage(`Rendez-vous ${code} enregistré.`)
+        }}
+      />
+    )
+  }
+  const row = (b: Booking) => {
+    const slot = slotOf(b)!
+    const sameExperience = (slots.rows ?? [])
+      .filter((s) => s.experience_id === slot.experience_id && s.id !== slot.id && s.starts_at > new Date().toISOString())
+      .sort((x, y) => x.starts_at.localeCompare(y.starts_at))
+    return (
+      <article key={b.id} className={`adm-booking is-${b.status}`}>
+        <div className="adm-booking-time">
+          <b>{new Date(slot.starts_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</b>
+          {view !== "jour" && <small>{new Date(slot.starts_at).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}</small>}
+        </div>
+        <div className="adm-booking-main">
+          <b>
+            {b.name} · {b.participants} pers.
+          </b>
+          <small>
+            {title(slot.experience_id)} · {b.code} · {sourceLabels[b.source ?? "app"]}
+          </small>
+          <small>
+            {b.email && <a href={`mailto:${b.email}`}>{b.email}</a>}
+            {b.email && b.phone && " · "}
+            {b.phone && <a href={`tel:${b.phone}`}>{b.phone}</a>}
+          </small>
+          {b.note && <small>Note : {b.note}</small>}
+          {moving === b.id && (
+            <select
+              aria-label="Nouveau créneau"
+              defaultValue=""
+              onChange={async (e) => {
+                if (!e.target.value) return
+                setError(null)
+                try {
+                  await adminMoveBooking(b.id, e.target.value)
+                  await reload()
+                  setMoving(null)
+                  setMessage("Rendez-vous déplacé. Le client est prévenu dans l’app.")
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Le déplacement a échoué.")
+                }
+              }}
+            >
+              <option value="">Choisir le nouveau créneau</option>
+              {sameExperience.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {dateTime(s.starts_at)}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="adm-booking-side">
+          <select
+            aria-label={`Statut de la réservation ${b.code}`}
+            value={b.status}
+            onChange={(e) => void setStatus(b, e.target.value as Booking["status"])}
+          >
+            {Object.entries(statusLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {(b.status === "confirmee" || b.status === "en_attente") && (
+            <button className="adm-link" onClick={() => setMoving(moving === b.id ? null : b.id)}>
+              {moving === b.id ? "Fermer" : "Déplacer"}
+            </button>
+          )}
+        </div>
+      </article>
+    )
+  }
+  const pending = (bookings.rows ?? []).filter((b) => b.status === "en_attente").length
   return (
-    <div className="adm-panel adm-table-wrap">
-      {list.length === 0 && <p className="adm-empty">Aucune réservation pour le moment.</p>}
-      {list.length > 0 && (
-        <table className="adm-table">
-          <thead>
-            <tr>
-              <th>Rendez-vous</th>
-              <th>Client</th>
-              <th>Pers.</th>
-              <th>Statut</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((b) => {
-              const slot = slotOf(b)
-              return (
-                <tr key={b.id} className={b.status === "annulee" ? "is-cancelled" : ""}>
-                  <td>
-                    <b>{slot ? dateTime(slot.starts_at) : "—"}</b>
-                    <small>
-                      {experiences.rows?.find((e) => e.id === slot?.experience_id)?.title} · {b.code}
-                    </small>
-                  </td>
-                  <td>
-                    <b>{b.name}</b>
-                    <small>
-                      <a href={`mailto:${b.email}`}>{b.email}</a>
-                      {b.phone && ` · ${b.phone}`}
-                    </small>
-                  </td>
-                  <td>{b.participants}</td>
-                  <td>
-                    <select
-                      aria-label={`Statut de la réservation ${b.code}`}
-                      value={b.status}
-                      onChange={(e) => void setStatus(b, e.target.value as Booking["status"])}
-                    >
-                      {Object.entries(statusLabels).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+    <>
+      <div className="adm-head">
+        <p>
+          L’agenda des rendez-vous.{pending > 0 && <b> {pending} demande{pending > 1 ? "s" : ""} à valider.</b>}
+        </p>
+        <button className="adm-primary" onClick={() => setCreating(true)}>
+          Nouveau rendez-vous
+        </button>
+      </div>
+      {message && <p className="adm-ok">{message}</p>}
+      {(error || bookings.error) && <p className="adm-error">{error ?? bookings.error}</p>}
+      <div className="adm-panel adm-agenda-bar">
+        <div className="adm-views">
+          {(["jour", "semaine", "liste"] as const).map((v) => (
+            <button key={v} className={view === v ? "is-on" : ""} onClick={() => setView(v)}>
+              {v === "jour" ? "Jour" : v === "semaine" ? "Semaine" : "Liste"}
+            </button>
+          ))}
+        </div>
+        {view !== "liste" && (
+          <div className="adm-date-nav">
+            <button aria-label="Précédent" onClick={() => shift(-1)}>
+              ‹
+            </button>
+            <b>
+              {view === "jour"
+                ? day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })
+                : `Semaine du ${weekStart.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`}
+            </b>
+            <button aria-label="Suivant" onClick={() => shift(1)}>
+              ›
+            </button>
+            <button className="adm-link" onClick={() => setDay(new Date())}>
+              Aujourd’hui
+            </button>
+          </div>
+        )}
+        <div className="adm-filters">
+          <select aria-label="Expérience" value={experienceFilter} onChange={(e) => setExperienceFilter(e.target.value)}>
+            <option value="">Toutes les expériences</option>
+            {(experiences.rows ?? []).map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.title}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Statut" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="">Tous les statuts</option>
+            {Object.entries(statusLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {view === "semaine" ? (
+        weekDaysList.map((d) => {
+          const list = visible.filter((b) => dayKey(slotOf(b)!.starts_at) === dayKey(d.toISOString()))
+          return (
+            <section key={d.toISOString()} className="adm-panel adm-agenda-day">
+              <h2>{d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</h2>
+              {list.length === 0 ? <p className="adm-empty">Aucun rendez-vous.</p> : list.map(row)}
+            </section>
+          )
+        })
+      ) : (
+        <div className="adm-panel adm-agenda-day">
+          {visible.length === 0 ? <p className="adm-empty">Aucun rendez-vous.</p> : visible.map(row)}
+        </div>
       )}
-    </div>
+    </>
+  )
+}
+
+function StockAlerts() {
+  useCatalogueVersion()
+  const alerts = useRows<{ user_id: string; handle: string; title: string | null; created_at: string }>("stock_alerts")
+  const [busy, setBusy] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const groups = [...new Set((alerts.rows ?? []).map((a) => a.handle))].map((handle) => {
+    const rows = (alerts.rows ?? []).filter((a) => a.handle === handle)
+    const product = productByHandle.get(handle)
+    return { handle, count: rows.length, title: product?.name ?? rows[0].title ?? handle, back: Boolean(product?.available) }
+  })
+  groups.sort((a, b) => Number(b.back) - Number(a.back) || b.count - a.count)
+  return (
+    <>
+      <p className="adm-intro">
+        Les clients qui attendent le retour d’un parfum épuisé. Quand il revient en stock dans Shopify, prévenez-les : ils
+        reçoivent une notification qui ouvre le parfum, puis l’alerte se ferme.
+      </p>
+      {message && <p className="adm-ok">{message}</p>}
+      {(error || alerts.error) && <p className="adm-error">{error ?? alerts.error}</p>}
+      <div className="adm-panel adm-list">
+        {groups.length === 0 && <p className="adm-empty">Aucune alerte pour le moment.</p>}
+        {groups.map((g) => (
+          <div key={g.handle} className="adm-row">
+            <span>
+              <b>{g.title}</b>
+              <small>
+                {g.count} client{g.count > 1 ? "s" : ""} en attente · {g.back ? "de nouveau en stock" : "toujours épuisé"}
+              </small>
+            </span>
+            <div className="adm-actions">
+              <button
+                className={g.back ? "adm-primary" : "adm-secondary"}
+                disabled={busy !== null}
+                onClick={async () => {
+                  if (!g.back && !window.confirm("Ce parfum semble encore épuisé. Prévenir quand même ?")) return
+                  setBusy(g.handle)
+                  setError(null)
+                  try {
+                    const n = await adminNotifyRestock(g.handle)
+                    setMessage(`${n} client${n > 1 ? "s" : ""} prévenu${n > 1 ? "s" : ""}.`)
+                    await alerts.reload()
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "L’envoi a échoué.")
+                  } finally {
+                    setBusy(null)
+                  }
+                }}
+              >
+                {busy === g.handle ? "Envoi…" : "Prévenir"}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -1772,6 +2109,13 @@ function Products() {
     const current = (value: unknown) => (value ? `Actuellement : ${value}` : "Vide pour l’instant.")
     const fields: Field[] = [
       { key: "hidden", label: "Masquer ce produit dans l’app", type: "bool" },
+      {
+        key: "coffret_supplement",
+        label: "Supplément dans un coffret (€)",
+        type: "number",
+        help: "Ajouté au prix du coffret quand ce parfum y est choisi. Vide : sans supplément.",
+      },
+      { key: "coffret_excluded", label: "Ne pas proposer ce parfum en échantillon", type: "bool" },
       {
         key: "featured_position",
         label: "Position sur l’accueil",
@@ -2562,7 +2906,7 @@ function Dashboard({ open }: { open: (tab: string) => void }) {
   const now = new Date()
   const today = now.toDateString()
   const iso = now.toISOString()
-  const active = (bookings.rows ?? []).filter((b) => b.status === "confirmee")
+  const active = (bookings.rows ?? []).filter((b) => b.status === "confirmee" || b.status === "en_attente")
   const slotOf = (b: Booking) => slots.rows?.find((s) => s.id === b.slot_id)
   const todayList = active.filter((b) => {
     const slot = slotOf(b)
@@ -2782,7 +3126,7 @@ function TeamNotifications({
 
 const menu: { title: string; tabs: string[] }[] = [
   { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
-  { title: "Catalogue", tabs: ["Produits", "Maisons", "Shopify"] },
+  { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Shopify"] },
   { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
   { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
   {
@@ -2888,6 +3232,8 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Créneaux" && <Slots open={setTab} />}
         {tab === "Promotions" && <Promotions />}
         {tab === "Participants" && <Participants />}
+        {tab === "Alertes de stock" && <StockAlerts />}
+        {tab === "Coffrets" && <Collection key="coffrets" section={coffretSection} />}
         {tab === "Demandes de faveur" && <Favors open={setTab} />}
         {tab === "Films et visuels" && <Visuals />}
         {tab === "Alertes sorties" && <Alerts />}

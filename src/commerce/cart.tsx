@@ -127,7 +127,7 @@ function readStored(): CartEntry[] {
 function useCartState() {
   const [entries, setEntries] = useState<CartEntry[]>(readStored)
   const catalogueVersion = useCatalogueVersion()
-  const { settings } = useContent()
+  const { settings, coffretFormats, productOverrides } = useContent()
   useEffect(() => {
     currentEntries = entries
     try {
@@ -152,23 +152,29 @@ function useCartState() {
   return useMemo(() => {
     const lines = entries.flatMap((entry) => {
       if (entry.handle === BOX_HANDLE) {
-        const price = Number(settings.coffret_price)
-        if (!settings.coffret_enabled || !price) return []
-        const names = entry.variant
-          .split(",")
-          .map((h) => productByHandle.get(h)?.name)
-          .filter(Boolean)
+        const [formatId, list] = entry.variant.includes("|")
+          ? entry.variant.split("|")
+          : [coffretFormats[0]?.id, entry.variant]
+        const format = coffretFormats.find((f) => f.id === formatId)
+        if (!settings.coffret_enabled || !format) return []
+        const handles = (list ?? "").split(",").filter(Boolean)
+        const supplements = handles.reduce(
+          (sum, h) => sum + Number(productOverrides.find((o) => o.handle === h)?.coffret_supplement ?? 0),
+          0,
+        )
+        const price = Math.round((Number(format.price) + supplements) * 100) / 100
+        const names = handles.map((h) => productByHandle.get(h)?.name).filter(Boolean)
         return [
           {
             ...entry,
             product: {
               handle: BOX_HANDLE,
-              name: settings.coffret_title || "Discovery Set",
+              name: format.title,
               brand: "VANORA",
               type: names.join(", "),
-              images: [settings.coffret_image || "/vanora/editorial/travertin.jpg"],
+              images: [format.image || "/vanora/editorial/travertin.jpg"],
             } as unknown as NonNullable<ReturnType<typeof productByHandle.get>>,
-            available: names.length === entry.variant.split(",").length,
+            available: names.length === handles.length,
             price,
             compareAt: null,
             total: price * entry.quantity,
@@ -216,7 +222,7 @@ function useCartState() {
         )
       },
     }
-  }, [entries, catalogueVersion, settings])
+  }, [entries, catalogueVersion, settings, coffretFormats, productOverrides])
 }
 
 type Cart = ReturnType<typeof useCartState>
