@@ -6,6 +6,7 @@ import {
   type LiveProduct,
 } from "./mergeCatalogue"
 import { shopifyConfigured, storefront } from "./shopify"
+import { readCache, writeCache } from "./localCache"
 import type { MaisonOverride, ProductOverride, ProductPromotion } from "../backend"
 
 type CatalogueData = typeof catalogue
@@ -184,8 +185,10 @@ async function load() {
   if (!shopifyConfigured || loading) return
   loading = true
   try {
-    apply(await fetchAll())
+    const live = await fetchAll()
+    apply(live)
     lastLoad = Date.now()
+    writeCache(CACHE, live)
   } catch (error) {
     console.warn("Catalogue Shopify indisponible, catalogue embarqué conservé.", error)
   } finally {
@@ -193,7 +196,19 @@ async function load() {
   }
 }
 
+// Dernier catalogue reçu de Shopify, gardé sur l'appareil (30 jours au plus)
+const CACHE = "catalogue.v1"
+
 export function startLiveCatalogue() {
+  // Ouverture immédiate avec les derniers prix et stocks connus, avant même la réponse du réseau
+  const cached = shopifyConfigured ? readCache<LiveProduct[]>(CACHE, 30 * 24 * 3600 * 1000) : null
+  if (cached?.length) {
+    try {
+      apply(cached)
+    } catch (error) {
+      console.warn("Cache du catalogue ignoré.", error)
+    }
+  }
   void load()
   // Au retour sur l'app, les changements faits dans Shopify s'affichent sans republier
   document.addEventListener("visibilitychange", () => {

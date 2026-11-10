@@ -1,3 +1,4 @@
+import { readCache, writeCache } from "../commerce/localCache"
 import { useSyncExternalStore } from "react"
 import { createClient } from "@supabase/supabase-js"
 import { journal, type JournalArticle, type JournalBlock } from "../data/journal"
@@ -505,6 +506,7 @@ export async function refreshContent() {
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
+    cachedArticles = byPosition(articles)
     content = {
       loaded: true,
       settings: settings[0] ?? {},
@@ -522,11 +524,29 @@ export async function refreshContent() {
       visualOverrides,
       coffretFormats: byPosition(coffretFormats),
     }
+    // Gardé sur l'appareil : la prochaine ouverture affiche ces contenus sans attendre le réseau
+    if (backendMode !== "local") writeCache(CONTENT_CACHE, { content, articles: cachedArticles })
   } catch (error) {
     console.warn("Contenus Vanora indisponibles", error)
     content = { ...content, loaded: true }
   }
   listeners.forEach((l) => l())
+}
+
+const CONTENT_CACHE = "content.v1"
+let cachedArticles: ArticleRow[] = []
+
+// Contenus publics de la dernière visite (7 jours au plus), remplacés dès que la base répond
+function restoreContent() {
+  if (backendMode === "local" || backendMode === "none") return
+  const cached = readCache<{ content: Content; articles: ArticleRow[] }>(CONTENT_CACHE, 7 * 24 * 3600 * 1000)
+  if (!cached?.content) return
+  try {
+    applyArticles(cached.articles ?? [])
+    content = { ...content, ...cached.content, loaded: true }
+  } catch (error) {
+    console.warn("Cache des contenus ignoré.", error)
+  }
 }
 
 export function useContent() {
@@ -546,6 +566,7 @@ export function startContent() {
     lastLoad = Date.now()
     void refreshContent()
   }
+  restoreContent()
   load()
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && Date.now() - lastLoad > REFRESH_AFTER) load()

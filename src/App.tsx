@@ -3,6 +3,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -12,7 +13,7 @@ import {
 
 type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery"
 
-type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings"
+type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings" | "share"
 
 // Export Shopify VANORA du 29/10/2026 (instantané : prix et stocks à resynchroniser)
 import catalogue from "./data/catalogue.json"
@@ -112,6 +113,16 @@ import {
   type CatalogueProduct,
 } from "./commerce/liveCatalogue"
 import { createCheckoutUrl, shopifyConfigured } from "./commerce/shopify"
+import { App as NativeApp } from "@capacitor/app"
+import { rememberViewed, useRecentlyViewed } from "./commerce/localCache"
+import {
+  flyToCart,
+  screenTransition,
+  sizedImage,
+  startReveals,
+  warmImage,
+  type NavDirection,
+} from "./motion"
 
 
 const photos = {
@@ -125,6 +136,9 @@ const photos = {
 
 // Ouvre la recherche depuis n'importe quel en-tête
 const SearchContext = createContext<() => void>(() => {})
+
+// Retour : revient à l'écran d'où l'on vient (avec sa position), sinon à l'écran proposé
+const NavContext = createContext<(fallback: () => void) => void>((fallback) => fallback())
 
 function normalize(text: string) {
   return text
@@ -338,6 +352,12 @@ function Icon({ name, size = 20 }: { name: IconName, size?: number }) {
       </>
     ),
     chevron: <path d="m9 5 7 7-7 7" />,
+    share: (
+      <>
+        <path d="M12 15V3.5M8 7l4-4 4 4" />
+        <path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" />
+      </>
+    ),
     scan: (
       <>
         <path d="M8 3H4a1 1 0 0 0-1 1v4M16 3h4a1 1 0 0 1 1 1v4M8 21H4a1 1 0 0 1-1-1v-4M16 21h4a1 1 0 0 0 1-1v-4" />
@@ -414,7 +434,11 @@ function IconButton({
       aria-label={label}
     >
       <Icon name={icon} />
-      {badge && <span className="badge">{badge}</span>}
+      {badge && (
+        <span className="badge" key={badge}>
+          {badge}
+        </span>
+      )}
     </button>
   )
 }
@@ -429,6 +453,12 @@ function FavoriteButton({ handle }: { handle: string }) {
       aria-pressed={on}
       onClick={(e) => {
         e.stopPropagation()
+        tapFeedback()
+        if (!on)
+          e.currentTarget.animate(
+            [{ transform: "scale(1)" }, { transform: "scale(1.32)" }, { transform: "scale(.94)" }, { transform: "scale(1)" }],
+            { duration: 460, easing: "cubic-bezier(.3,.7,.2,1)" },
+          )
         toggleFavorite(handle)
       }}
     >
@@ -440,21 +470,29 @@ function FavoriteButton({ handle }: { handle: string }) {
 function Header({
   title,
   onBack,
+  localBack = false,
   onNavigate,
   cart = true,
 }: {
   title?: string
   onBack?: () => void
+  // Vrai quand le retour revient à l'étape précédente du même écran
+  localBack?: boolean
   onNavigate: (s: Screen) => void
   cart?: boolean
 }) {
+  const back = useContext(NavContext)
   const openSearch = useContext(SearchContext)
   const { count } = useCart()
   const { unread } = useFeed()
   return (
     <header className="header">
       {onBack ? (
-        <IconButton icon="back" label="Retour" onClick={onBack} />
+        <IconButton
+          icon="back"
+          label="Retour"
+          onClick={() => (localBack ? onBack() : back(onBack))}
+        />
       ) : (
         <button className="wordmark" onClick={() => onNavigate("home")}>
           <img src="/vanora/logo-wordmark.png" alt="VANORA" />
@@ -529,12 +567,24 @@ function ProductCard({
   onClick: () => void
 }) {
   return (
-    <article className="product-card" onClick={onClick}>
+    <article
+      className="product-card"
+      data-handle={product.handle}
+      onClick={onClick}
+      // La grande photo de la fiche se charge dès que le doigt se pose
+      onPointerDown={() => warmImage(sizedImage(product.image, 1080))}
+    >
       <div className="product-image">
         <img
-          src={product.image}
+          ref={(img) => {
+            if (img?.complete) img.classList.add("is-loaded")
+          }}
+          src={sizedImage(product.image, 480)}
           alt={`${product.brand} — ${product.name}`}
           loading="lazy"
+          decoding="async"
+          onLoad={(e) => e.currentTarget.classList.add("is-loaded")}
+          onError={(e) => e.currentTarget.classList.add("is-loaded")}
         />
         {product.discount ? (
           <PromoBadge percent={product.discount} />
@@ -925,6 +975,7 @@ function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
 
 // Coffret découverte : format, parfums, puis récapitulatif avant le panier
 function Discovery({ go }: { go: (s: Screen) => void }) {
+  const navBack = useContext(NavContext)
   useCatalogueVersion()
   const { settings, loaded, coffretFormats, productOverrides } = useContent()
   const cart = useCart()
@@ -1003,11 +1054,11 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
   const supplements = chosen.reduce((sum, h) => sum + supplementOf(h), 0)
   const total = Number(format.price) + supplements
   const left = count - chosen.length
-  const back = () => (step === "recap" ? setStep("choix") : coffretFormats.length > 1 ? setFormatId(null) : go("home"))
+  const back = () => (step === "recap" ? setStep("choix") : coffretFormats.length > 1 ? setFormatId(null) : navBack(() => go("home")))
   if (step === "recap") {
     return (
       <>
-        <Header title={format.title} onBack={back} onNavigate={go} cart={false} />
+        <Header title={format.title} onBack={back} localBack onNavigate={go} cart={false} />
         <main className="page discovery-page">
           <div className="page-intro compact">
             <span className="eyebrow">RÉCAPITULATIF</span>
@@ -1067,7 +1118,7 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
   }
   return (
     <>
-      <Header title={format.title} onBack={back} onNavigate={go} cart={false} />
+      <Header title={format.title} onBack={back} localBack onNavigate={go} cart={false} />
       <main className="page discovery-page">
         <div className="page-intro compact">
           <span className="eyebrow">SUR MESURE</span>
@@ -1858,6 +1909,20 @@ function sizeOf(label: string) {
   return match ? `${Number(match[1])} ml` : ""
 }
 
+// Filtres et longueur de liste retenus le temps d'aller voir un parfum :
+// au retour, la boutique est exactement telle qu'on l'a laissée
+let shopMemory: {
+  key: string
+  limit: number
+  family: string
+  brand: string
+  maxPrice: string
+  inStock: boolean
+  sort: string
+  concentration: string
+  size: string
+} | null = null
+
 function Shop({
   go,
   openProduct,
@@ -1873,14 +1938,19 @@ function Shop({
 }) {
   const openSearch = useContext(SearchContext)
   const [filter, setFilter] = useState(false)
-  const [limit, setLimit] = useState(24)
-  const [family, setFamily] = useState("")
-  const [brand, setBrand] = useState("")
-  const [maxPrice, setMaxPrice] = useState("")
-  const [inStock, setInStock] = useState(false)
-  const [sort, setSort] = useState("")
-  const [concentration, setConcentration] = useState("")
-  const [size, setSize] = useState("")
+  const memoryKey = query ? `q:${query}` : `c:${collection}`
+  const [memory] = useState(() => (shopMemory?.key === memoryKey ? shopMemory : null))
+  const [limit, setLimit] = useState(memory?.limit ?? 24)
+  const [family, setFamily] = useState(memory?.family ?? "")
+  const [brand, setBrand] = useState(memory?.brand ?? "")
+  const [maxPrice, setMaxPrice] = useState(memory?.maxPrice ?? "")
+  const [inStock, setInStock] = useState(memory?.inStock ?? false)
+  const [sort, setSort] = useState(memory?.sort ?? "")
+  const [concentration, setConcentration] = useState(memory?.concentration ?? "")
+  const [size, setSize] = useState(memory?.size ?? "")
+  useEffect(() => {
+    shopMemory = { key: memoryKey, limit, family, brand, maxPrice, inStock, sort, concentration, size }
+  })
   const unfiltered = query ? searchProducts(query) : productsIn(collection)
   const familyOf = (p: CatalogueProduct) => p.family?.split(" ")[0] ?? ""
   const familyOptions = [...new Set(unfiltered.map(familyOf).filter(Boolean))].sort()
@@ -2790,6 +2860,107 @@ function OlfactoryPyramid({ product }: { product: CatalogueProduct }) {
   )
 }
 
+// Parfums proches : matières en commun et même famille, hors de la maison déjà présentée
+function similarProducts(product: CatalogueProduct): CatalogueProduct[] {
+  const notesOf = (p: CatalogueProduct) =>
+    [...p.notes.top, ...p.notes.heart, ...p.notes.base].map(normalize).filter((n) => n.length > 1)
+  const isPerfume = (p: CatalogueProduct) => /parfum|extrait|eau de/i.test(p.type ?? "")
+  const mine = new Set(notesOf(product))
+  const family = product.family?.split(" ")[0] ?? ""
+  if (mine.size === 0 && !family) return []
+  return catalogue.products
+    .filter(
+      (p) =>
+        p.handle !== product.handle &&
+        p.brand !== product.brand &&
+        p.available &&
+        isPerfume(p) === isPerfume(product),
+    )
+    .map((p) => ({
+      p,
+      score:
+        notesOf(p).filter((n) => mine.has(n)).length +
+        (family && (p.family?.split(" ")[0] ?? "") === family ? 2 : 0),
+    }))
+    .filter((x) => x.score >= 3)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10)
+    .map((x) => x.p)
+}
+
+// Visuels en plein écran : on glisse d'une photo à l'autre, on touche pour zoomer
+function Lightbox({
+  images,
+  start,
+  label,
+  onClose,
+}: {
+  images: string[]
+  start: number
+  label: string
+  onClose: () => void
+}) {
+  const track = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(start)
+  const [zoomed, setZoomed] = useState(false)
+  useEffect(() => {
+    const el = track.current
+    if (el) el.scrollLeft = start * el.clientWidth
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose()
+    }
+    document.addEventListener("keydown", onKey)
+    const { overflow } = document.body.style
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.removeEventListener("keydown", onKey)
+      document.body.style.overflow = overflow
+    }
+  }, [])
+  const toggleZoom = (e: { currentTarget: HTMLDivElement; clientX: number; clientY: number }) => {
+    const slide = e.currentTarget
+    const r = slide.getBoundingClientRect()
+    const fx = (e.clientX - r.left) / r.width
+    const fy = (e.clientY - r.top) / r.height
+    const next = !zoomed
+    setZoomed(next)
+    if (next)
+      requestAnimationFrame(() => {
+        slide.scrollLeft = (slide.scrollWidth - slide.clientWidth) * fx
+        slide.scrollTop = (slide.scrollHeight - slide.clientHeight) * fy
+      })
+  }
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label={label}>
+      <div
+        ref={track}
+        className={zoomed ? "lightbox-track is-zoomed" : "lightbox-track"}
+        onScroll={(e) => {
+          if (!zoomed)
+            setIndex(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))
+        }}
+      >
+        {images.map((src, i) => (
+          <div
+            key={src}
+            className={zoomed && i === index ? "lightbox-slide is-zoomed" : "lightbox-slide"}
+            onClick={toggleZoom}
+          >
+            <img src={sizedImage(src, 1600)} alt={`${label}, visuel ${i + 1}`} />
+          </div>
+        ))}
+      </div>
+      <button type="button" className="lightbox-close" aria-label="Fermer" onClick={onClose}>
+        <Icon name="close" />
+      </button>
+      <span className="lightbox-count">
+        {index + 1} / {images.length}
+      </span>
+      <p className="lightbox-hint">{zoomed ? "Touchez pour revenir" : "Touchez l’image pour zoomer"}</p>
+    </div>
+  )
+}
+
 function Product({
   go,
   product,
@@ -2801,15 +2972,33 @@ function Product({
   openProduct: OpenProduct
   openCollection: (handle: string) => void
 }) {
+  const back = useContext(NavContext)
+  const { settings, experiences } = useContent()
   const firstAvailable = product.variants.findIndex((v) => v.available)
   const [variantIndex, setVariantIndex] = useState(Math.max(firstAvailable, 0))
   const [slide, setSlide] = useState(0)
   const [added, setAdded] = useState(false)
+  const [zoom, setZoom] = useState<number | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [solid, setSolid] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const gallery = useRef<HTMLDivElement>(null)
+  const buy = useRef<HTMLDivElement>(null)
+  const cartIcon = useRef<HTMLSpanElement>(null)
+  const addedTimer = useRef(0)
   const cart = useCart()
+  const recent = useRecentlyViewed()
   const variant = product.variants[variantIndex] ?? product.variants[0]
+  const onSale = Boolean(variant.compareAt && variant.compareAt > variant.price)
+  const millilitres = parseFloat(sizeOf(variant.label))
+  const perHundred = millilitres > 0 ? Math.round((variant.price / millilitres) * 10000) / 100 : null
+  const traits = [
+    ["Concentration", concentrationOf(product)],
+    ["Famille", product.family ?? ""],
+    ["Genre", product.gender ?? ""],
+  ].filter(([, v]) => v) as [string, string][]
   const facts = [
     product.perfumer && ["Parfumeur", product.perfumer],
-    product.gender && ["Genre", product.gender],
     product.seasons.length > 0 && ["Saisons", product.seasons.join(", ")],
   ].filter(Boolean) as [string, string][]
   const maison = catalogue.maisons.find((m) =>
@@ -2819,11 +3008,135 @@ function Product({
     .filter((p) => p.brand === product.brand && p.handle !== product.handle)
     .sort((a, b) => Number(b.available) - Number(a.available))
     .slice(0, 10)
+  const similar = useMemo(() => similarProducts(product), [product.handle, catalogue.products.length])
+  const viewed = recent
+    .filter((h) => h !== product.handle && !hiddenHandles.has(h))
+    .map((h) => productByHandle.get(h))
+    .filter((p): p is CatalogueProduct => Boolean(p))
+    .slice(0, 8)
+  // Services réellement proposés par la boutique (réglages de l'admin)
+  const services = [
+    isOn(settings.feature_delivery) &&
+      settings.relay_enabled &&
+      settings.relay_price != null &&
+      settings.relay_free_above != null && {
+        icon: "map" as IconName,
+        title: "Point relais offert",
+        text: `Dès ${euro(Number(settings.relay_free_above))} d’achat`,
+      },
+    isOn(settings.feature_pickup) &&
+      Boolean(settings.address?.trim()) && {
+        icon: "bag" as IconName,
+        title: "Retrait en boutique",
+        text: settings.shop_name?.trim() || "Chez VANORA",
+      },
+    isOn(settings.feature_experiences) &&
+      experiences.length > 0 && {
+        icon: "calendar" as IconName,
+        title: "Le sentir avant de choisir",
+        text: "Réserver un moment en boutique",
+        onClick: () => go("experiences"),
+      },
+  ].filter(Boolean) as { icon: IconName; title: string; text: string; onClick?: () => void }[]
+  const longDescription = (product.description?.length ?? 0) > 280
+  const shareUrl = `https://${import.meta.env.VITE_SHOPIFY_STORE_DOMAIN}/products/${product.handle}`
+  const canShare =
+    shopifyConfigured && (typeof navigator.share === "function" || Boolean(navigator.clipboard))
+
+  useEffect(() => {
+    rememberViewed(product.handle)
+    // Les autres visuels sont prêts avant qu'on glisse dessus
+    product.images.slice(1, 3).forEach((src) => warmImage(sizedImage(src, 1080)))
+  }, [product.handle])
+
+  // La barre du haut devient pleine une fois la photo passée ; la photo recule légèrement
+  useEffect(() => {
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const el = gallery.current
+      if (!el) return
+      const height = el.offsetHeight
+      const y = Math.max(window.scrollY, 0)
+      el.style.setProperty("--scroll", String(Math.min(y / height, 1)))
+      setSolid(y > height - 110)
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      window.removeEventListener("scroll", onScroll)
+      cancelAnimationFrame(frame)
+      clearTimeout(addedTimer.current)
+    }
+  }, [])
+
+  const share = async () => {
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({ title: `${product.name} — ${product.brand}`, url: shareUrl })
+      } else {
+        await navigator.clipboard.writeText(shareUrl)
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 2200)
+      }
+    } catch {
+      // Partage annulé par l'utilisateur : rien à signaler
+    }
+  }
+  const addToCart = () => {
+    cart.add(product.handle, variant.label)
+    tapFeedback()
+    if (product.images[0])
+      flyToCart(buy.current, cartIcon.current, sizedImage(product.images[0], 160))
+    setAdded(true)
+    clearTimeout(addedTimer.current)
+    addedTimer.current = window.setTimeout(() => setAdded(false), 3400)
+  }
+
   return (
     <>
-      <Header title="Détail" onBack={() => go("shop")} onNavigate={go} />
-      <main className="product-page">
-        <div className="product-gallery">
+      <header className={solid ? "pdp-bar is-solid" : "pdp-bar"}>
+        <button
+          type="button"
+          className="pdp-bar-button"
+          aria-label="Retour"
+          onClick={() => back(() => go("shop"))}
+        >
+          <Icon name="back" />
+        </button>
+        <span className="pdp-bar-title" aria-hidden={!solid}>
+          <small>{product.brand}</small>
+          <b>{product.name}</b>
+        </span>
+        <div className="pdp-bar-actions">
+          {canShare && (
+            <button type="button" className="pdp-bar-button" aria-label="Partager" onClick={share}>
+              <Icon name={copied ? "check" : "share"} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="pdp-bar-button"
+            aria-label={cart.count > 0 ? `Panier, ${cart.count} article${cart.count > 1 ? "s" : ""}` : "Panier"}
+            onClick={() => go("cart")}
+          >
+            <span ref={cartIcon} className="pdp-cart-icon">
+              <Icon name="bag" />
+            </span>
+            {cart.count > 0 && (
+              <span className="badge" key={cart.count}>
+                {cart.count}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+      {copied && <p className="pdp-toast" role="status">Lien copié</p>}
+      <main className="product-page pdp">
+        <div className="pdp-gallery" ref={gallery}>
           <div
             className="gallery-track"
             onScroll={(e) =>
@@ -2835,32 +3148,68 @@ function Product({
             }
           >
             {product.images.map((src, i) => (
-              <img
+              <button
+                type="button"
+                className="pdp-slide"
                 key={src}
-                src={src}
-                alt={`${product.brand} — ${product.name}, visuel ${i + 1}`}
-              />
+                aria-label={`Agrandir le visuel ${i + 1}`}
+                onClick={() => setZoom(i)}
+              >
+                <img
+                  src={sizedImage(src, 1080)}
+                  alt={`${product.brand} — ${product.name}, visuel ${i + 1}`}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  decoding="async"
+                  style={
+                    i === 0
+                      ? ({
+                          // Même photo en petit, déjà chargée par la carte : rien ne clignote à l'ouverture
+                          backgroundImage: `url("${sizedImage(src, 480)}")`,
+                          viewTransitionName: slide === 0 ? "product-hero" : undefined,
+                        } as CSSProperties)
+                      : undefined
+                  }
+                />
+              </button>
             ))}
           </div>
-          <div className="gallery-actions">
-            <span>
-              {slide + 1} / {product.images.length}
-            </span>
+          <div className="pdp-gallery-foot">
+            {onSale ? (
+              <PromoBadge percent={Math.round((1 - variant.price / variant.compareAt!) * 100)} />
+            ) : !product.available ? (
+              <span className="chip">Épuisé</span>
+            ) : isNew(product.handle) ? (
+              <span className="chip">Nouveau</span>
+            ) : (
+              <span />
+            )}
+            {product.images.length > 1 && (
+              <div className="pdp-dots" aria-label={`Visuel ${slide + 1} sur ${product.images.length}`}>
+                {product.images.map((src, i) => (
+                  <i key={src} className={i === slide ? "on" : ""} />
+                ))}
+              </div>
+            )}
             <FavoriteButton handle={product.handle} />
           </div>
         </div>
-        <section className="product-info">
-          <span className="brand">{product.brand}</span>
+        <section className="product-info pdp-info">
+          {maison ? (
+            <button type="button" className="pdp-brand" onClick={() => openCollection(maison.handle)}>
+              {product.brand}
+              <Icon name="arrow" size={13} />
+            </button>
+          ) : (
+            <span className="pdp-brand">{product.brand}</span>
+          )}
           <h1>{product.name}</h1>
-          <p className="subline">
-            {[product.type, product.family].filter(Boolean).join(" · ")}
-          </p>
-          {variant.compareAt && variant.compareAt > variant.price ? (
+          {product.type && <p className="subline">{product.type}</p>}
+          {onSale ? (
             <div className="promo-hero">
-              <PromoBadge large percent={Math.round((1 - variant.price / variant.compareAt) * 100)} />
+              <PromoBadge large percent={Math.round((1 - variant.price / variant.compareAt!) * 100)} />
               <div>
-                <s>{euro(variant.compareAt)}</s>
-                <strong>{euro(variant.price)} TTC</strong>
+                <s>{euro(variant.compareAt!)}</s>
+                <strong key={variant.label}>{euro(variant.price)} TTC</strong>
                 {(product as unknown as { promoEndsAt?: string | null }).promoEndsAt && (
                   <small>
                     Jusqu’au{" "}
@@ -2870,27 +3219,60 @@ function Product({
               </div>
             </div>
           ) : (
-            <strong className="price">{euro(variant.price)} TTC</strong>
+            <div className="pdp-price" key={variant.label}>
+              <strong>{euro(variant.price)}</strong>
+              <span>
+                TTC
+                {perHundred != null && ` · ${euro(perHundred)} / 100 ml`}
+              </span>
+            </div>
           )}
           <div className="option-block">
             <div className="option-label">
-              <b>Contenance</b>
-              <span>{variant.available ? "En stock" : "Épuisé"}</span>
+              <b>{product.variants.length > 1 ? "Choisir la contenance" : "Contenance"}</b>
+              <span className={variant.available ? "pdp-stock" : "pdp-stock is-out"}>
+                <i />
+                {variant.available ? "En stock" : "Épuisé"}
+              </span>
             </div>
-            <div className="choice-row">
+            <div className="pdp-variants">
               {product.variants.map((v, i) => (
                 <button
+                  type="button"
                   key={v.label}
-                  className={i === variantIndex ? "choice selected" : "choice"}
-                  onClick={() => setVariantIndex(i)}
+                  aria-pressed={i === variantIndex}
+                  className={`pdp-variant${i === variantIndex ? " selected" : ""}${v.available ? "" : " is-out"}`}
+                  onClick={() => {
+                    tapFeedback()
+                    setVariantIndex(i)
+                  }}
                 >
-                  {v.label}
+                  <b>{v.label}</b>
+                  <small>{v.available ? euro(v.price) : "Épuisé"}</small>
                 </button>
               ))}
             </div>
           </div>
+          <ProductExtras product={product} go={go} />
+          {traits.length > 0 && (
+            <dl className="pdp-traits">
+              {traits.map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {product.description && (
-            <p className="description">{product.description}</p>
+            <div className={longDescription && !expanded ? "pdp-description is-clamped" : "pdp-description"}>
+              <p className="description">{product.description}</p>
+              {longDescription && (
+                <button type="button" className="pdp-more" onClick={() => setExpanded((x) => !x)}>
+                  {expanded ? "Réduire" : "Lire la suite"}
+                </button>
+              )}
+            </div>
           )}
           <OlfactoryPyramid product={product} />
           {facts.length > 0 && (
@@ -2902,6 +3284,35 @@ function Product({
                 </div>
               ))}
             </dl>
+          )}
+          {services.length > 0 && (
+            <ul className="pdp-services">
+              {services.map((s) => {
+                const body = (
+                  <>
+                    <span className="pdp-service-icon">
+                      <Icon name={s.icon} size={17} />
+                    </span>
+                    <span>
+                      <b>{s.title}</b>
+                      <small>{s.text}</small>
+                    </span>
+                    {s.onClick && <Icon name="arrow" size={15} />}
+                  </>
+                )
+                return (
+                  <li key={s.title}>
+                    {s.onClick ? (
+                      <button type="button" onClick={s.onClick}>
+                        {body}
+                      </button>
+                    ) : (
+                      <div>{body}</div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
           )}
         </section>
         {sameHouse.length > 0 && (
@@ -2934,22 +3345,58 @@ function Product({
             </div>
           </section>
         )}
-        <ProductExtras product={product} go={go} />
-        <div className="sticky-buy">
+        {similar.length > 0 && (
+          <section className="section pdp-similar">
+            <SectionTitle eyebrow="MÊMES MATIÈRES" title="Dans le même esprit" />
+            <div className="horizontal-list">
+              {similar.map((p) => (
+                <ProductCard
+                  key={p.handle}
+                  product={toCard(p)}
+                  onClick={() => openProduct(p.handle)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+        {viewed.length > 0 && (
+          <section className="section pdp-viewed">
+            <SectionTitle eyebrow="VOTRE PARCOURS" title="Vus récemment" />
+            <div className="horizontal-list pdp-viewed-list">
+              {viewed.map((p) => (
+                <button
+                  type="button"
+                  key={p.handle}
+                  data-handle={p.handle}
+                  className="pdp-viewed-item"
+                  onClick={() => openProduct(p.handle)}
+                >
+                  <span>
+                    <img src={sizedImage(p.images[0], 240)} alt="" loading="lazy" />
+                  </span>
+                  <small>{p.brand}</small>
+                  <b>{p.name}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {added && (
+          <button type="button" className="pdp-added" onClick={() => go("cart")}>
+            <Icon name="check" size={15} />
+            <span>Ajouté au panier</span>
+            <b>Voir le panier</b>
+          </button>
+        )}
+        <div className="sticky-buy" ref={buy}>
           <div>
             <span>{variant.label}</span>
-            {variant.compareAt && variant.compareAt > variant.price && (
-              <s className="sticky-old">{euro(variant.compareAt)}</s>
-            )}
-            <strong>{euro(variant.price)}</strong>
+            {onSale && <s className="sticky-old">{euro(variant.compareAt!)}</s>}
+            <strong key={variant.label}>{euro(variant.price)}</strong>
           </div>
           <Button
             disabled={!variant.available}
-            onClick={() => {
-              cart.add(product.handle, variant.label)
-              setAdded(true)
-              setTimeout(() => setAdded(false), 1600)
-            }}
+            onClick={addToCart}
             icon={added ? "check" : "bag"}
           >
             {!variant.available
@@ -2960,6 +3407,14 @@ function Product({
           </Button>
         </div>
       </main>
+      {zoom != null && (
+        <Lightbox
+          images={product.images}
+          start={zoom}
+          label={`${product.brand} — ${product.name}`}
+          onClose={() => setZoom(null)}
+        />
+      )}
     </>
   )
 }
@@ -4427,6 +4882,7 @@ function Article({
   openProduct: OpenProduct
   openCollection: (handle: string) => void
 }) {
+  const back = useContext(NavContext)
   const list = articleProducts(article)
   const materials = articleMaterials(article, list)
   const picks = list.filter((p) => p.available).slice(0, 10)
@@ -4457,7 +4913,7 @@ function Article({
           <IconButton
             icon="back"
             label="Retour"
-            onClick={() => go("journal")}
+            onClick={() => back(() => go("journal"))}
           />
         </div>
         <div className="article-hero-copy">
@@ -6714,6 +7170,20 @@ function Contact({ go }: { go: (s: Screen) => void }) {
 
 // Reprise du preloader du site (snippets/vanora-preloader.liquid) : sceau gravé sur travertin,
 // joué une seule fois à l'arrivée dans l'application.
+type NavState = {
+  screen: Screen
+  productHandle: string
+  articleId: string
+  collection: string
+  query: string
+  experienceId: string | null
+  orderId: string | null
+}
+// Onglets de la barre du bas : y aller remet le fil d'Ariane à zéro
+const ROOT_SCREENS: Screen[] = ["home", "shop", "journal", "account"]
+// Écrans de fin de parcours : on n'y revient pas avec « retour »
+const END_SCREENS: Screen[] = ["paid", "booking-confirmed", "admin", "onboarding"]
+
 function EntryPreloader() {
   const [phase, setPhase] = useState<"running" | "leaving" | "done">(() =>
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -6772,10 +7242,6 @@ function App() {
   const [experienceId, setExperienceId] = useState<string | null>(null)
   const [booking, setBooking] = useState<ConfirmedBooking | null>(null)
   const [orderId, setOrderId] = useState<string | null>(null)
-  const openOrder = (id: string) => {
-    setOrderId(id)
-    setScreen("order")
-  }
   const [productHandle, setProductHandle] = useState(
     () => featuredProducts()[0]?.handle ?? catalogue.products[0].handle,
   )
@@ -6783,30 +7249,110 @@ function App() {
   const [articleId, setArticleId] = useState(journal[0].id)
   const [query, setQuery] = useState("")
   const [searchOpen, setSearchOpen] = useState(false)
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" })
-  }, [screen, productHandle, articleId, query])
-  const go = (next: Screen) => setScreen(next)
-  const openProduct: OpenProduct = (handle) => {
-    setProductHandle(handle)
-    setScreen("product")
+
+  // --- Navigation : chaque écran quitté est retenu avec sa position de défilement,
+  // pour que « retour » ramène exactement là d'où l'on vient.
+  const nav: NavState = { screen, productHandle, articleId, collection, query, experienceId, orderId }
+  const navRef = useRef(nav)
+  navRef.current = nav
+  const trail = useRef<(NavState & { scrollY: number })[]>([])
+  const returning = useRef(false)
+  const applyNav = (next: Partial<NavState>) => {
+    if (next.screen !== undefined) setScreen(next.screen)
+    if (next.productHandle !== undefined) setProductHandle(next.productHandle)
+    if (next.articleId !== undefined) setArticleId(next.articleId)
+    if (next.collection !== undefined) setCollection(next.collection)
+    if (next.query !== undefined) setQuery(next.query)
+    if (next.experienceId !== undefined) setExperienceId(next.experienceId)
+    if (next.orderId !== undefined) setOrderId(next.orderId)
   }
-  const openArticle = (id: string) => {
-    setArticleId(id)
-    setScreen("article")
+  const travel = (next: Partial<NavState> & { screen: Screen }) => {
+    const from = navRef.current
+    const target = { ...from, ...next }
+    if ((Object.keys(target) as (keyof NavState)[]).every((k) => target[k] === from[k])) {
+      window.scrollTo({ top: 0, behavior: "smooth" })
+      return
+    }
+    const toRoot = ROOT_SCREENS.includes(next.screen)
+    if (!returning.current) {
+      if (toRoot || END_SCREENS.includes(next.screen)) trail.current = []
+      else if (!END_SCREENS.includes(from.screen)) {
+        trail.current.push({ ...from, scrollY: window.scrollY })
+        if (trail.current.length > 40) trail.current.shift()
+      }
+    }
+    const direction: NavDirection = returning.current
+      ? "back"
+      : toRoot && ROOT_SCREENS.includes(from.screen)
+        ? "tab"
+        : next.screen === "home"
+          ? "back"
+          : "forward"
+    screenTransition(
+      direction,
+      () => applyNav(next),
+      () => window.scrollTo(0, 0),
+      next.screen === "product" && next.productHandle
+        ? { handle: next.productHandle, when: "leaving" }
+        : undefined,
+    )
   }
+  const goBack = (fallback: () => void) => {
+    const previous = trail.current.pop()
+    if (previous) {
+      const { scrollY, ...state } = previous
+      const from = navRef.current
+      screenTransition(
+        "back",
+        () => applyNav(state),
+        () => window.scrollTo(0, scrollY),
+        from.screen === "product" ? { handle: from.productHandle, when: "arriving" } : undefined,
+      )
+      return
+    }
+    returning.current = true
+    try {
+      fallback()
+    } finally {
+      returning.current = false
+    }
+  }
+  const go = (next: Screen) => travel({ screen: next })
+  const openOrder = (id: string) => travel({ screen: "order", orderId: id })
+  const openProduct: OpenProduct = (handle) => travel({ screen: "product", productHandle: handle })
+  const openArticle = (id: string) => travel({ screen: "article", articleId: id })
   const chooseCollection = (handle: string) => {
     setCollection(handle)
     setQuery("")
   }
-  const submitSearch = (q: string) => {
-    setQuery(q)
-    setScreen("shop")
+  const submitSearch = (q: string) => travel({ screen: "shop", query: q })
+  const openCollection = (handle: string) => travel({ screen: "shop", collection: handle, query: "" })
+
+  // Bouton retour d'Android : ferme ce qui est ouvert, revient en arrière, puis quitte depuis l'accueil
+  const hardwareBack = useRef(() => {})
+  hardwareBack.current = () => {
+    if (document.querySelector(".lightbox")) {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+      return
+    }
+    if (searchOpen) {
+      setSearchOpen(false)
+      return
+    }
+    if (navRef.current.screen === "home" && trail.current.length === 0) {
+      void NativeApp.exitApp()
+      return
+    }
+    goBack(() => go("home"))
   }
-  const openCollection = (handle: string) => {
-    chooseCollection(handle)
-    setScreen("shop")
-  }
+  useEffect(() => {
+    const listener = NativeApp.addListener("backButton", () => hardwareBack.current())
+    const stopReveals = startReveals()
+    return () => {
+      void listener.then((l) => l.remove())
+      stopReveals()
+    }
+  }, [])
   const screens: Record<Screen, ReactNode> = {
     home: (
       <Home
@@ -6841,17 +7387,14 @@ function App() {
     order: <Order go={go} orderId={orderId} />,
     experiences: <Experiences
         go={go}
-        openExperience={(id) => {
-          setExperienceId(id)
-          setScreen("booking")
-        }}
+        openExperience={(id) => travel({ screen: "booking", experienceId: id })}
       />,
     booking: <Booking
         go={go}
         experienceId={experienceId}
         onBooked={(b) => {
           setBooking(b)
-          setScreen("booking-confirmed")
+          go("booking-confirmed")
         }}
       />,
     "booking-confirmed": <BookingConfirmed go={go} booking={booking} />,
@@ -6885,7 +7428,7 @@ function App() {
       <Admin
         onExit={() => {
           history.replaceState(null, "", location.pathname)
-          setScreen("home")
+          go("home")
         }}
       />
     ),
@@ -6918,6 +7461,7 @@ function App() {
   ]
   return (
     <SearchContext.Provider value={() => setSearchOpen(true)}>
+      <NavContext.Provider value={goBack}>
       <div className={screen === "admin" ? "app admin-mode" : "app"}>
         <StoneFilters />
         {screen !== "admin" && <EntryPreloader />}
@@ -6955,6 +7499,7 @@ function App() {
           />
         )}
       </div>
+      </NavContext.Provider>
     </SearchContext.Provider>
   )
 }
