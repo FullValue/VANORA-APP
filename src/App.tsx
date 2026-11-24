@@ -13,7 +13,7 @@ import {
 
 type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery"
 
-type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings" | "share"
+type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings" | "share" | "flacon" | "medal"
 
 // Export Shopify VANORA du 29/10/2026 (instantané : prix et stocks à resynchroniser)
 import catalogue from "./data/catalogue.json"
@@ -334,6 +334,18 @@ function Icon({ name, size = 20 }: { name: IconName, size?: number }) {
       <>
         <rect x="3" y="8" width="18" height="13" rx="1" />
         <path d="M12 8v13M3 12h18M12 8H8.5a2.5 2.5 0 1 1 2.1-3.8L12 8Zm0 0h3.5a2.5 2.5 0 1 0-2.1-3.8L12 8Z" />
+      </>
+    ),
+    flacon: (
+      <>
+        <path d="M9.5 3h5v3.2l1.6 2.6V20a1 1 0 0 1-1 1h-6.2a1 1 0 0 1-1-1V8.8l1.6-2.6V3Z" />
+        <path d="M9.5 12.5h5" />
+      </>
+    ),
+    medal: (
+      <>
+        <circle cx="12" cy="9" r="5.5" />
+        <path d="m8.6 13.6-1.4 8 4.8-2.5 4.8 2.5-1.4-8" />
       </>
     ),
     star: (
@@ -947,12 +959,12 @@ let discoveryDraft: string[] = []
 function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
   const { settings, launches, vipEvents, coffretFormats } = useContent()
   const items: [Screen, string, IconName][] = [
-    ["shop", "Boutique", "bag"],
+    ["shop", "Boutique", "flacon"],
     ...(boxAvailable(settings, coffretFormats) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
     ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_journal) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
-    ...(settings.loyalty_enabled ? ([["loyalty", "Fidélité", "star"]] as [Screen, string, IconName][]) : []),
+    ...(settings.loyalty_enabled ? ([["loyalty", "Fidélité", "medal"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_launches) && launches.length > 0
       ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
       : []),
@@ -963,9 +975,11 @@ function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
   ]
   return (
     <nav className="home-shortcuts" aria-label="Accès rapides">
-      {items.map(([screen, label, icon]) => (
-        <button key={screen} onClick={() => go(screen)}>
-          <Icon name={icon} size={14} />
+      {items.map(([screen, label, icon], i) => (
+        <button key={screen} onClick={() => go(screen)} style={{ "--i": i } as CSSProperties}>
+          <span className="sc-ico">
+            <Icon name={icon} size={13} />
+          </span>
           <span>{label}</span>
         </button>
       ))}
@@ -1300,20 +1314,20 @@ function Home({
             </button>
           )}
           <div className="home-top-tiles">
-            <button onClick={() => go("shop")}>
-              <Icon name="bag" size={20} />
-              <span>{settings.home_explore_label?.trim() || "Explorer les parfums"}</span>
+            <button onClick={() => go("shop")} className="home-tile">
+              <span className="home-tile-ico"><Icon name="flacon" size={18} /></span>
+              <span className="home-tile-label">{settings.home_explore_label?.trim() || "Explorer les parfums"}</span>
             </button>
             {boxOn ? (
-              <button onClick={() => go("discovery")}>
-                <Icon name="spark" size={20} />
-                <span>Composer mon coffret</span>
+              <button onClick={() => go("discovery")} className="home-tile">
+                <span className="home-tile-ico"><Icon name="spark" size={18} /></span>
+                <span className="home-tile-label">Composer mon coffret</span>
               </button>
             ) : (
               isOn(settings.feature_advisor) && (
-                <button onClick={() => go("ai")}>
-                  <Icon name="spark" size={20} />
-                  <span>{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
+                <button onClick={() => go("ai")} className="home-tile">
+                  <span className="home-tile-ico"><Icon name="spark" size={18} /></span>
+                  <span className="home-tile-label">{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
                 </button>
               )
             )}
