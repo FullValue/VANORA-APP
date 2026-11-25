@@ -2808,7 +2808,15 @@ function OlfactoryPyramid({ product }: { product: CatalogueProduct }) {
       notes: product.notes.base,
     },
   ]
-    .map((t) => ({ ...t, notes: t.notes.filter((n) => n.trim().length > 1) }))
+    // Une note saisie deux fois dans la fiche ne s'affiche qu'une fois
+    .map((t) => ({
+      ...t,
+      notes: t.notes.filter(
+        (n, i, all) =>
+          n.trim().length > 1 &&
+          all.findIndex((o) => o.trim().toLowerCase() === n.trim().toLowerCase()) === i,
+      ),
+    }))
     .filter((t) => t.notes.length > 0) as StrataTier[]
   const visual =
     visuels.notes[(product.handle as keyof typeof visuels.notes)] ??
@@ -6283,7 +6291,7 @@ function AIAdvisor({
               {results.map(({ product, notes }) => {
                 const card = toCard(product)
                 return (
-                  <article key={product.handle}>
+                  <article key={product.handle} data-handle={product.handle} onClick={() => openProduct(product.handle)}>
                     <img src={card.image} alt="" />
                     <div>
                       <span>{card.brand}</span>
@@ -6291,7 +6299,12 @@ function AIAdvisor({
                       <p>Notes : {[...new Set(notes.map(shortNote))].slice(0, 4).join(", ")}</p>
                       <strong>{card.price}</strong>
                       <div>
-                        <button onClick={() => openProduct(product.handle)}>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openProduct(product.handle)
+                          }}
+                        >
                           Voir le parfum
                         </button>
                       </div>
@@ -7148,7 +7161,14 @@ function Contact({ go }: { go: (s: Screen) => void }) {
       />
       <main className="page contact-page">
         <h1>{settings.shop_name ?? "Nous contacter"}</h1>
-        {empty && <p className="orders-message">Les coordonnées seront bientôt indiquées ici.</p>}
+        {/* Coordonnées pas encore saisies dans l'admin : la page contact du site reste joignable */}
+        {empty && (
+          <p>
+            <a href="https://vanora-parfums.com/pages/contact" target="_blank" rel="noreferrer">
+              Écrire à VANORA
+            </a>
+          </p>
+        )}
         {settings.address && (
           <p>
             <Icon name="map" /> {settings.address}

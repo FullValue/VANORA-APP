@@ -2,7 +2,7 @@
 
 ## Identité de l'app
 
-- Nom : VANORA
+- Nom sur l'App Store : VANORA Parfums (sous l'icône : VANORA)
 - Identifiant iOS et Android : `com.vanoraparfums.app`
 - Catégorie : Shopping
 - Âge : 4+ (aucun contenu sensible ; vente de parfums)
@@ -54,6 +54,21 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 
 ## Reste à faire avant la soumission
 
+Le dossier `publication/` contient tout ce qu'il faut pour une soumission sans aller-retour :
+
+1. `publication/1-confidentialite-app.md` : texte à ajouter à la politique de confidentialité sur Shopify.
+2. `publication/2-fiche-stores.md` : textes de la fiche, réponses aux questionnaires Apple et Google, notes pour la revue.
+3. `publication/3-compte-demo.md` : créer le compte de démonstration.
+4. `publication/4-audit-et-tests.md` : écrans à remplir ou éteindre dans l'admin, et les 14 tests sur iPhone.
+5. `publication/5-fidelite-vip-journal.md` : règles de fidélité et du Cercle VIP à décider.
+
+Restent aussi :
 - Captures d'écran des stores, une fois l'app lancée sur simulateur.
 - Vérifier la recherche de points relais avec les identifiants Mondial Relay de Vanora.
-- Contenus de Vanora dans l'admin : expériences, créneaux, récompenses, programme VIP.
+
+## Déjà prêt dans le projet iOS
+
+- `ios/App/App/PrivacyInfo.xcprivacy` : déclaration de confidentialité exigée par Apple, identique aux réponses de la fiche.
+- Texte d'accès à la caméra (carte bancaire et QR code de fidélité), langue française.
+- App réglée pour iPhone uniquement : pas de captures iPad à fournir, pas de revue sur iPad.
+- Chiffrement déclaré standard : pas de question d'export à chaque version.
