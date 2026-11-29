@@ -45,6 +45,8 @@ npx supabase functions deploy wallet --no-verify-jwt --project-ref ccwtjmkejpcbe
 
 ## 3. Apple Wallet : le certificat de carte
 
+**Fait le 29 novembre 2026.** Le certificat (expire le 29/12/2027) et sa clé sont dans `Documents/VANORA-certificats` : `pass.cer`, `vanora-wallet-private.key`, `vanora-wallet.p12` et son mot de passe `p12-mot-de-passe.txt`. Une carte signée avec ce certificat a été vérifiée jusqu'au certificat racine d'Apple, et le serveur de mises à jour d'Apple accepte le certificat. Il reste à l'envoyer dans les secrets Supabase (étape 4 ci-dessous), une fois Supabase réveillé.
+
 La demande de certificat est déjà prête sur le Mac : `Documents/VANORA-certificats/wallet.certSigningRequest`. La clé privée est rangée à côté. Elle ne doit jamais quitter ce dossier, sauf vers les secrets Supabase.
 
 1. https://developer.apple.com/account → Certificates, IDs & Profiles → **Identifiers** → « + » → **Pass Type IDs**.
