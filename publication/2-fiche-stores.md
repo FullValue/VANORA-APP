@@ -56,7 +56,7 @@ VOTRE COMPTE
 Retrouvez vos favoris, vos commandes et vos informations sur tous vos appareils.
 
 FIDÉLITÉ (si activé)
-Cumulez des points à chaque commande et échangez-les contre des récompenses.
+Cumulez des points à chaque commande et échangez-les contre des récompenses. Ajoutez votre carte de fidélité à Apple Wallet : votre solde s'y met à jour tout seul.
 
 EXPÉRIENCES EN BOUTIQUE (si activé)
 Réservez un moment en boutique quand Vanora propose des rencontres et des ateliers.

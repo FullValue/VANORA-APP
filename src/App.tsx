@@ -26,6 +26,7 @@ import {
   type JournalCategory,
 } from "./data/journal"
 import qrcode from "qrcode-generator"
+import { addLoyaltyCardToWallet, walletAvailable, walletKind } from "./commerce/wallet"
 import Admin from "./admin/Admin"
 import {
   NotificationCenter,
@@ -5502,6 +5503,49 @@ const redemptionLabels = {
   annulee: "Annulée",
 }
 
+// Bouton « Ajouter à Apple Wallet » ou « Ajouter à Google Wallet », selon le téléphone
+function WalletButton() {
+  const [available, setAvailable] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  useEffect(() => {
+    void walletAvailable().then(setAvailable)
+  }, [])
+  if (!available || !walletKind) return null
+  const add = async () => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      const added = await addLoyaltyCardToWallet()
+      if (added && walletKind === "apple") setMessage("Votre carte est dans Apple Wallet. Vos points s’y mettent à jour tout seuls.")
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "La carte n’a pas pu être ajoutée. Merci de réessayer.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button className="wallet-button" type="button" disabled={busy} onClick={() => void add()}>
+        <svg viewBox="0 0 32 24" width="30" height="22" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="22" rx="4" fill="#fff" />
+          <rect x="3" y="4" width="26" height="5" rx="1.5" fill="#3FA9F5" />
+          <rect x="3" y="7.5" width="26" height="5" rx="1.5" fill="#F5B83F" />
+          <rect x="3" y="11" width="26" height="5" rx="1.5" fill="#E8574B" />
+          <path d="M1 14h9a6 6 0 0 0 12 0h9v5a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4z" fill="#d9d9d9" />
+        </svg>
+        <span>
+          <small>{busy ? "Préparation…" : "Ajouter à"}</small>
+          <b>{walletKind === "apple" ? "Apple Wallet" : "Google Wallet"}</b>
+        </span>
+      </button>
+      <p className="wallet-note" role="status">
+        {message ?? "Votre carte et votre QR code toujours à portée de main, même sans ouvrir l’app."}
+      </p>
+    </>
+  )
+}
+
 function Loyalty({ go }: { go: (s: Screen) => void }) {
   const { settings, rewards, loaded } = useContent()
   const { customerName, customer, loyalty } = useOrders()
@@ -5545,6 +5589,7 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
                 <small>Présentez-le en boutique pour cumuler vos points sur vos achats.</small>
               </div>
             </section>
+            {settings.wallet_enabled && <WalletButton />}
           </>
         )}
         {settings.loyalty_enabled && !customer && (

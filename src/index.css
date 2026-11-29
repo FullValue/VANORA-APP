@@ -1053,6 +1053,7 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .wallet-button span { display: grid; text-align: left; line-height: 1.05; }
 .wallet-button small { font-size: 10px; }
 .wallet-button b { font-size: 17px; font-weight: 500; letter-spacing: -.01em; }
+.wallet-button:disabled { opacity: .6; }
 .wallet-note { margin: 12px 8px 30px; text-align: center; font-size: 11px; line-height: 1.5; color: var(--muted); }
 /* Passage de lumière à chaque retournement : une bande sur la carte, puis des éclats
    qui courent sur les dorures de gauche à droite, dans le sens de la lumière */

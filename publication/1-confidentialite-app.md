@@ -18,6 +18,8 @@ L'application VANORA, disponible sur l'App Store et sur Google Play, est édité
 
 **Fidélité, réservations et cartes cadeaux.** Nous conservons votre solde de points, vos réservations et les cartes cadeaux achetées ou reçues. Pour envoyer une carte cadeau, nous utilisons le nom et l'adresse e-mail du destinataire que vous indiquez, uniquement pour lui adresser la carte.
 
+**Carte Apple Wallet ou Google Wallet.** Si vous ajoutez votre carte de fidélité à Apple Wallet ou Google Wallet, la carte affiche votre nom, votre numéro de membre et votre solde de points. Pour la tenir à jour, nous conservons un identifiant technique de l'appareil fourni par Apple, ou la carte enregistrée chez Google. Retirer la carte du portefeuille met fin à ces mises à jour ; supprimer votre compte efface ces données.
+
 **Caméra.** La caméra n'est utilisée que si vous choisissez de scanner votre carte bancaire au paiement, ou par l'équipe Vanora pour lire un QR code de fidélité en boutique. Aucune image n'est enregistrée ni transmise.
 
 **Données gardées sur votre téléphone.** L'app garde sur l'appareil le panier, les favoris, les parfums consultés récemment et une copie du catalogue, pour s'ouvrir plus vite. Ces données disparaissent si vous supprimez l'app. Si vous êtes connecté, vos favoris sont aussi enregistrés dans votre compte pour les retrouver sur un autre téléphone.

@@ -357,6 +357,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "feature_launches", label: "Prochaines sorties", type: "bool" },
       { key: "feature_vip", label: "Espace VIP", type: "bool" },
       { key: "loyalty_enabled", label: "Programme de fidélité", type: "bool" },
+      { key: "wallet_enabled", label: "Carte de fidélité dans Apple Wallet et Google Wallet", type: "bool" },
       { key: "gift_cards_enabled", label: "Vente de cartes cadeaux", type: "bool" },
       { key: "coffret_enabled", label: "Coffret découverte", type: "bool" },
       { key: "relay_enabled", label: "Mondial Relay au paiement", type: "bool", help: "Fonctionne une fois les identifiants Mondial Relay ajoutés." },
@@ -373,6 +374,25 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
         help: "Appliqué aux nouvelles commandes passées avec un compte : changer ce nombre ne modifie pas les points déjà gagnés. Une commande annulée ne rapporte rien.",
       },
       { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
+    ],
+  },
+  "Carte Wallet": {
+    intro: "La carte de fidélité que le client ajoute à Apple Wallet (iPhone) ou Google Wallet (Android). Son solde de points se met à jour tout seul. Elle n’apparaît que si le programme de fidélité est actif.",
+    fields: [
+      { key: "wallet_enabled", label: "Proposer la carte Wallet dans l’écran Fidélité", type: "bool" },
+      {
+        key: "wallet_background",
+        label: "Couleur de fond",
+        help: "Code couleur, par exemple #F3ECE2 (crème, par défaut) ou #2B241D (brun). Le logo passe en clair sur un fond sombre.",
+      },
+      { key: "wallet_foreground", label: "Couleur du texte", help: "Vide : choisie selon le fond. Par exemple #2B241D." },
+      { key: "wallet_label", label: "Couleur des intitulés", help: "Vide : choisie selon le fond. Par exemple #8A6F52." },
+      {
+        key: "wallet_back_text",
+        label: "Texte au dos de la carte",
+        type: "textarea",
+        help: "Affiché en premier au dos de la carte. La présentation de la fidélité et les coordonnées de la boutique suivent d’elles-mêmes.",
+      },
     ],
   },
   "Vente de cartes": {
@@ -2070,6 +2090,45 @@ function EmailTest() {
   )
 }
 
+// Indique si les certificats Apple et Google sont installés sur le serveur
+function WalletStatus() {
+  const [state, setState] = useState<
+    { apple: boolean; appleError: string | null; google: boolean; cards: number } | { error: string } | null
+  >(null)
+  useEffect(() => {
+    invokeFunction<{ apple: boolean; appleError: string | null; google: boolean; cards: number }>("wallet/status", {})
+      .then(setState)
+      .catch((e) => setState({ error: e instanceof Error ? e.message : "État indisponible." }))
+  }, [])
+  return (
+    <div className="adm-panel adm-form">
+      <h2>État des cartes</h2>
+      {!state && <p className="adm-intro">Vérification…</p>}
+      {state && "error" in state && (
+        <p className="adm-error">La fonction serveur « wallet » ne répond pas : {state.error}</p>
+      )}
+      {state && !("error" in state) && (
+        <>
+          <p className={state.apple ? "adm-ok" : "adm-error"}>
+            Apple Wallet :{" "}
+            {state.apple
+              ? "prêt."
+              : state.appleError
+                ? `certificat refusé (${state.appleError}).`
+                : "certificat Apple pas encore installé."}
+          </p>
+          <p className={state.google ? "adm-ok" : "adm-error"}>
+            Google Wallet : {state.google ? "prêt." : "compte Google pas encore installé."}
+          </p>
+          <p className="adm-intro">
+            {state.cards} carte{state.cards > 1 ? "s" : ""} créée{state.cards > 1 ? "s" : ""} par vos clients.
+          </p>
+        </>
+      )}
+    </div>
+  )
+}
+
 function SettingsPanel({ group }: { group: string }) {
   const { rows, error, reload } = useRows<Row>("settings")
   if (error) return <p className="adm-error">{error}</p>
@@ -2089,6 +2148,7 @@ function SettingsPanel({ group }: { group: string }) {
         />
       </div>
       {group === "La boutique" && <EmailTest />}
+      {group === "Carte Wallet" && <WalletStatus />}
     </>
   )
 }
@@ -3131,7 +3191,7 @@ const menu: { title: string; tabs: string[] }[] = [
   { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
   {
     title: "Réglages",
-    tabs: ["Fonctions de l’app", "La boutique", "Coffret découverte", "Système de points", "Vente de cartes", "Mondial Relay", "Équipe"],
+    tabs: ["Fonctions de l’app", "La boutique", "Coffret découverte", "Système de points", "Carte Wallet", "Vente de cartes", "Mondial Relay", "Équipe"],
   },
 ]
 
