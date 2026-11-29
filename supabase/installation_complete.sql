@@ -2825,11 +2825,7 @@ alter table coffret_formats enable row level security;
 create policy "publié ou admin" on coffret_formats for select using (published or is_admin());
 create policy "admin écrit" on coffret_formats for all using (is_admin()) with check (is_admin());
 
--- Le coffret réglé jusqu'ici devient le premier format
-insert into coffret_formats (title, sample_count, sample_label, price, description, image, collection)
-  select coalesce(s.coffret_title, 'Discovery Set'), coalesce(s.coffret_count, 5), s.coffret_sample_label,
-         coalesce(s.coffret_price, 25), s.coffret_description, s.coffret_image, s.coffret_collection
-  from settings s where s.id = 1;
+-- (Installation neuve : aucun format de coffret n'est créé. Vanora les ajoute dans Admin → Catalogue → Coffrets.)
 
 alter table product_overrides
   add column coffret_supplement numeric(10, 2) check (coffret_supplement >= 0),
