@@ -1,0 +1,103 @@
+# Compile l'app iOS sur un Mac de GitHub et l'envoie sur TestFlight, sans Xcode sur votre ordinateur.
+# Lancement : pousser un tag « ios-… » (par exemple ios-1.0-1), ou « Run workflow » dans l'onglet Actions.
+#
+# Secrets du dépôt (Settings → Secrets and variables → Actions) :
+#   APP_STORE_CONNECT_ISSUER_ID       Issuer ID de la clé API App Store Connect
+#   APP_STORE_CONNECT_KEY_IDENTIFIER  Key ID de cette clé
+#   APP_STORE_CONNECT_PRIVATE_KEY     contenu du fichier AuthKey_XXXX.p8
+#   CERTIFICATE_PRIVATE_KEY           clé RSA du certificat de distribution (Documents/VANORA-certificats/ci-distribution.key)
+#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_STRIPE_PUBLISHABLE_KEY, VITE_SHOPIFY_STORE_DOMAIN
+#   VITE_APPLE_MERCHANT_ID (facultatif : seulement une fois Apple Pay relié à Stripe)
+name: iOS → TestFlight
+
+on:
+  push:
+    tags: ["ios-*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+      BUNDLE_ID: com.vanoraparfums.app
+      APP_APPLE_ID: "6840667637"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode le plus récent
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Dépendances
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilation de l'app web
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.VITE_STRIPE_PUBLISHABLE_KEY }}
+          VITE_SHOPIFY_STORE_DOMAIN: ${{ secrets.VITE_SHOPIFY_STORE_DOMAIN }}
+          VITE_APPLE_MERCHANT_ID: ${{ secrets.VITE_APPLE_MERCHANT_ID }}
+        run: |
+          for v in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY VITE_STRIPE_PUBLISHABLE_KEY VITE_SHOPIFY_STORE_DOMAIN; do
+            [ -n "${!v}" ] || { echo "::error::Secret manquant : $v"; exit 1; }
+          done
+          pnpm exec vite build
+          pnpm exec cap sync ios
+
+      - name: Outils de signature
+        run: pip3 install --break-system-packages codemagic-cli-tools
+
+      - name: Numéro de build (le dernier sur TestFlight + 1)
+        run: |
+          LAST=$(app-store-connect get-latest-testflight-build-number "$APP_APPLE_ID" 2>/dev/null | tail -1 | tr -dc '0-9')
+          BUILD=$(( ${LAST:-0} + 1 ))
+          [ "$BUILD" -lt "$GITHUB_RUN_NUMBER" ] && BUILD=$GITHUB_RUN_NUMBER
+          echo "Build $BUILD"
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $BUILD;/" ios/App/App.xcodeproj/project.pbxproj
+
+      - name: Certificat et profil App Store
+        run: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles --project ios/App/App.xcodeproj
+
+      - name: Compilation iOS
+        run: |
+          xcode-project build-ipa \
+            --project ios/App/App.xcodeproj \
+            --scheme App \
+            --config Release
+
+      - name: Envoi sur TestFlight
+        run: app-store-connect publish --path build/ios/ipa/*.ipa
+
+      - name: Garder l'app compilée
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vanora-ios
+          path: |
+            build/ios/ipa/*.ipa
+            /tmp/xcodebuild_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 7

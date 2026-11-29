@@ -93,24 +93,30 @@ Ce que fait la carte, une fois ajoutée :
 
 ---
 
-## 6. TestFlight sur votre iPhone
+## 6. TestFlight sur votre iPhone, sans Xcode
 
-1. Installer **Xcode** depuis l'App Store du Mac (gratuit, plus de 10 Go). Au premier lancement, accepter l'installation des composants iOS.
-2. **(Claude)** Claude compile l'app, vérifie qu'elle tourne sur le simulateur, puis ouvre le projet dans Xcode.
-3. Dans Xcode → cible **App** → **Signing & Capabilities** :
-   - Team : choisir le compte Apple Developer ;
-   - laisser « Automatically manage signing » coché.
-4. https://appstoreconnect.apple.com → Apps → « + » → Nouvelle app :
-   - plateforme iOS ;
-   - nom `VANORA Parfums` ;
-   - langue Français ;
-   - identifiant `com.vanoraparfums.app` ;
-   - SKU `VANORA-IOS-1`.
-5. Dans Xcode, en haut, choisir la destination **Any iOS Device**, puis **Product → Archive**. Quand l'archive est prête : **Distribute App → App Store Connect → Upload**.
-6. Après 10 à 30 minutes de traitement, aller dans App Store Connect → l'app → **TestFlight** → Testeurs internes → s'ajouter.
-7. Sur l'iPhone, installer l'app **TestFlight**, ouvrir l'invitation reçue par e-mail, puis installer VANORA.
-8. Faire les 14 tests de `4-audit-et-tests.md`, plus la carte Wallet :
-   - Fidélité → « Ajouter à Apple Wallet » → la carte s'ajoute ;
-   - créditer des points depuis l'admin → la carte se met à jour en moins d'une minute.
+L'app se compile sur un Mac de GitHub (fichier `.github/workflows/ios-testflight.yml`), puis part directement sur TestFlight.
 
-Chaque nouvelle version envoyée sur TestFlight doit avoir un numéro de build plus grand (Xcode → cible App → General → Build : 2, puis 3, etc.).
+**Une seule fois :**
+
+1. Accepter l'invitation Apple reçue sur tidianetambadoupro@gmail.com.
+2. Dans App Store Connect → Utilisateurs et accès → **Intégrations** → App Store Connect API → **Clés d'équipe** → « + » :
+   - nom : `VANORA GitHub` ;
+   - accès : **Admin**.
+3. Si Apple demande d'abord « Demander l'accès », le titulaire du compte (Chabane Himi) doit cliquer une fois sur ce bouton.
+4. Télécharger le fichier `AuthKey_XXXXXXXXXX.p8`. Apple ne le propose qu'une seule fois. Le ranger dans `Documents/VANORA-certificats`.
+5. Donner à Claude le **Key ID** et l'**Issuer ID** affichés sur cette page. Ce ne sont pas des secrets.
+6. **(Claude)** Claude range les secrets dans GitHub depuis les fichiers du Mac, sans les afficher :
+   - la clé API ;
+   - la clé du certificat de distribution (`ci-distribution.key`) ;
+   - les clés publiques de l'app.
+
+**À chaque nouvelle version :**
+
+1. **(Claude)** Claude pousse le code sur GitHub et crée un tag `ios-…`.
+2. GitHub compile l'app (15 à 25 minutes), crée si besoin le certificat et le profil App Store, et l'envoie sur TestFlight. Le numéro de build augmente tout seul.
+3. App Store Connect → l'app → **TestFlight** → Testeurs internes : s'ajouter une fois.
+4. Sur l'iPhone, installer l'app **TestFlight**, puis installer VANORA depuis l'invitation.
+5. Faire les 14 tests de `4-audit-et-tests.md`, plus la carte Wallet :
+   - Fidélité → « Ajouter à Apple Wallet » ;
+   - créditer des points depuis l'admin → la carte se met à jour.
