@@ -1,0 +1,36 @@
+# Vérifie que l'app iOS compile, sans signature ni envoi. Tourne à chaque envoi de code.
+name: iOS — vérification de compilation
+
+on:
+  push:
+    branches: ["claude/**", "main"]
+    paths: ["ios/**", "src/**", "package.json", "pnpm-lock.yaml", "capacitor.config.ts", ".github/workflows/ios-*.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vite build && pnpm exec cap sync ios
+      - name: Compilation iOS sans signature
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build | tail -150
