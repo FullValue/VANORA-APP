@@ -62,6 +62,7 @@ Le dossier `publication/` contient tout ce qu'il faut pour une soumission sans a
 4. `publication/4-audit-et-tests.md` : écrans à remplir ou éteindre dans l'admin, et les 14 tests sur iPhone.
 5. `publication/5-fidelite-vip-journal.md` : règles de fidélité et du Cercle VIP à décider.
 6. `publication/6-wallet-et-testflight.md` : réveiller Supabase, installer la carte Wallet, envoyer l'app sur TestFlight.
+7. `publication/7-brief-application.md` : description complète de l'app, user stories et fonctions, pour remplir les stores.
 
 Restent aussi :
 - Captures d'écran des stores, une fois l'app lancée sur simulateur.
