@@ -17,6 +17,7 @@ type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell
 
 // Export Shopify VANORA du 29/10/2026 (instantané : prix et stocks à resynchroniser)
 import catalogue from "./data/catalogue.json"
+import createurs from "./data/createurs.json"
 // Visuels du thème : photos éditoriales, pyramides Atelier Materi, films des maisons
 import visuels from "./data/visuels.json"
 import {
@@ -942,6 +943,130 @@ function EngravedMaisons({
   )
 }
 
+// Parfumeurs des maisons, repris du site Vanora (champs produit nom / photo / mot du parfumeur)
+type Createur = { name: string; photo: string; bio?: string; crop?: boolean; products: { handle: string; word?: string }[] }
+const createursOf = (handle: string) => (createurs as Record<string, Createur[]>)[handle] ?? []
+const maisonsAvecCreateur = () => catalogue.maisons.filter((m) => createursOf(m.handle).length > 0)
+
+// Photo noir et blanc façon film muet : papier, grain, rayure, scintillement
+function FilmFrame({ src, crop }: { src: string; crop?: boolean }) {
+  return (
+    <span className={crop ? "film is-crop" : "film"}>
+      <img src={src} alt="" loading="lazy" />
+      <i className="film-paper" />
+      <i className="film-grain" />
+      <i className="film-scratch" />
+    </span>
+  )
+}
+
+function Createurs({ open }: { open: (handle: string) => void }) {
+  return (
+    <div className="horizontal-list createur-list">
+      {maisonsAvecCreateur().map((m) => {
+        const c = createursOf(m.handle)[0]
+        return (
+          <article className="createur-card" key={m.handle} onClick={() => open(m.handle)}>
+            <span className="createur-photo">
+              <FilmFrame src={c.photo} crop={c.crop} />
+            </span>
+            <b>{c.name}</b>
+            <span>{m.title}</span>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+const firstSentences = (text: string, max = 260) => {
+  const clean = text.replace(/\s+/g, " ").trim()
+  if (clean.length <= max) return clean
+  const cut = clean.slice(0, max)
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "))
+  return end > 80 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`
+}
+
+// Ouverture d'une maison : le créateur en film d'époque, puis chacune de ses créations
+// apparaît en brisant son portrait ; la présentation de la maison suit, inchangée.
+function CreatorStory({ maison, openProduct }: { maison: string; openProduct: OpenProduct }) {
+  const creators = createursOf(maison).slice(0, 4)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const seen = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return
+          e.target.classList.add("is-in")
+          seen.unobserve(e.target)
+        }),
+      { threshold: 0.3 },
+    )
+    el.querySelectorAll(".story-scene").forEach((scene) => seen.observe(scene))
+    return () => seen.disconnect()
+  }, [maison])
+  if (!creators.length) return null
+  const title = catalogue.maisons.find((m) => m.handle === maison)?.title ?? ""
+  return (
+    <div className="story" ref={root}>
+      {creators.map((c, ci) => {
+        const creations = c.products
+          .map((p) => ({ ...p, product: productByHandle.get(p.handle) }))
+          .filter((p) => p.product)
+          // Deux créations pour le premier parfumeur, une pour les suivants : le récit reste court
+          .slice(0, ci === 0 ? 2 : 1)
+        return (
+          <Fragment key={c.name}>
+            <section className={ci === 0 ? "story-scene story-portrait is-first" : "story-scene story-portrait"}>
+              <FilmFrame src={c.photo} crop={c.crop} />
+              <div className="story-name">
+                <small>{title}</small>
+                <h2>{c.name}</h2>
+              </div>
+              {ci === 0 && <span className="story-hint" aria-hidden="true" />}
+            </section>
+            {c.bio && (
+              <section className="story-scene story-intertitle">
+                <p>{c.bio}</p>
+              </section>
+            )}
+            {creations.map(({ handle, word, product }) => (
+              <section className="story-scene story-creation" key={handle}>
+                <p className="story-card">
+                  <small>Une création de</small>
+                  <span>{c.name}</span>
+                </p>
+                <div className="story-break">
+                  <img className="story-bottle" src={product!.images[0]} alt={product!.name} loading="lazy" />
+                  <span className="story-shard is-left">
+                    <FilmFrame src={c.photo} crop={c.crop} />
+                  </span>
+                  <span className="story-shard is-right">
+                    <FilmFrame src={c.photo} crop={c.crop} />
+                  </span>
+                </div>
+                <div className="story-text">
+                  <h3>{product!.name}</h3>
+                  {word ? (
+                    <blockquote>{word}</blockquote>
+                  ) : (
+                    product!.description && <p>{firstSentences(product!.description)}</p>
+                  )}
+                  <button type="button" className="story-cta" onClick={() => openProduct(handle)}>
+                    Découvrir le parfum
+                  </button>
+                </div>
+              </section>
+            ))}
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
 function Maisons({ open }: { open: (handle: string) => void }) {
   return (
     <div className="horizontal-list maison-list">
@@ -1361,11 +1486,11 @@ function Home({
           </section>
         )}
         <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />
-        <section className="section">
+        <section className={maisonsAvecCreateur().length > 0 ? "section createurs-section" : "section"}>
           <SectionTitle
             title={settings.home_maisons_subtitle?.trim() || "Des créateurs singuliers"}
           />
-          <Maisons open={openCollection} />
+          {maisonsAvecCreateur().length > 0 ? <Createurs open={openCollection} /> : <Maisons open={openCollection} />}
         </section>
         <section className="home-bento">
           {boxOn && (
@@ -2017,6 +2142,7 @@ function Shop({
     <>
       <Header onNavigate={go} />
       <main className="page">
+        {!query && <CreatorStory maison={collection} openProduct={openProduct} />}
         <div className="page-intro">
           <h1>{query ? `« ${query} »` : (current?.title ?? "La boutique")}</h1>
           <p>
@@ -7475,7 +7601,7 @@ function useAutoCarousels() {
     let pending = 0
     const scan = () => {
       pending = 0
-      document.querySelectorAll<HTMLElement>("main .horizontal-list").forEach((list) => {
+      document.querySelectorAll<HTMLElement>("main .createur-list").forEach((list) => {
         if (!attached.has(list)) attach(list)
       })
     }

@@ -1,0 +1,534 @@
+{
+ "oman-luxury": [
+  {
+   "name": "Philippe Paparella-Paris",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/885F6DE8-1CA3-4E11-913F-02CFC4CC08BD.webp?v=1785361351&width=900",
+   "products": [
+    {
+     "handle": "oman-luxury-paramour"
+    },
+    {
+     "handle": "oman-luxury-overdose"
+    },
+    {
+     "handle": "khanjar"
+    }
+   ]
+  },
+  {
+   "name": "Dominique Ropion",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/20061DE8-1E63-43F6-A966-BE65736FAD44.webp?v=1785360126&width=900",
+   "products": [
+    {
+     "handle": "oud-aquilaria"
+    },
+    {
+     "handle": "dejan"
+    }
+   ]
+  },
+  {
+   "name": "Philippine Courtière",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/728CE335-113B-476F-BCD0-442B093DCCB0.jpg?v=1785361488&width=900",
+   "products": [
+    {
+     "handle": "oman-luxury-royal-incense"
+    }
+   ]
+  },
+  {
+   "name": "Jean-Louis Sieuzac",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/DF05697C-3571-4664-8F0B-E286FA1E2BA0.jpg?v=1785361282&width=900",
+   "products": [
+    {
+     "handle": "oman-luxury-wanderlust"
+    }
+   ]
+  },
+  {
+   "name": "Maxime Exler",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/0B0C84B2-9F78-4A2D-A23E-602E264CDFF9.webp?v=1785361131&width=900",
+   "products": [
+    {
+     "handle": "caden"
+    }
+   ]
+  },
+  {
+   "name": "Hamid Merati-Kashani",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/E39D0DE5-337A-45CF-966E-A42D3F4AE98C.webp?v=1785360942&width=900",
+   "products": [
+    {
+     "handle": "mariya"
+    }
+   ]
+  },
+  {
+   "name": "Pierre-Constantin Guéros",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/067ACA90-88C7-45CE-9AC2-33C0291747AE.jpg?v=1785360800&width=900",
+   "products": [
+    {
+     "handle": "zafar"
+    }
+   ]
+  },
+  {
+   "name": "Meabh McCurtin",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/3D8B3FC1-4851-4A8D-8C5C-AA44EA6D9150.jpg?v=1785360397&width=900",
+   "products": [
+    {
+     "handle": "nasaj"
+    }
+   ]
+  },
+  {
+   "name": "Emilie (Bevierre) Coppermann",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/17D5CDD8-D9DE-4E4C-8610-1E452B44BAA6.webp?v=1785360208&width=900",
+   "products": [
+    {
+     "handle": "angham"
+    }
+   ]
+  }
+ ],
+ "l-orchestre-parfum": [
+  {
+   "name": "Pierre-Constantin Guéros",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/3170E7CF-D29F-43AD-9338-2060A29DB2BC.jpg?v=1785444869&width=900",
+   "products": [
+    {
+     "handle": "ambre-cello-lorchestre-parfum"
+    },
+    {
+     "handle": "bouquet-encore-lorchestre-parfum"
+    },
+    {
+     "handle": "bouquet-encore-latte-lorchestre-parfum"
+    },
+    {
+     "handle": "liqueur-bpm"
+    },
+    {
+     "handle": "heavy-bubblegum-l-orchestre-parfum"
+    }
+   ]
+  },
+  {
+   "name": "Nathalie Feisthauer",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/FEF93267-B08A-41D3-A0BA-643340425D03.jpg?v=1785441379&width=900",
+   "products": [
+    {
+     "handle": "electro-limonade"
+    },
+    {
+     "handle": "mono-cachemire-edition-limitee-lorchestre-parfum"
+    }
+   ]
+  }
+ ],
+ "versatile": [
+  {
+   "name": "Margaux Le Paih-Guérin",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/946487C6-628C-4EE5-B95B-A06B5486868B.jpg?v=1785437060&width=900",
+   "products": [
+    {
+     "handle": "cerise-sur-le-gateau-versatile",
+     "word": "Nos parfumeures ont créé une eau de parfum où la cerise, intense et gourmande, se mêle à des notes douces et onctueuses d’amande et de chocolat. L’accord fruité et liquoreux s’épanouit sur un fond cuiré et chaleureux, avec des touches de gâteau et de Bailey pour une sensation de réconfort et de plaisir absolu.\nUne fragrance douce, fruitée et enveloppante, qui surprend par son côté à la fois sucré et audacieux."
+    }
+   ]
+  }
+ ],
+ "atelier-materi": [
+  {
+   "name": "Céline Bourdoncle Perdriel",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/celine-bourdoncle-perdriel-atelier-materi.jpg?v=1791428085&width=900",
+   "products": [
+    {
+     "handle": "rose-palezia-atelier-materi",
+     "word": "« À partir de la vision de Véronique, j’ai imaginé une rose qui dépasse son expression florale, sculptée par les épices, les bois et le cuir. Mon intention était de traduire cette vision en une création à la fois puissante et contemporaine, où profondeur, texture et contrastes s’entremêlent avec justesse.\n\nTout au long du processus de création, une image ne m’a jamais quitté : la lumière traversant les hautes fenêtres des palais italiens, révélant un subtil jeu d’ombre et de lumière.\n\nJ’ai été fasciné par ce dialogue permanent entre clarté et obscurité, entre la délicatesse de la rose et la force des matières qui l’entourent. Cette tension est devenue le fil conducteur de la composition. Il en résulte une rose à l’expression affirmée : audacieuse, texturée, sensuelle et profonde. »\n\n— Céline Bourdoncle Perdriel, à propos de Rose Palezia. Texte publié par Atelier Materi."
+    },
+    {
+     "handle": "tonka-kumaru"
+    }
+   ]
+  }
+ ],
+ "les-eaux-primordiales": [
+  {
+   "name": "Arnaud Poulain",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/o.1339.webp?v=1785346804&width=900",
+   "products": [
+    {
+     "handle": "ambre-supermassive-les-eaux-primordiales"
+    },
+    {
+     "handle": "neroli-supercritique-les-eaux-primordiales"
+    },
+    {
+     "handle": "vanille-supermassive-les-eaux-primordiales"
+    },
+    {
+     "handle": "elevation"
+    }
+   ]
+  }
+ ],
+ "relicta": [
+  {
+   "name": "Chris Maurice",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/IMG_9137.webp?v=1793239615&width=900",
+   "products": [
+    {
+     "handle": "desirs-interdits-acte-1"
+    }
+   ]
+  }
+ ],
+ "essential-parfums": [
+  {
+   "name": "Quentin Bisch",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/444D255F-C6B9-4723-89C9-2C911F29D2C1.webp?v=1785435802&width=900",
+   "products": [
+    {
+     "handle": "lessive-bois-imperial",
+     "word": "« J’ai créé ce parfum autour d’un bois précieux et extraordinaire : L’Akigalawood. Paré d’épices fraîches, c’est un grand boisé fait de contrastes, entre patchouli et basilic thaï »."
+    },
+    {
+     "handle": "bois-imperial-essential-parfums"
+    },
+    {
+     "handle": "bois-imperial-extrait-essential-parfums"
+    },
+    {
+     "handle": "brume-cheveux-et-corps-bois-imperial"
+    },
+    {
+     "handle": "bougie-parfumee-bois-imperial"
+    },
+    {
+     "handle": "bois-imperial-recharge"
+    },
+    {
+     "handle": "bois-imperial-savon-liquide-corps-mains"
+    }
+   ]
+  },
+  {
+   "name": "Calice Becker",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/DC6EF8EC-FDFC-4E31-AD69-5C0AF9A9BEEC.webp?v=1785436834&width=900",
+   "products": [
+    {
+     "handle": "the-musc-brume-cheveux-et-corps",
+     "word": "« Un musc délicieux dans lequel se fondent gingembre rouge, lavande, un cœur floral rayonnant et les tonalités douces et boisées d'un sublime santal d'Australie »."
+    },
+    {
+     "handle": "the-musc-extrait-essential-parfums"
+    },
+    {
+     "handle": "the-musc-essential-parfums"
+    },
+    {
+     "handle": "lessive-the-musc"
+    },
+    {
+     "handle": "bougie-parfumee-the-musc"
+    }
+   ]
+  }
+ ],
+ "noeme": [
+  {
+   "name": "Emna Doghri",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/A153F9C9-5F85-492A-8308-7C96A4F7AD4A.jpg?v=1785444241&width=900",
+   "products": [
+    {
+     "handle": "vanille-de-sambava-noeme"
+    },
+    {
+     "handle": "khalil-noeme"
+    },
+    {
+     "handle": "rouge-de-rouge-noeme"
+    }
+   ]
+  },
+  {
+   "name": "Amélie Bourgeois",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/CD254138-C496-459B-A17B-4303F3C11C6F.jpg?v=1785444068&width=900",
+   "products": [
+    {
+     "handle": "soma-noeme"
+    }
+   ]
+  }
+ ],
+ "bey": [
+  {
+   "name": "Chris Maurice",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/76043649-0ADA-460A-905E-DD3470FABBB2.webp?v=1785440848&width=900",
+   "products": [
+    {
+     "handle": "excursion-bey"
+    },
+    {
+     "handle": "stargate-bey"
+    },
+    {
+     "handle": "santal-de-banda-bey"
+    },
+    {
+     "handle": "abyssoria-bey"
+    }
+   ]
+  },
+  {
+   "name": "Nathalie Feisthauer",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/FEF93267-B08A-41D3-A0BA-643340425D03.jpg?v=1785441379&width=900",
+   "products": [
+    {
+     "handle": "cachemire-bey"
+    },
+    {
+     "handle": "serenade-bey"
+    }
+   ]
+  }
+ ],
+ "librery": [
+  {
+   "name": "Chris Maurice",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/76043649-0ADA-460A-905E-DD3470FABBB2.webp?v=1785440848&width=900",
+   "products": [
+    {
+     "handle": "hot-sand-librery"
+    },
+    {
+     "handle": "ambert-sunset-librery"
+    },
+    {
+     "handle": "palmeira-librery"
+    },
+    {
+     "handle": "mango-wave-librery"
+    }
+   ]
+  },
+  {
+   "name": "Nathalie Feisthauer",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/FEF93267-B08A-41D3-A0BA-643340425D03.jpg?v=1785441379&width=900",
+   "products": [
+    {
+     "handle": "sun-ice-librery"
+    }
+   ]
+  }
+ ],
+ "phenom": [
+  {
+   "name": "Chris Maurice",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/76043649-0ADA-460A-905E-DD3470FABBB2.webp?v=1785440848&width=900",
+   "products": [
+    {
+     "handle": "ouragan-phenom",
+     "word": "\"Avec Ouragan, j’ai voulu capturer la force brute d’une tempête olfactive. Le safran et la datte ouvrent le bal avec intensité, avant que les épices et les fleurs ne tourbillonnent dans un cœur envoûtant. Puis vient l’apaisement : le cuir s’adoucit dans la chaleur de l’ambre, du bois de santal, du gurjum et du bois d’agar du Laos, laissant un sillage puissant et indélébile.\""
+    },
+    {
+     "handle": "rouge-burlat-phenom",
+     "word": "\"Avec Rouge Burlat, j’ai voulu capturer l’émotion d’une gourmandise éclatante. La fraîcheur pétillante des agrumes ouvre la danse, bientôt sublimée par un cœur où la cerise et l’abricot s’entrelacent dans une sensualité fruitée. Enfin, la fève de tonka, la mousse de chêne et le caramel prolongent cette douceur, laissant un sillage délicieusement addictif.\""
+    },
+    {
+     "handle": "ambrosia-phenom",
+     "word": "\"Avec Ambrosia, j’ai voulu imaginer une fragrance qui incarne pureté et réconfort. Dès l’ouverture, la fraîcheur éclatante de la mangue verte, du fruit de la passion et de la pêche captive les sens. Au cœur, un accord doux et lacté mêlant jasmin, lait de coco et vanille enveloppe la peau d’une délicatesse apaisante. Enfin, l’ambre, le cèdre et la fève de tonka apportent une profondeur chaleureuse et sophistiquée. Ambrosia est une caresse olfactive, un sillage subtil et inoubliable.\""
+    },
+    {
+     "handle": "fleur-de-socotra-phenom",
+     "word": "\"Avec Fleur de Socotra, j’ai voulu capturer l’éclat d’un bouquet solaire et exotique. L’ouverture fruitée de bergamote, mandarine et pêche apporte une lumière vibrante, avant de laisser place à un cœur opulent de jasmin sambac, tubéreuse et ylang-ylang. En fond, la vanille, le chocolat blanc et le santal enveloppent la peau d’un sillage doux et sensuel. Un hommage aux fleurs baignées de soleil, à la fois audacieux et envoûtant.\""
+    },
+    {
+     "handle": "creme-de-santal-phenom",
+     "word": "\"Avec Crème de Santal, j’ai voulu capturer l’équilibre parfait entre puissance et douceur. Dès les premières notes, les graines d’ambrette, le safran et le rhum intriguent par leur chaleur subtile. Puis, un cœur velouté de muguet, jasmin et lait chaud enveloppe les sens d’un réconfort crémeux. Enfin, le santal, la vanille bourbon et le musc blanc apportent une sensualité délicate et persistante. Crème de Santal est une étreinte olfactive, à la fois sophistiquée et apaisante.\""
+    }
+   ]
+  },
+  {
+   "name": "Nathalie Feisthauer",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/FEF93267-B08A-41D3-A0BA-643340425D03.jpg?v=1785441379&width=900",
+   "products": [
+    {
+     "handle": "oud-sultana-phenom",
+     "word": "\"Avec Oud Sultana, j’ai souhaité créer une fragrance à la fois majestueuse et envoûtante. L’intensité des épices ouvre le bal, avec le safran, la cardamome et le clou de girofle apportant une chaleur vibrante. Le cœur boisé, porté par le vétiver et le cèdre, dévoile une élégance raffinée, tandis que la vanille, le cuir et le musc en fond enveloppent la composition d’une sensualité profonde et inoubliable.\""
+    }
+   ]
+  }
+ ],
+ "silona": [
+  {
+   "name": "Margaux Le Paih-Guérin",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/946487C6-628C-4EE5-B95B-A06B5486868B.jpg?v=1785437060&width=900",
+   "products": [
+    {
+     "handle": "like-no-one-silona",
+     "word": "Dans la quête de l'unicité, Margaux LE PAIH-GUÉRIN compose une fragrance pour celles et ceux qui osent affirmer leur singularité. Like No One incarne l'art d'être soi-même dans sa plus pure expression. Margaux"
+    },
+    {
+     "handle": "fleurtilege-silona"
+    }
+   ]
+  }
+ ],
+ "goldfield-banks": [
+  {
+   "name": "Leonardo Lucheze",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/leonardo-lucheze-parfumeur-pacific-rock-swell.jpg?v=1791691174&width=900",
+   "bio": "Né à Rio de Janeiro, Leonardo Lucheze s’est d’abord formé à la pharmacie avant d’étudier la parfumerie en France. Parfumeur chez Takasago, il travaille les contrastes entre fraîcheur et chaleur et privilégie des compositions précises qui mettent les matières en lumière. Pour Pacific Rock Swell, il puise dans ses souvenirs d’enfance au bord de l’océan.",
+   "products": [
+    {
+     "handle": "pacific-rock-swell"
+    }
+   ]
+  }
+ ],
+ "ph-fragrances": [
+  {
+   "name": "Nisrine Bouazzaoui Grillié",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/4C13831E-0CAA-434A-890F-E3E68AE1DC3D.png?v=1785359511&width=900",
+   "crop": true,
+   "products": [
+    {
+     "handle": "vetiver-santal"
+    },
+    {
+     "handle": "neroli-bergamote"
+    },
+    {
+     "handle": "mistral-fleur-de-vichy"
+    }
+   ]
+  },
+  {
+   "name": "Quentin Bisch",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/35D56356-0A2F-4C1C-ABDF-E45805A68A0C.png?v=1785359296&width=900",
+   "crop": true,
+   "products": [
+    {
+     "handle": "patchouli-cedre-de-tweed"
+    },
+    {
+     "handle": "magnolia-pivoine-de-soie"
+    }
+   ]
+  },
+  {
+   "name": "Yann Vasnier",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/8D0A25FF-3B3D-40DC-A4F8-97826E16BF1C.png?v=1785358699&width=900",
+   "crop": true,
+   "products": [
+    {
+     "handle": "tubereuse-ylang-de-pashmina"
+    },
+    {
+     "handle": "iris-musc-de-liberty"
+    }
+   ]
+  },
+  {
+   "name": "Marypierre Julien",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/71BD83B0-B627-4A2F-8AB4-11DCDFCCC871.png?v=1785359654&width=900",
+   "crop": true,
+   "products": [
+    {
+     "handle": "gardenia-jasmin-de-cachemire"
+    }
+   ]
+  }
+ ],
+ "frederic-malle": [
+  {
+   "name": "Dominique Ropion",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/POAL_LandingPage_C_M.avif?v=1785342304&width=900",
+   "products": [
+    {
+     "handle": "portrait-of-a-lady",
+     "word": "À l’origine de la première esquisse, une ambition : redéfinir la parfumerie ambrée . Repartir d’un masculin iconique, Géranium pour Monsieur, et en extraire le cœur pour dessiner un féminin somptueux, une vague de chaleur sur la peau.\n\nIl a fallu des mois à Dominique Ropion et Frédéric Malle, des mois passés à explorer, décortiquer, réinventer pour finalement, inopinément, changer de cap. Défier les limites du raisonnable, oser la démesure, etrecouvrir la formule d’opulence, d’un nombre indécent de roses, de pétales à n’en plus finir.\n\nDes mois d’esquisses pour se trouver face à un chef d’œuvre et enfin composer ce Portrait. Une potion inouïe, presque trop sublime pour être vraie, un coup de foudre instantané, la jubilation d’avoir crée le parfum des parfums."
+    },
+    {
+     "handle": "carnal-flower",
+     "word": "Nous parlions depuis des années avec Dominique Ropion, très grand connaisseur de la composition des effluves de chaque fleur, d’un parfum qui restituerait l’aspect frais et végétal de la fleur, et qui en révèlerait progressivement les facettes les plus charnelles."
+    },
+    {
+     "handle": "promise",
+     "word": "La rose bulgare et la rose turque, liées à la sensualité d’un accord de patchouli, cypriol et labdanum, un oud en trompe-l’œil, qui se révèle à même la peau. Dans son sillage, naît une irrépressible attraction, que les amateurs reconnaitront entre mille."
+    }
+   ]
+  },
+  {
+   "name": "Maurice Roucel",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/MR_landing_MR2.avif?v=1785345186&width=900",
+   "products": [
+    {
+     "handle": "musc-ravageur",
+     "word": "Les parfums pour moi devraient être tous des hymnes au désir."
+    }
+   ]
+  },
+  {
+   "name": "Suzy Le Helley",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/Perfumers_SplitWidth_683x683_SLeHelley.avif?v=1785342874&width=900",
+   "products": [
+    {
+     "handle": "acne-studios"
+    }
+   ]
+  }
+ ],
+ "by-kilian": [
+  {
+   "name": "Calice Becker",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/calice-becker-parfumeuse.jpg?v=1791429216&width=900",
+   "products": [
+    {
+     "handle": "love-dont-be-shy"
+    },
+    {
+     "handle": "moonlight-in-heaven"
+    },
+    {
+     "handle": "woman-in-gold"
+    },
+    {
+     "handle": "love-dont-be-shy-extreme-kilian"
+    }
+   ]
+  },
+  {
+   "name": "Sidonie Lancesseur",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/sidonie-lancesseur-portrait-bon-parfumeur.jpg?v=1791458381&width=900",
+   "products": [
+    {
+     "handle": "apple-brandy-on-the-rocks"
+    },
+    {
+     "handle": "black-phantom"
+    },
+    {
+     "handle": "straight-to-heaven"
+    },
+    {
+     "handle": "old-fashioned-kilian"
+    }
+   ]
+  },
+  {
+   "name": "Benoist Lapouza",
+   "photo": "https://cdn.shopify.com/s/files/1/0965/7149/0650/files/0D4D2BD1-A358-49D6-8AB5-770C190AA9A5.jpg?v=1786113991&width=900",
+   "products": [
+    {
+     "handle": "angels-share"
+    },
+    {
+     "handle": "angels-share-paradis-kilian"
+    }
+   ]
+  }
+ ]
+}
