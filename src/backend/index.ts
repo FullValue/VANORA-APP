@@ -351,24 +351,6 @@ export function blocksToText(blocks: JournalBlock[]) {
     .join("\n\n")
 }
 
-export const articleSeed = (): ArticleRow[] =>
-  journal.map((a, position) => ({
-    id: a.id,
-    category: a.category,
-    kicker: a.kicker,
-    title: a.title,
-    excerpt: a.excerpt,
-    image: a.image,
-    video: a.video ?? null,
-    minutes: a.minutes,
-    family: a.family ?? null,
-    collection: a.collection ?? null,
-    body: blocksToText(a.body),
-    position,
-    published: true,
-  }))
-const builtInProducts = new Map(journal.map((a) => [a.id, a.products]))
-const seedArticles = articleSeed()
 
 // --- Mode local (développement uniquement)
 const localKey = (table: string) => `vanora.dev.${table}`
@@ -379,7 +361,6 @@ function localRead<T>(table: TableName): T[] {
   } catch {
     // Stockage indisponible : on repart des valeurs initiales
   }
-  if (table === "articles") return seedArticles as T[]
   if (table === "settings") {
     return [
       {
@@ -458,7 +439,6 @@ function applyArticles(rows: ArticleRow[]) {
     minutes: r.minutes,
     family: r.family ?? undefined,
     collection: r.collection ?? undefined,
-    products: builtInProducts.get(r.id),
     body: textToBlocks(r.body),
   }))
   // Le tableau est modifié sur place : tous les écrans qui le lisent suivent

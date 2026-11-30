@@ -662,7 +662,7 @@ function BottomNav({
   const { count: cartCount } = useCart()
   const { settings } = useContent()
   const advisorOn = isOn(settings.feature_advisor)
-  const items = navItems.filter((item) => item.screen !== "journal" || isOn(settings.feature_journal))
+  const items = navItems.filter((item) => item.screen !== "journal" || journalOn(settings))
   const active =
     current === "product"
       ? "shop"
@@ -964,7 +964,7 @@ function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
     ...(boxAvailable(settings, coffretFormats) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
     ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
-    ...(isOn(settings.feature_journal) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
+    ...(journalOn(settings) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
     ...(settings.loyalty_enabled ? ([["loyalty", "Ma carte", "medal"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_launches) && launches.length > 0
       ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
@@ -1476,7 +1476,7 @@ function Home({
             </article>
           </section>
         )}
-        {journal[0] && isOn(settings.feature_journal) && (
+        {journalOn(settings) && (
         <section className="section home-journal">
           <SectionTitle
             eyebrow="LE JOURNAL"
@@ -1712,16 +1712,23 @@ function ShopInsert({
   )
 }
 
-const popularSearches = [
-  "Oud",
-  "Vanille",
-  "Rose",
-  "Santal",
-  "Fleur d’oranger",
-  "Musc",
-  "Ambre",
-  "Safran",
-]
+// Notes les plus présentes dans les parfums du catalogue (aucune liste écrite à la main)
+function frequentNotes(limit = 8) {
+  const counts = new Map<string, { label: string; n: number }>()
+  for (const p of catalogue.products) {
+    const seen = new Set<string>()
+    for (const note of [...p.notes.top, ...p.notes.heart, ...p.notes.base]) {
+      const label = note.trim()
+      const key = label.toLowerCase()
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      const entry = counts.get(key)
+      if (entry) entry.n++
+      else counts.set(key, { label: label[0].toUpperCase() + label.slice(1), n: 1 })
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.n - a.n).slice(0, limit).map((e) => e.label)
+}
 
 // Page de recherche : monte du bas jusqu'en haut, suggestions puis résultats en direct
 function SearchSheet({
@@ -1811,15 +1818,16 @@ function SearchSheet({
           {query.trim().length < 2 ? (
             <>
               <section className="search-group">
-                <h3>Recherches populaires</h3>
+                <h3>Notes les plus présentes</h3>
                 <div className="search-chips">
-                  {popularSearches.map((x) => (
+                  {frequentNotes().map((x) => (
                     <button key={x} onClick={() => submit(x)}>
                       {x}
                     </button>
                   ))}
                 </div>
               </section>
+              {journal.some((a) => a.category === "matieres" && a.collection) && (
               <section className="search-group">
                 <h3>Par famille olfactive</h3>
                 <div className="search-families">
@@ -1842,6 +1850,7 @@ function SearchSheet({
                     ))}
                 </div>
               </section>
+              )}
               <section className="search-group">
                 <h3>Nos maisons</h3>
                 <div className="search-maisons">
@@ -5973,6 +5982,9 @@ function GiftCard({
   )
 }
 
+// Journal : affiché seulement quand Vanora l'active et a publié au moins un article
+const journalOn = (settings: Pick<Settings, "feature_journal">) => isOn(settings.feature_journal) && journal.length > 0
+
 // Montants réglés par Vanora dans l'admin ; sans montant, l'offre reste masquée
 const giftAmounts = (settings: Pick<Settings, "gift_cards_enabled" | "gift_card_amounts">) =>
   settings.gift_cards_enabled
@@ -7325,7 +7337,7 @@ function App() {
     () => featuredProducts()[0]?.handle ?? catalogue.products[0].handle,
   )
   const [collection, setCollection] = useState("nouveautes")
-  const [articleId, setArticleId] = useState(journal[0].id)
+  const [articleId, setArticleId] = useState(() => journal[0]?.id ?? "")
   const [query, setQuery] = useState("")
   const [searchOpen, setSearchOpen] = useState(false)
 
@@ -7478,7 +7490,7 @@ function App() {
       />,
     "booking-confirmed": <BookingConfirmed go={go} booking={booking} />,
     journal: <Journal go={go} openArticle={openArticle} />,
-    article: (
+    article: journal.some((a) => a.id === articleId) ? (
       <Article
         key={articleId}
         go={go}
@@ -7487,6 +7499,8 @@ function App() {
         openProduct={openProduct}
         openCollection={openCollection}
       />
+    ) : (
+      <Journal go={go} openArticle={openArticle} />
     ),
     launch: <Launch go={go} />,
     account: <Account go={go} openOrder={openOrder} />,

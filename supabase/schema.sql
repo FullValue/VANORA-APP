@@ -1,6 +1,6 @@
 -- Base de données de l'administration Vanora (Supabase / PostgreSQL).
 -- Produits, prix, stocks, commandes, clients et promotions restent dans Shopify : rien ici ne les duplique.
--- À exécuter une fois dans l'éditeur SQL de Supabase, puis supabase/seed_articles.sql.
+-- À exécuter une fois dans l'éditeur SQL de Supabase.
 
 -- Comptes autorisés à administrer. Ajouter un membre de l'équipe :
 --   insert into admins (user_id) select id from auth.users where email = 'prenom@vanora-parfums.com';
