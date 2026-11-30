@@ -90,7 +90,16 @@ export function fromTrackedOrder(row: TrackedOrder): CustomerOrder {
               createdAt: atOf("expediee"),
               estimatedDeliveryAt: null,
               latestShipmentStatus: row.order_status === "livree" ? "DELIVERED" : null,
-              trackingInformation: [],
+              // Numéro saisi par Vanora dans l'admin : suivi sur le site de La Poste
+              trackingInformation: row.tracking_number
+                ? [
+                    {
+                      company: row.payload.shipping.title.split(" – ")[0] || "Colissimo",
+                      number: row.tracking_number,
+                      url: `https://www.laposte.fr/outils/suivre-vos-envois?code=${encodeURIComponent(row.tracking_number)}`,
+                    },
+                  ]
+                : [],
               events: { nodes: [] },
             },
           ]

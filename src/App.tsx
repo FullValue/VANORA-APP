@@ -4307,7 +4307,10 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
                 {progress.detail && <p className="order-detail">{progress.detail}</p>}
                 <OrderTrack order={order} />
               </article>
-              {!order.manualEvents && order.fulfillments.nodes.map((shipment, i) => {
+              {order.fulfillments.nodes
+                // Commande Vanora : la carte du colis n'apparaît qu'avec un numéro de suivi
+                .filter((shipment) => !order.manualEvents || shipment.trackingInformation.length > 0)
+                .map((shipment, i) => {
                 const expected = shipment.estimatedDeliveryAt
                 return (
                   <article className="shipment-card" key={shipment.id}>

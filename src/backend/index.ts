@@ -269,6 +269,7 @@ export type Checkout = {
   refund_requested_at: string | null
   stripe_intent: string | null
   shopify_order: string | null
+  tracking_number?: string | null
   error: string | null
   created_at: string
   payload: {
@@ -664,6 +665,7 @@ export type TrackedOrder = {
   refund_requested_at: string | null
   order_code: string
   order_status: OrderStatus
+  tracking_number?: string | null
   status_history: { status: OrderStatus; at: string }[]
   amount_cents: number
   created_at: string

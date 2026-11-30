@@ -1476,6 +1476,38 @@ function Orders() {
   const { rows, error, reload } = useRows<Checkout>("checkouts")
   const [open, setOpen] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [tracking, setTracking] = useState<Record<string, string>>({})
+  const [shippingId, setShippingId] = useState<string | null>(null)
+  const [shipped, setShipped] = useState<string | null>(null)
+  // Numéro de suivi : la commande passe en « Expédiée » et le client reçoit le lien par e-mail
+  const ship = async (order: Checkout) => {
+    const number = (tracking[order.id] ?? order.tracking_number ?? "").replace(/\s+/g, "").toUpperCase()
+    if (!number) return
+    setSaveError(null)
+    setShipped(null)
+    setShippingId(order.id)
+    const status = order.order_status ?? "confirmee"
+    try {
+      await adminSave("checkouts", {
+        id: order.id,
+        tracking_number: number,
+        ...(status === "confirmee" || status === "preparation" ? { order_status: "expediee" } : {}),
+      })
+      try {
+        await invokeFunction("notify", { action: "shipped", checkoutId: order.id })
+        setShipped(`Numéro envoyé à ${order.email}.`)
+      } catch (err) {
+        setSaveError(
+          `Numéro enregistré, mais l’e-mail n’est pas parti : ${err instanceof Error ? err.message : "réessayez."}`,
+        )
+      }
+      await reload()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Le numéro de suivi n’a pas été enregistré.")
+    } finally {
+      setShippingId(null)
+    }
+  }
   // Un paiement abandonné n'a pas de numéro de commande
   const list = [...(rows ?? [])]
     .filter((c) => c.order_code)
@@ -1496,6 +1528,7 @@ function Orders() {
       </p>
       {error && <p className="adm-error">{error}</p>}
       {saveError && <p className="adm-error">{saveError}</p>}
+      {shipped && <p className="adm-ok">{shipped}</p>}
       <div className="adm-panel adm-orders">
         {list.length === 0 && <p className="adm-empty">Aucune commande pour le moment.</p>}
         {list.map((order) => {
@@ -1580,6 +1613,34 @@ function Orders() {
                       <br />
                       {address.zip} {address.city}, {address.countryCode}
                     </p>
+                  )}
+                  {!shipping.pickup && (
+                    <form
+                      className="adm-tracking"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        void ship(order)
+                      }}
+                    >
+                      <input
+                        aria-label={`Numéro de suivi de la commande ${order.order_code}`}
+                        placeholder="Numéro de suivi Colissimo"
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        value={tracking[order.id] ?? order.tracking_number ?? ""}
+                        onChange={(e) => setTracking({ ...tracking, [order.id]: e.target.value })}
+                      />
+                      <button
+                        className="adm-primary"
+                        disabled={
+                          shippingId === order.id ||
+                          !(tracking[order.id] ?? order.tracking_number ?? "").trim() ||
+                          (tracking[order.id] ?? order.tracking_number) === order.tracking_number
+                        }
+                      >
+                        {shippingId === order.id ? "Envoi…" : order.tracking_number ? "Corriger" : "Expédier"}
+                      </button>
+                    </form>
                   )}
                 </div>
               )}

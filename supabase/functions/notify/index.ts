@@ -1,8 +1,8 @@
-// E-mail de test, envoyé depuis l'admin à l'adresse de contact de la boutique.
+// E-mails envoyés depuis l'admin : test vers l'adresse de la boutique, et numéro de suivi au client.
 // Réservé à l'équipe : le compte est vérifié par Supabase.
 // Déploiement : supabase functions deploy notify --no-verify-jwt
 import { createClient } from "npm:@supabase/supabase-js@2"
-import { layout, sendEmail } from "../_shared/email.ts"
+import { esc, layout, sendEmail } from "../_shared/email.ts"
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +26,36 @@ Deno.serve(async (req) => {
   const { data: admin } = await db.from("admins").select("user_id").eq("user_id", data.user.id).maybeSingle()
   if (!admin) return reply({ error: "Accès refusé." }, 403)
   const { data: settings } = await db.from("settings").select("email").eq("id", 1).maybeSingle()
+  const body = await req.json().catch(() => ({}))
+  // Numéro de suivi saisi dans l'admin : le client reçoit le lien pour suivre son colis
+  if (body.action === "shipped") {
+    const { data: order } = await db
+      .from("checkouts")
+      .select("email, order_code, tracking_number, payload")
+      .eq("id", String(body.checkoutId ?? ""))
+      .maybeSingle()
+    const tracking = order?.tracking_number?.trim()
+    if (!order?.order_code || !tracking) return reply({ error: "Commande ou numéro de suivi introuvable." }, 400)
+    const url = `https://www.laposte.fr/outils/suivre-vos-envois?code=${encodeURIComponent(tracking)}`
+    try {
+      await sendEmail({
+        to: order.email,
+        replyTo: settings?.email ?? null,
+        subject: `Votre commande ${order.order_code} est en route`,
+        html: layout(
+          "Votre colis est en route",
+          `<p>Bonjour ${esc(order.payload?.address?.firstName ?? "")},</p>
+<p>Votre commande <b>${esc(order.order_code)}</b> a été expédiée${order.payload?.shipping?.title ? ` en ${esc(order.payload.shipping.title)}` : ""}.</p>
+<p>Numéro de suivi : <b>${esc(tracking)}</b></p>
+<p style="margin:22px 0"><a href="${esc(url)}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#29261f;color:#fff;text-decoration:none">Suivre mon colis</a></p>
+<p style="color:#716e68;font-size:13px">Une question ? Répondez simplement à cet e-mail.</p>`,
+        ),
+      })
+    } catch (error) {
+      return reply({ error: (error as Error).message }, 502)
+    }
+    return reply({ ok: true })
+  }
   if (!settings?.email) return reply({ error: "Renseignez d’abord l’e-mail de contact, puis enregistrez." }, 400)
   try {
     await sendEmail({
