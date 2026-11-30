@@ -617,8 +617,18 @@ export function startCustomerAccount() {
     void handleAuthReturn(current)
   }
   lastLoad = Date.now()
-  supabase.auth.getSession().then(
-    ({ data }) => applyUser(data.session?.user ?? null),
+  const client = supabase
+  client.auth.getSession().then(
+    async ({ data }) => {
+      applyUser(data.session?.user ?? null)
+      if (!data.session) return
+      // Compte supprimé entre-temps : on ferme la session plutôt que d'afficher une app vide
+      const { error } = await client.auth.getUser()
+      if (error && [401, 403, 404].includes(Number(error.status))) {
+        await client.auth.signOut({ scope: "local" }).catch(() => undefined)
+        applyUser(null)
+      }
+    },
     () => applyUser(null),
   )
 }

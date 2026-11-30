@@ -1298,6 +1298,7 @@ function Home({
           {settings.loyalty_enabled && customer && loyalty && (
             <div className="home-card">
               <LoyaltyCard name={customerName} points={loyalty.points} onOpen={() => go("loyalty")} />
+              {settings.wallet_enabled && <WalletButton compact />}
               {(nextReward || rewards.some((r) => r.points != null && r.points <= loyalty.points)) && (
                 <p className="home-card-note">
                   {nextReward
@@ -5534,10 +5535,9 @@ const redemptionLabels = {
 }
 
 // Bouton « Ajouter à Apple Wallet » ou « Ajouter à Google Wallet », selon le téléphone
-function WalletButton() {
+function WalletButton({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  if (!walletKind) return null
   const add = async () => {
     setBusy(true)
     setMessage(null)
@@ -5552,7 +5552,7 @@ function WalletButton() {
   }
   return (
     <>
-      <button className="wallet-button" type="button" disabled={busy} onClick={() => void add()}>
+      <button className={compact ? "wallet-button is-compact" : "wallet-button"} type="button" disabled={busy} onClick={() => void add()}>
         <svg viewBox="0 0 32 24" width="30" height="22" aria-hidden="true">
           <rect x="1" y="1" width="30" height="22" rx="4" fill="#fff" />
           <rect x="3" y="4" width="26" height="5" rx="1.5" fill="#3FA9F5" />
@@ -5565,9 +5565,11 @@ function WalletButton() {
           <b>{walletKind === "apple" ? "Apple Wallet" : "Google Wallet"}</b>
         </span>
       </button>
-      <p className="wallet-note" role="status">
-        {message ?? "Votre carte et votre QR code toujours à portée de main, même sans ouvrir l’app."}
-      </p>
+      {(!compact || message) && (
+        <p className="wallet-note" role="status">
+          {message ?? "Votre carte et votre QR code toujours à portée de main, même sans ouvrir l’app."}
+        </p>
+      )}
     </>
   )
 }

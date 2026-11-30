@@ -1919,3 +1919,8 @@ button.pdp-brand:active .icon { transform: translateX(4px); }
 .reward-card p { font-size: 14px; }
 .reward-card > button.reward-redeem { font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .loyalty-stage, .loyalty-card, .loyalty-hint, .loyalty-summary, .member-pass, .loyalty-shop, .loyalty-progress i, .loyalty-page .wallet-button { animation: none; } }
+
+/* Bouton « Ajouter à Apple Wallet » sous la carte de l'accueil */
+.home-card .wallet-button.is-compact { margin: 14px auto 2px; height: 46px; border-color: rgba(255,255,255,.35); animation: home-rise .7s var(--ease-out) .5s both; }
+.home-card .wallet-note { margin: 8px 0 0; color: rgba(255,255,255,.8); }
+@media (prefers-reduced-motion: reduce) { .home-card .wallet-button.is-compact { animation: none; } }
