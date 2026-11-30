@@ -545,12 +545,10 @@ function Header({
 }
 
 function SectionTitle({
-  eyebrow,
   title,
   action,
   onAction,
 }: {
-  eyebrow?: string
   title: string
   action?: string
   onAction?: () => void
@@ -558,7 +556,6 @@ function SectionTitle({
   return (
     <div className="section-heading">
       <div>
-        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
         <h2>{title}</h2>
       </div>
       {action && (
@@ -978,28 +975,24 @@ let discoveryDraft: string[] = []
 function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
   const { settings, launches, vipEvents, coffretFormats } = useContent()
   const items: [Screen, string, IconName][] = [
-    ["shop", "Boutique", "flacon"],
     ...(boxAvailable(settings, coffretFormats) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
     ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
     ...(journalOn(settings) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
-    ...(settings.loyalty_enabled ? ([["loyalty", "Ma carte", "medal"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_launches) && launches.length > 0
       ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
       : []),
     ...(isOn(settings.feature_vip) && (vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros)
       ? ([["vip", "Cercle VIP", "heart"]] as [Screen, string, IconName][])
       : []),
-    ...(isOn(settings.feature_advisor) ? ([["ai", "Conseiller", "spark"]] as [Screen, string, IconName][]) : []),
   ]
+  // Boutique, carte et conseiller sont déjà sur l'accueil et dans la barre du bas
+  if (items.length === 0) return null
   return (
     <nav className="home-shortcuts" aria-label="Accès rapides">
-      {items.map(([screen, label, icon], i) => (
-        <button key={screen} onClick={() => go(screen)} style={{ "--i": i } as CSSProperties}>
-          <span className="sc-ico">
-            <Icon name={icon} size={13} />
-          </span>
-          <span>{label}</span>
+      {items.map(([screen, label]) => (
+        <button key={screen} onClick={() => go(screen)}>
+          {label}
         </button>
       ))}
     </nav>
@@ -1042,7 +1035,6 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
         <Header title="Coffret découverte" onBack={() => go("home")} onNavigate={go} cart={false} />
         <main className="page discovery-page">
           <div className="page-intro compact">
-            <span className="eyebrow">SUR MESURE</span>
             <h1>Choisissez votre coffret</h1>
           </div>
           <div className="coffret-formats">
@@ -1094,7 +1086,6 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
         <Header title={format.title} onBack={back} localBack onNavigate={go} cart={false} />
         <main className="page discovery-page">
           <div className="page-intro compact">
-            <span className="eyebrow">RÉCAPITULATIF</span>
             <h1>Votre coffret</h1>
             <p>
               {count} échantillon{count > 1 ? "s" : ""}
@@ -1154,7 +1145,6 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
       <Header title={format.title} onBack={back} localBack onNavigate={go} cart={false} />
       <main className="page discovery-page">
         <div className="page-intro compact">
-          <span className="eyebrow">SUR MESURE</span>
           <h1>Composez votre coffret</h1>
           <p>
             {format.description?.trim() ||
@@ -1306,51 +1296,29 @@ function Home({
             {settings.hero_subtitle && <p>{settings.hero_subtitle}</p>}
           </div>
           {settings.loyalty_enabled && customer && loyalty && (
-            <button className="home-member-card" onClick={() => go("loyalty")} aria-label="Ma carte VANORA">
-              <img className="home-member-mark" src="/vanora/logo-mark.png" alt="" />
-              <span className="home-member-points">
-                <small>{vip?.vip ? "CERCLE VANORA" : "CARTE MEMBRE"}</small>
-                <b>
-                  {loyalty.points}
-                  <i>pts</i>
-                </b>
-              </span>
-              <span className="home-member-sep" />
-              <span className="home-member-next">
-                <small>
-                  {[customer.firstName, customer.lastName].filter(Boolean).join(" ").toUpperCase() || loyalty.member_code}
-                </small>
-                <span>
+            <div className="home-card">
+              <LoyaltyCard name={customerName} points={loyalty.points} onOpen={() => go("loyalty")} />
+              {(nextReward || rewards.some((r) => r.points != null && r.points <= loyalty.points)) && (
+                <p className="home-card-note">
                   {nextReward
-                    ? `Plus que ${Number(nextReward.points) - loyalty.points} pts pour « ${nextReward.title} »`
-                    : rewards.some((r) => r.points != null && r.points <= loyalty.points)
-                      ? "Une récompense vous attend"
-                      : "Ma carte et mon QR code"}
-                </span>
-                {nextReward && (
-                  <span className="home-member-progress">
-                    <i style={{ width: `${Math.min(100, (loyalty.points / Number(nextReward.points)) * 100)}%` }} />
-                  </span>
-                )}
-              </span>
-              <Icon name="arrow" size={16} />
-            </button>
+                    ? `Plus que ${Number(nextReward.points) - loyalty.points} points pour ${nextReward.title}`
+                    : "Une récompense vous attend"}
+                </p>
+              )}
+            </div>
           )}
-          <div className="home-top-tiles">
-            <button onClick={() => go("shop")} className="home-tile">
-              <span className="home-tile-ico"><Icon name="flacon" size={18} /></span>
-              <span className="home-tile-label">{settings.home_explore_label?.trim() || "Explorer les parfums"}</span>
+          <div className="home-actions">
+            <button onClick={() => go("shop")} className="home-action primary">
+              {settings.home_explore_label?.trim() || "Explorer les parfums"}
             </button>
             {boxOn ? (
-              <button onClick={() => go("discovery")} className="home-tile">
-                <span className="home-tile-ico"><Icon name="spark" size={18} /></span>
-                <span className="home-tile-label">Composer mon coffret</span>
+              <button onClick={() => go("discovery")} className="home-action">
+                Composer mon coffret
               </button>
             ) : (
               isOn(settings.feature_advisor) && (
-                <button onClick={() => go("ai")} className="home-tile">
-                  <span className="home-tile-ico"><Icon name="spark" size={18} /></span>
-                  <span className="home-tile-label">{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
+                <button onClick={() => go("ai")} className="home-action">
+                  {settings.home_advisor_label?.trim() || "Trouver mon parfum"}
                 </button>
               )
             )}
@@ -1359,7 +1327,6 @@ function Home({
         </section>
         <section className="section">
           <SectionTitle
-            eyebrow={settings.home_new_eyebrow?.trim() || "À DÉCOUVRIR"}
             title={settings.home_collection_title?.trim() || "Nouveautés"}
             action="Tout voir"
             onAction={() => go("shop")}
@@ -1376,7 +1343,7 @@ function Home({
         </section>
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
           <section className="section home-promos">
-            <SectionTitle eyebrow="EN CE MOMENT" title={settings.home_promo_title?.trim() || "Promotions"} />
+            <SectionTitle title={settings.home_promo_title?.trim() || "Promotions"} />
             <div className="horizontal-list">
               {promoted.map((p) => (
                 <ProductCard key={p.handle} product={p} onClick={() => openProduct(p.handle)} />
@@ -1387,7 +1354,6 @@ function Home({
         <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />
         <section className="section">
           <SectionTitle
-            eyebrow={settings.home_maisons_eyebrow?.trim() || "NOS MAISONS"}
             title={settings.home_maisons_subtitle?.trim() || "Des créateurs singuliers"}
           />
           <Maisons open={openCollection} />
@@ -1395,7 +1361,6 @@ function Home({
         <section className="home-bento">
           {boxOn && (
             <button className="bento-tile bento-kit" onClick={() => go("discovery")}>
-              <span className="eyebrow">SUR MESURE</span>
               <h2>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</h2>
               <span className="bento-vials" aria-hidden="true">
                 {Array.from({ length: Math.min(firstFormat?.sample_count ?? 5, 6) }, (_, x) => (
@@ -1412,11 +1377,10 @@ function Home({
           )}
           {gift && (
           <button className="bento-tile bento-gift" onClick={() => go("gift")}>
-            <span className="eyebrow">À OFFRIR</span>
             <h2>{settings.home_gift_title?.trim() || "La carte cadeau VANORA"}</h2>
             <span className="bento-gift-card" aria-hidden="true">
               <img src="/vanora/logo-wordmark.png" alt="" />
-              <small>PARFUMS D’EXCEPTION</small>
+              <small>Parfums d’exception</small>
             </span>
             <span className="bento-foot">
               Dès {euro(Math.min(...giftAmounts(settings)))} <Icon name="arrow" size={15} />
@@ -1440,11 +1404,11 @@ function Home({
         </section>
         {launch && isOn(settings.feature_launches) && (
           <section className="section">
-            <SectionTitle eyebrow="BIENTÔT" title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
+            <SectionTitle title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
             <article className="editorial-card" onClick={() => go("launch")}>
               {launch.image && <img src={launch.image} alt="" />}
               <div>
-                {launch.brand && <span className="eyebrow">{launch.brand.toUpperCase()}</span>}
+                {launch.brand && <span className="kicker">{launch.brand}</span>}
                 <h2>{launch.title}</h2>
                 {launch.expected_label && <p>{launch.expected_label}</p>}
                 <Button variant="light" icon="arrow">
@@ -1457,7 +1421,6 @@ function Home({
         {isOn(settings.feature_experiences) && (
           <section className="section">
             <SectionTitle
-              eyebrow={settings.home_experience_eyebrow?.trim() || "LA GALERIE VANORA"}
               title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"}
             />
             <article className="editorial-card" onClick={() => go("experiences")}>
@@ -1470,9 +1433,7 @@ function Home({
                 playsInline
               />
               <div>
-                <span className="eyebrow">
-                  {(experience?.kicker || "EXPÉRIENCE EN BOUTIQUE").toUpperCase()}
-                </span>
+                <span className="kicker">{experience?.kicker || "Expérience en boutique"}</span>
                 <h2>{experience?.title || "Venez sentir, prendre le temps, choisir"}</h2>
                 {experience ? (
                   <p>
@@ -1497,7 +1458,6 @@ function Home({
         {journalOn(settings) && (
         <section className="section home-journal">
           <SectionTitle
-            eyebrow="LE JOURNAL"
             title={settings.home_journal_title?.trim() || "Le Journal des matières"}
             action="Tout lire"
             onAction={() => go("journal")}
@@ -1641,7 +1601,6 @@ function ShopInsert({
     return (
       <article className="shop-insert insert-kit" onClick={() => go("discovery")}>
         <div className="insert-copy">
-          <span className="eyebrow">KIT DÉCOUVERTE</span>
           <h2>Composez votre coffret</h2>
           <span className="insert-link">
             Choisir mes parfums <Icon name="arrow" size={15} />
@@ -1658,16 +1617,15 @@ function ShopInsert({
     return (
       <article className="shop-insert insert-gift" onClick={() => go("gift")}>
         <div className="insert-copy">
-          <span className="eyebrow">L’ART D’OFFRIR</span>
           <h2>Offrez une carte cadeau</h2>
           <span className="insert-link">
             Choisir un montant <Icon name="arrow" size={15} />
           </span>
         </div>
         <div className="insert-gift-card" aria-hidden="true">
-          <span>CARTE CADEAU</span>
+          <span>Carte cadeau</span>
           <img src="/vanora/logo-wordmark.png" alt="" />
-          <small>PARFUMS D’EXCEPTION</small>
+          <small>Parfums d’exception</small>
         </div>
       </article>
     )
@@ -1679,7 +1637,7 @@ function ShopInsert({
       >
         <img src={experience?.image || settings.hero_image || photos.hero} alt="" loading="lazy" />
         <div className="insert-copy">
-          <span className="eyebrow">{(experience?.kicker || "Expérience en boutique").toUpperCase()}</span>
+          <span className="kicker">{(experience?.kicker || "Expérience en boutique")}</span>
           <h2>{experience?.title || "Venez sentir, prendre le temps, choisir"}</h2>
           <span className="insert-link">
             Réserver un moment <Icon name="arrow" size={15} />
@@ -1703,7 +1661,6 @@ function ShopInsert({
           preload="none"
         />
         <div className="insert-copy">
-          <span className="eyebrow">LE FILM DE LA MAISON</span>
           <h2>{insert.title}</h2>
           <span className="insert-link">
             Découvrir la maison <Icon name="arrow" size={15} />
@@ -1718,8 +1675,8 @@ function ShopInsert({
     >
       <img src={insert.image} alt="" loading="lazy" />
       <div className="insert-copy">
-        <span className="eyebrow">
-          {insert.label.toUpperCase()} · {insert.product.brand.toUpperCase()}
+        <span className="kicker">
+          {insert.label} · {insert.product.brand}
         </span>
         <h2>{insert.product.name}</h2>
         <span className="insert-link">
@@ -1897,7 +1854,7 @@ function SearchSheet({
                 >
                   {m.logo ? <img src={m.logo} alt="" /> : <span />}
                   <span>
-                    <small>MAISON</small>
+                    <small>Maison</small>
                     <b>{m.title}</b>
                   </span>
                   <Icon name="chevron" size={16} />
@@ -1911,7 +1868,7 @@ function SearchSheet({
                 >
                   <img src={p.images[0]} alt="" />
                   <span>
-                    <small>{p.brand.toUpperCase()}</small>
+                    <small>{p.brand}</small>
                     <b>{p.name}</b>
                   </span>
                   <em>{toCard(p).price}</em>
@@ -2052,9 +2009,6 @@ function Shop({
       <Header onNavigate={go} />
       <main className="page">
         <div className="page-intro">
-          <span className="eyebrow">
-            {query ? "VOTRE RECHERCHE" : "LA SÉLECTION VANORA"}
-          </span>
           <h1>{query ? `« ${query} »` : (current?.title ?? "La boutique")}</h1>
           <p>
             {query
@@ -2139,7 +2093,7 @@ function Shop({
           </div>
         )}
         <section className="section shop-maisons">
-          <SectionTitle eyebrow="PAR MAISON" title="Nos maisons" />
+          <SectionTitle title="Nos maisons" />
           <Maisons open={choose} />
         </section>
         {filter && (
@@ -2863,7 +2817,6 @@ function OlfactoryPyramid({ product }: { product: CatalogueProduct }) {
   if (tiers.length === 0) return null
   return (
     <section className="olfactory">
-      <span className="eyebrow">LA PYRAMIDE OLFACTIVE</span>
       <h2>Ce que l’on sent, et quand</h2>
       {visual && (
         <figure className="olfactory-visual">
@@ -3381,7 +3334,6 @@ function Product({
               </div>
             )}
             <SectionTitle
-              eyebrow={`LA MAISON ${product.brand.toUpperCase()}`}
               title="Découvrir d’autres parfums de la même maison"
               action={maison ? "Voir la maison" : undefined}
               onAction={
@@ -3401,7 +3353,7 @@ function Product({
         )}
         {similar.length > 0 && (
           <section className="section pdp-similar">
-            <SectionTitle eyebrow="MÊMES MATIÈRES" title="Dans le même esprit" />
+            <SectionTitle title="Dans le même esprit" />
             <div className="horizontal-list">
               {similar.map((p) => (
                 <ProductCard
@@ -3415,7 +3367,7 @@ function Product({
         )}
         {viewed.length > 0 && (
           <section className="section pdp-viewed">
-            <SectionTitle eyebrow="VOTRE PARCOURS" title="Vus récemment" />
+            <SectionTitle title="Vus récemment" />
             <div className="horizontal-list pdp-viewed-list">
               {viewed.map((p) => (
                 <button
@@ -4037,7 +3989,6 @@ function Paid({ go }: { go: (s: Screen) => void }) {
         <div className="success-icon">
           <Icon name="check" size={30} />
         </div>
-        <span className="eyebrow">PAIEMENT CONFIRMÉ</span>
         <h1>Merci.</h1>
         <p>Votre commande est enregistrée. Son suivi arrive dans vos notifications, et Stripe vous envoie le reçu par e-mail.</p>
         <Button variant="outline" onClick={() => go("orders")}>
@@ -4223,7 +4174,7 @@ function Order({ go, orderId }: { go: (s: Screen) => void; orderId: string | nul
             <>
               <article className="status-card">
                 <div>
-                  <span>STATUT</span>
+                  <span>Statut</span>
                   <b>{progress.label}</b>
                 </div>
                 {progress.detail && <p className="order-detail">{progress.detail}</p>}
@@ -4330,7 +4281,6 @@ function Experiences({
       <Header onNavigate={go} />
       <main className="page">
         <div className="page-intro">
-          <span className="eyebrow">LA GALERIE VANORA</span>
           <h1>Expériences olfactives</h1>
         </div>
         {!hero && loaded && (
@@ -4341,9 +4291,9 @@ function Experiences({
             <img src={hero.image ?? photos.hero} alt="" />
             <div className="experience-overlay">
               {hero.vip_only ? (
-                <span className="eyebrow vip-only-tag">RÉSERVÉ AU CERCLE</span>
+                <span className="vip-only-tag">Réservé au Cercle</span>
               ) : (
-                hero.kicker && <span className="eyebrow">{hero.kicker.toUpperCase()}</span>
+                hero.kicker && <span className="kicker">{hero.kicker}</span>
               )}
               <h2>{hero.title}</h2>
               <ExperienceFacts experience={hero} />
@@ -4356,13 +4306,13 @@ function Experiences({
         {hero?.description && <p className="experience-description">{hero.description}</p>}
         {others.length > 0 && (
           <>
-            <SectionTitle eyebrow="AUTRES RENDEZ-VOUS" title="À votre rythme" />
+            <SectionTitle title="À votre rythme" />
             <div className="experience-list">
               {others.map((e, i) => (
                 <article key={e.id} onClick={() => openExperience(e.id)}>
                   <span>{String(i + 1).padStart(2, "0")}</span>
                   <div>
-                    {e.vip_only && <span className="vip-only-tag">RÉSERVÉ AU CERCLE</span>}
+                    {e.vip_only && <span className="vip-only-tag">Réservé au Cercle</span>}
                     <h3>{e.title}</h3>
                     {e.description && <p>{e.description}</p>}
                   </div>
@@ -4479,7 +4429,7 @@ function Booking({
     <>
       {header}
       <main className="page booking-page">
-        {experience.kicker && <span className="eyebrow">{experience.kicker.toUpperCase()}</span>}
+        {experience.kicker && <span className="kicker">{experience.kicker}</span>}
         <h1>{experience.title}</h1>
         <ExperienceFacts experience={experience} />
         {days.length === 0 ? (
@@ -4570,7 +4520,7 @@ function Booking({
             </section>
             {slot && (
               <article className="booking-summary">
-                <span>VOTRE RENDEZ-VOUS</span>
+                <span>Votre rendez-vous</span>
                 <h3>
                   {slotLongDate(slot.starts_at)} à {slotTime(slot.starts_at)}
                 </h3>
@@ -4659,14 +4609,11 @@ function BookingConfirmed({
         <div className="success-icon">
           <Icon name="check" size={30} />
         </div>
-        <span className="eyebrow">
-          {booking.experience.requires_validation ? "DEMANDE ENVOYÉE" : "RÉSERVATION CONFIRMÉE"}
-        </span>
         <h1>{booking.experience.requires_validation ? "VANORA vous confirme très vite" : "À bientôt chez VANORA"}</h1>
         <p>Notez bien votre numéro. Avec un compte, votre réservation et ses changements arrivent aussi dans vos notifications.</p>
         <article className="stone-ticket">
           <span>
-            {slotLongDate(booking.startsAt).toUpperCase()} · {slotTime(booking.startsAt)}
+            {slotLongDate(booking.startsAt)} · {slotTime(booking.startsAt)}
           </span>
           <h2>{booking.experience.title}</h2>
           <div>
@@ -4746,7 +4693,7 @@ function JournalFeature({
     <article className="journal-feature" onClick={() => onOpen(article.id)}>
       <img src={article.image} alt="" loading="lazy" />
       <div>
-        <span className="eyebrow">{article.kicker.toUpperCase()}</span>
+        <span className="kicker">{article.kicker}</span>
         <h2>{article.title}</h2>
         <p>{article.excerpt}</p>
         <span className="journal-read">
@@ -4783,7 +4730,7 @@ function JournalRow({
     <article className="journal-row" onClick={() => onOpen(article.id)}>
       <img src={article.image} alt="" loading="lazy" />
       <div>
-        <small>{article.kicker.toUpperCase()}</small>
+        <small>{article.kicker}</small>
         <h3>{article.title}</h3>
         <p>{article.minutes} min de lecture</p>
       </div>
@@ -4848,7 +4795,7 @@ function Journal({
             </div>
           </header>
           <div className="journal-top-copy">
-            <span>LES RÉCITS DE VANORA</span>
+            <span>Les récits de VANORA</span>
             <h1>Le Journal des matières</h1>
             <p>
               Des matières, des maisons et des inspirations. Entrez dans notre
@@ -4860,7 +4807,7 @@ function Journal({
             onClick={() => openArticle(featured.id)}
           >
             <small>
-              {featured.kicker.toUpperCase()} · {featured.minutes} MIN
+              {featured.kicker} · {featured.minutes} min
             </small>
             <b>{featured.title}</b>
             <Icon name="arrow" size={18} />
@@ -4881,7 +4828,6 @@ function Journal({
           {(category === "all" || category === "matieres") && (
             <section className="journal-block">
               <SectionTitle
-                eyebrow="L’ABÉCÉDAIRE"
                 title="Les familles olfactives"
               />
               {category === "matieres" ? (
@@ -4902,7 +4848,6 @@ function Journal({
           {list.length > 0 && (
             <section className="journal-block">
               <SectionTitle
-                eyebrow="À LIRE"
                 title={
                   category === "maisons" ? "Les maisons" : "Les derniers récits"
                 }
@@ -4971,7 +4916,7 @@ function Article({
           />
         </div>
         <div className="article-hero-copy">
-          <span>{article.kicker.toUpperCase()}</span>
+          <span>{article.kicker}</span>
           <h1>{article.title}</h1>
         </div>
       </section>
@@ -4993,7 +4938,6 @@ function Article({
         )}
         {materials.length > 0 && (
           <section className="article-materials">
-            <span className="eyebrow">LES MATIÈRES PHARES</span>
             <h2>Ce que l’on retrouve dans nos flacons</h2>
             <ul>
               {materials.map((m) => (
@@ -5006,7 +4950,6 @@ function Article({
       {picks.length > 0 && (
         <section className="section article-picks">
           <SectionTitle
-            eyebrow="À SENTIR"
             title={
               article.category === "maisons"
                 ? "Les créations de la maison"
@@ -5031,7 +4974,7 @@ function Article({
         </section>
       )}
       <section className="section">
-        <SectionTitle eyebrow="POURSUIVRE LA DÉCOUVERTE" title="À lire aussi" />
+        <SectionTitle title="À lire aussi" />
         <div className="journal-rows">
           {more.map((a) => (
             <JournalRow key={a.id} article={a} onOpen={openArticle} />
@@ -5064,10 +5007,10 @@ function LaunchCard({ launch, go }: { launch: LaunchRow; go: (s: Screen) => void
       {launch.image && (
         <div className="launch-visual">
           <img src={launch.image} alt="" />
-          <span>BIENTÔT</span>
+          <span>Bientôt</span>
         </div>
       )}
-      {launch.brand && <span className="brand">{launch.brand.toUpperCase()}</span>}
+      {launch.brand && <span className="brand">{launch.brand}</span>}
       <h1>{launch.title}</h1>
       {launch.expected_label && (
         <p className="launch-date">Arrivée prévisionnelle · {launch.expected_label}</p>
@@ -5323,7 +5266,7 @@ function Account({
             <button className="account-pass" onClick={() => go("loyalty")}>
               <span className="account-pass-top">
                 <img src="/vanora/logo-mark.png" alt="" />
-                <span>MA CARTE MEMBRE</span>
+                <span>Ma carte membre</span>
                 <Icon name="arrow" size={16} />
               </span>
               {ordersState.loyalty && (
@@ -5348,7 +5291,7 @@ function Account({
 
           {activeOrder && (
             <>
-              <SectionTitle eyebrow="EN COURS" title="Votre commande" />
+              <SectionTitle title="Votre commande" />
               <article className="account-order" onClick={() => openOrder(activeOrder.id)}>
                 {activeOrder.lineItems.nodes[0]?.image && (
                   <img src={activeOrder.lineItems.nodes[0].image.url} alt="" />
@@ -5387,7 +5330,7 @@ function Account({
           <article className="account-vip" onClick={() => go("vip")}>
             <img src={shop.vip_image || "/vanora/editorial/magistral-hero.jpg"} alt="" />
             <div>
-              <span className="eyebrow">{ordersState.vip?.vip ? "MEMBRE DU CERCLE" : "MON ESPACE VIP"}</span>
+              <span className="kicker">{ordersState.vip?.vip ? "Membre du Cercle" : "Mon espace VIP"}</span>
               <h2>{ordersState.vip?.vip ? "Vos rendez-vous privés" : "Avant-premières et rendez-vous privés"}</h2>
               <span className="insert-link">
                 {ordersState.vip?.vip ? "Voir les rendez-vous" : "Découvrir le Cercle"} <Icon name="arrow" size={15} />
@@ -5429,7 +5372,16 @@ function Account({
 
 // Carte de fidélité : recto travertin et monogramme gravé, verso programme.
 // Le solde de points s'affichera ici quand il sera relié aux commandes.
-function LoyaltyCard({ name }: { name: string | null }) {
+function LoyaltyCard({
+  name,
+  points,
+  onOpen,
+}: {
+  name: string | null
+  // Sur l'accueil : les points s'affichent sur la carte et un toucher ouvre « Ma carte »
+  points?: number
+  onOpen?: () => void
+}) {
   const [flipped, setFlipped] = useState(false)
   const [shining, setShining] = useState(false)
   const shineTimer = useRef(0)
@@ -5443,7 +5395,16 @@ function LoyaltyCard({ name }: { name: string | null }) {
       shineTimer.current = window.setTimeout(() => setShining(false), 2600)
     })
   }
-  useEffect(() => () => clearTimeout(shineTimer.current), [])
+  useEffect(() => {
+    // Un passage de lumière une fois la carte arrivée à l'écran, puis régulièrement sur l'accueil
+    const first = window.setTimeout(shine, 950)
+    const again = onOpen ? window.setInterval(shine, 7000) : 0
+    return () => {
+      clearTimeout(first)
+      clearInterval(again)
+      clearTimeout(shineTimer.current)
+    }
+  }, [])
   // Reflet qui suit le doigt ou la souris
   const tilt = (e: ReactPointerEvent) => {
     const el = card.current
@@ -5459,14 +5420,15 @@ function LoyaltyCard({ name }: { name: string | null }) {
     card.current?.style.setProperty("--ty", "0deg")
   }
   return (
-    <div className="loyalty-stage">
+    <div className={onOpen ? "loyalty-stage is-home" : "loyalty-stage"}>
       <button
         ref={card}
         type="button"
         className={`loyalty-card is-revealed${flipped ? " is-flipped" : ""}${shining ? " is-shining" : ""}`}
-        aria-label={flipped ? "Voir le recto de la carte" : "Voir le verso de la carte"}
+        aria-label={onOpen ? "Ma carte VANORA" : flipped ? "Voir le recto de la carte" : "Voir le verso de la carte"}
         onClick={() => {
           tapFeedback()
+          if (onOpen) return onOpen()
           setFlipped((f) => !f)
           shine()
         }}
@@ -5475,9 +5437,14 @@ function LoyaltyCard({ name }: { name: string | null }) {
       >
         <span className="loyalty-card-body">
           <span className="loyalty-face loyalty-front">
-            <span className="loyalty-label">CARTE MEMBRE</span>
+            <span className="loyalty-label">Carte membre</span>
             <img className="engraved-logo loyalty-mark" src="/vanora/logo.png" alt="VANORA" />
-            {name && <span className="loyalty-front-name">{name.toUpperCase()}</span>}
+            {name && <span className="loyalty-front-name">{name}</span>}
+            {points != null && (
+              <span className="loyalty-front-points">
+                <b>{points}</b> {points > 1 ? "points" : "point"}
+              </span>
+            )}
             <span className="loyalty-gloss" />
             <span className="loyalty-sweep" />
           </span>
@@ -5485,7 +5452,7 @@ function LoyaltyCard({ name }: { name: string | null }) {
             <span className="loyalty-back-top">
               <img className="loyalty-back-mark" src="/vanora/logo-mark.png" alt="" />
             </span>
-            <span className="loyalty-title">CARTE MEMBRE</span>
+            <span className="loyalty-title">Carte membre</span>
             <span className="loyalty-back-bottom">
               <span>
                 {name && (
@@ -5504,9 +5471,41 @@ function LoyaltyCard({ name }: { name: string | null }) {
           </span>
         </span>
       </button>
-      <p className="loyalty-hint">Touchez la carte pour la retourner</p>
+      {!onOpen && <p className="loyalty-hint">Touchez la carte pour la retourner</p>}
     </div>
   )
+}
+
+// Solde qui défile jusqu'à sa valeur à l'ouverture de la carte
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(() =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ? value : 0,
+  )
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(value)
+    let frame = 0
+    const start = performance.now()
+    const from = 0
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 1100)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setShown(Math.round(from + (value - from) * eased))
+      if (t < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
+  return <b>{shown}</b>
+}
+
+// Horaires du jour, lus dans le texte saisi par Vanora (« Lundi : 11h30 – 20h30 », une ligne par jour)
+function todayHours(text: string | null | undefined) {
+  if (!text) return null
+  const day = new Date().toLocaleDateString("fr-FR", { weekday: "long" })
+  const line = text
+    .split("\n")
+    .find((l) => l.trim().toLowerCase().startsWith(day.toLowerCase()))
+  return line ? line.split(/:(.+)/)[1]?.trim() || null : null
 }
 
 // QR code dessiné en vecteurs : net à toutes les tailles, sans image à télécharger
@@ -5576,6 +5575,11 @@ function WalletButton() {
 function Loyalty({ go }: { go: (s: Screen) => void }) {
   const { settings, rewards, loaded } = useContent()
   const { customerName, customer, loyalty } = useOrders()
+  const nextReward = loyalty
+    ? rewards
+        .filter((r) => r.points != null && r.points > loyalty.points)
+        .sort((a, b) => Number(a.points) - Number(b.points))[0]
+    : undefined
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const redeem = async (reward: { id: string; title: string; points: number | null }) => {
@@ -5605,18 +5609,43 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         {settings.loyalty_enabled && <LoyaltyCard name={customerName} />}
         {settings.loyalty_enabled && customer && loyalty && (
           <>
-            <p className="loyalty-balance">
-              <b>{loyalty.points}</b> point{loyalty.points > 1 ? "s" : ""}
-            </p>
+            <section className="loyalty-summary">
+              <p className="loyalty-balance">
+                <CountUp value={loyalty.points} />
+                <span>{loyalty.points > 1 ? "points" : "point"}</span>
+              </p>
+              {nextReward && (
+                <>
+                  <p className="loyalty-next">
+                    Plus que {Number(nextReward.points) - loyalty.points} points pour {nextReward.title}
+                  </p>
+                  <span className="loyalty-progress">
+                    <i style={{ width: `${Math.min(100, (loyalty.points / Number(nextReward.points)) * 100)}%` }} />
+                  </span>
+                </>
+              )}
+            </section>
             <section className="member-pass">
               <QrCode value={loyalty.member_code} />
-              <div>
-                <span className="eyebrow">VOTRE NUMÉRO DE MEMBRE</span>
-                <b>{loyalty.member_code}</b>
-                <small>Présentez-le en boutique pour cumuler vos points sur vos achats.</small>
-              </div>
+              <b>{loyalty.member_code}</b>
+              <small>Présentez ce code à la caisse de la boutique.</small>
             </section>
             {settings.wallet_enabled && <WalletButton />}
+            {(settings.address || settings.opening_hours) && (
+              <section className="loyalty-shop">
+                <h2>{settings.shop_name || "La boutique"}</h2>
+                {settings.address && <p>{settings.address}</p>}
+                {todayHours(settings.opening_hours) && <p>Aujourd’hui : {todayHours(settings.opening_hours)}</p>}
+                <div className="loyalty-shop-actions">
+                  {settings.address && (
+                    <a href={`https://maps.apple.com/?q=${encodeURIComponent(settings.address)}`} target="_blank" rel="noreferrer">
+                      Itinéraire
+                    </a>
+                  )}
+                  {settings.phone && <a href={`tel:${settings.phone.replace(/\s+/g, "")}`}>Appeler</a>}
+                </div>
+              </section>
+            )}
           </>
         )}
         {settings.loyalty_enabled && !customer && (
@@ -5629,7 +5658,7 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         )}
         {settings.loyalty_enabled && rewards.length > 0 && (
           <>
-            <SectionTitle eyebrow="VOS AVANTAGES" title="Récompenses" />
+            <SectionTitle title="Récompenses" />
             {error && (
               <p className="checkout-error" role="alert">
                 {error}
@@ -5641,7 +5670,7 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
                   <Icon name="gift" />
                 </div>
                 <div>
-                  {reward.points != null && <span>{reward.points} POINTS</span>}
+                  {reward.points != null && <span>{reward.points} points</span>}
                   <h3>{reward.title}</h3>
                   {reward.description && <p>{reward.description}</p>}
                   {reward.credit_euros != null && (
@@ -5680,6 +5709,12 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
                 )}
               </article>
             ))}
+          </>
+        )}
+        {settings.loyalty_enabled && loyalty && loyalty.history.length === 0 && (
+          <>
+            <SectionTitle title="Historique des points" />
+            <p className="loyalty-empty">Aucun mouvement de points pour l’instant.</p>
           </>
         )}
         {settings.loyalty_enabled && loyalty && loyalty.history.length > 0 && (
@@ -5751,8 +5786,8 @@ function VipEventCard({ event, remaining }: { event: VipEvent; remaining: number
         event.image && <img className="vip-event-media" src={event.image} alt="" />
       )}
       <div className="vip-event-body">
-        <span className="eyebrow">
-          {event.starts_at ? eventDate(event.starts_at).toUpperCase() : (event.date_label ?? "").toUpperCase()}
+        <span className="kicker">
+          {event.starts_at ? eventDate(event.starts_at) : (event.date_label ?? "")}
         </span>
         <h3>{event.title}</h3>
         {event.location && <p className="vip-event-place">{event.location}</p>}
@@ -5833,7 +5868,7 @@ function Vip({ go }: { go: (s: Screen) => void }) {
       <Header title="Cercle VANORA" onBack={() => go("account")} onNavigate={go} cart={false} />
       <main className="page vip-page">
         <section className="vip-hero">
-          <span className="eyebrow">{isVip ? "MEMBRE DU CERCLE" : "CERCLE VANORA"}</span>
+          <span className="kicker">{isVip ? "Membre du Cercle" : "Cercle VANORA"}</span>
           <h1>{settings.vip_title?.trim() || "Une relation privilégiée au parfum"}</h1>
           {settings.vip_intro && <p>{settings.vip_intro}</p>}
         </section>
@@ -5884,7 +5919,7 @@ function Vip({ go }: { go: (s: Screen) => void }) {
         )}
         {isVip && tickets.length > 0 && (
           <>
-            <SectionTitle eyebrow="VOS BILLETS" title="Vos rendez-vous" />
+            <SectionTitle title="Vos rendez-vous" />
             {cancelError && <p className="checkout-error">{cancelError}</p>}
             {tickets.map((t) => (
               <article className="loyalty-line" key={t.id}>
@@ -5919,7 +5954,7 @@ function Vip({ go }: { go: (s: Screen) => void }) {
         )}
         {isVip && (
           <>
-            <SectionTitle eyebrow="ÉVÉNEMENTS PRIVÉS" title="Les prochains rendez-vous" />
+            <SectionTitle title="Les prochains rendez-vous" />
             {upcoming.length === 0 && <p className="orders-message">Les prochains rendez-vous seront annoncés ici.</p>}
             {upcoming.map((event) => (
               <VipEventCard key={event.id} event={event} remaining={availability[event.id]} />
@@ -5957,7 +5992,7 @@ function GiftCard({
         <span className="vgc__body">
           <span className="vgc__face vgc__face--front">
             <span className="vgc__top">
-              <span className="vgc__label">CARTE CADEAU</span>
+              <span className="vgc__label">Carte cadeau</span>
               <span className="vgc__amount">{amount}</span>
             </span>
             <span className="vgc__brand">
@@ -5966,7 +6001,7 @@ function GiftCard({
                 src="/vanora/logo-wordmark.png"
                 alt="Vanora"
               />
-              <span className="vgc__tagline">PARFUMS D’EXCEPTION</span>
+              <span className="vgc__tagline">Parfums d’exception</span>
             </span>
             <span className="vgc__bottom">
               <span>Une attention. Mille possibilités.</span>
@@ -5975,7 +6010,7 @@ function GiftCard({
           </span>
           <span className="vgc__face vgc__face--back" aria-hidden="true">
             <span className="vgc__label">
-              {to ? `POUR ${to.toUpperCase()}` : "L’ART D’OFFRIR"}
+              {to ? `Pour ${to}` : "L’art d’offrir"}
             </span>
             <span className="vgc__back-message">
               {message || (
@@ -5988,7 +6023,7 @@ function GiftCard({
             </span>
             <span className="vgc__bottom">
               <span>
-                {from ? `DE ${from.toUpperCase()}` : "VANORA PARFUMS"}
+                {from ? `De ${from}` : "VANORA Parfums"}
               </span>
               <span>vanora-parfums.com</span>
             </span>
@@ -6024,9 +6059,9 @@ function GiftCardTicket({ card }: { card: GiftCardRow }) {
   const usable = card.status === "active" && (!card.expires_at || card.expires_at > new Date().toISOString())
   return (
     <article className="gift-ticket">
-      <span className="eyebrow">
-        {card.origin === "recompense" ? "AVOIR MEMBRE" : "CARTE CADEAU"}
-        {card.recipient_name && ` · POUR ${card.recipient_name.toUpperCase()}`}
+      <span className="kicker">
+        {card.origin === "recompense" ? "Avoir membre" : "Carte cadeau"}
+        {card.recipient_name && ` · pour ${card.recipient_name}`}
       </span>
       <b className="gift-ticket-code">{code}</b>
       <p>
@@ -6084,7 +6119,6 @@ function GiftPurchased({ checkoutId, email }: { checkoutId: string; email: strin
       <div className="success-icon">
         <Icon name="check" size={30} />
       </div>
-      <span className="eyebrow">PAIEMENT CONFIRMÉ</span>
       {card ? (
         <>
           <h1>Votre carte est prête.</h1>
@@ -6355,7 +6389,6 @@ function AIAdvisor({
           </>
         ) : (
           <>
-            <span className="eyebrow">VOTRE SÉLECTION</span>
             <h1>
               {results.length > 1 ? `${results.length} pistes pour vous` : "Une piste pour vous"}
             </h1>
@@ -6478,7 +6511,6 @@ function Notifications({
       />
       <main className="page notifications-page">
         <NotificationCenter
-          eyebrow="VOTRE FIL VANORA"
           title="Notifications"
           items={items}
           categories={["vip", "promotion", "commande", "remboursement", "reservation", "fidelite", "carte_cadeau", "faveur", "sortie", "message", "annonce"]}
@@ -7047,7 +7079,7 @@ function Reservations({ go }: { go: (s: Screen) => void }) {
         )}
         {bookings.map((b) => (
           <article className="booking-card" key={b.code}>
-            <span className="eyebrow">
+            <span className="kicker">
               {b.status === "confirmee" && b.starts_at < now ? "Passée" : bookingStatusLabels[b.status]}
             </span>
             <h2>{b.title}</h2>
@@ -7110,7 +7142,6 @@ function FavorRequestBox({
   }
   return (
     <section className="favor-box">
-      <span className="eyebrow">UNE ATTENTION ?</span>
       <h2>Demander une faveur</h2>
       <p>
         Envoyez {products.length > 1 ? `vos ${products.length} favoris` : "votre favori"} à l’équipe VANORA : elle peut vous

@@ -88,7 +88,7 @@ export function CategoryIcon({ category }: { category: NotificationCategory }) {
 }
 
 type Props = {
-  eyebrow: string
+  eyebrow?: string
   title: string
   items: CenterItem[]
   // Catégories proposées en filtres, dans l'ordre d'affichage
@@ -102,7 +102,6 @@ type Props = {
 }
 
 export function NotificationCenter({
-  eyebrow,
   title,
   items,
   categories,
@@ -144,7 +143,6 @@ export function NotificationCenter({
   return (
     <div className="nc">
       <header className="nc-head">
-        <span className="nc-eyebrow">{eyebrow}</span>
         <h1>{title}</h1>
         <div className="nc-summary">
           <p>

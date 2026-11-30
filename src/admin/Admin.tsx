@@ -316,7 +316,6 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "hero_subtitle", label: "Phrase d’accueil", help: "Sous « Bonjour » en haut de l’accueil." },
       { key: "home_explore_label", label: "Bouton « Explorer les parfums »" },
       { key: "home_advisor_label", label: "Bouton « Trouver mon parfum »" },
-      { key: "home_new_eyebrow", label: "Surtitre de la sélection", help: "Par exemple : À DÉCOUVRIR" },
       { key: "home_collection_title", label: "Titre de la sélection", help: "Par exemple : Nouveautés" },
       {
         key: "home_collection",
@@ -327,13 +326,11 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       },
       { key: "home_promo_title", label: "Titre de la rangée promotions", help: "Par exemple : Promotions" },
       { key: "home_maisons_title", label: "Titre du carrousel des logos", help: "Par exemple : Nos maisons d’exception" },
-      { key: "home_maisons_eyebrow", label: "Surtitre des maisons" },
       { key: "home_maisons_subtitle", label: "Titre des maisons", help: "Par exemple : Des créateurs singuliers" },
       { key: "home_gift_title", label: "Titre de la carte cadeau" },
       { key: "home_advisor_title", label: "Conseiller : titre" },
       { key: "home_advisor_text", label: "Conseiller : texte" },
       { key: "home_launch_title", label: "Titre des sorties" },
-      { key: "home_experience_eyebrow", label: "Surtitre des expériences" },
       { key: "home_experience_title", label: "Titre des expériences" },
       { key: "home_journal_title", label: "Titre du journal" },
       { key: "onboarding_title", label: "Écran d’inscription : titre" },
@@ -3158,7 +3155,6 @@ function TeamNotifications({
   }))
   return (
     <NotificationCenter
-      eyebrow="LA BOUTIQUE EN DIRECT"
       title="Notifications"
       items={items}
       categories={["commande", "vip", "faveur", "remboursement", "reservation", "carte_cadeau", "fidelite"]}
