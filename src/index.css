@@ -1874,3 +1874,21 @@ button.pdp-brand:active .icon { transform: translateX(4px); }
 .home-tile-label { display: block; max-width: 100%; text-wrap: balance; line-height: 1.2; }
 @keyframes tile-in { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } }
 @media (prefers-reduced-motion: reduce) { .home-top-tiles .home-tile, .home-top-tiles .home-tile::after { animation: none; } }
+
+/* Petits écrans (iPhone SE, mini) : colonnes égales pour garder le Conseiller au centre de sa bosse,
+   libellés et pastilles resserrés pour que tout tienne sans se chevaucher */
+.bottom-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.nav-label { max-width: 100%; }
+@media (max-width: 389px) {
+  .nav-label { font-size: 11px; letter-spacing: -.02em; }
+  .home-shortcuts { gap: 6px; }
+  .home-shortcuts button { gap: 6px; min-height: 34px; padding: 0 10px 0 5px; font-size: 11px; letter-spacing: 0; }
+  .home-shortcuts .sc-ico { width: 22px; height: 22px; }
+  .home-shortcuts .sc-ico .icon { width: 12px; height: 12px; }
+  .home-member-card { gap: 12px; padding: 0 14px 0 16px; }
+  .home-member-points b { font-size: 26px; }
+}
+@media (max-width: 340px) {
+  .nav-label { font-size: 10px; }
+  .home-shortcuts button { padding: 0 9px 0 4px; }
+}

@@ -216,11 +216,18 @@ function toCard(p: CatalogueProduct) {
   }
 }
 
-const navItems: { screen: Screen, label: string, icon: IconName }[] = [
-  { screen: "home", label: "Accueil", icon: "home" },
-  { screen: "shop", label: "Boutique", icon: "bag" },
-  { screen: "journal", label: "Journal", icon: "journal" },
-  { screen: "account", label: "Mon compte", icon: "user" },
+type NavItem = { screen: Screen; label: string }
+// Toujours deux onglets de chaque côté du Conseiller, pour qu'il reste au centre de la barre.
+// Quatrième onglet : le Journal quand Vanora en publie, sinon la carte membre, sinon les favoris.
+const navItemsFor = (settings: Pick<Settings, "feature_journal" | "loyalty_enabled">): NavItem[] => [
+  { screen: "home", label: "Accueil" },
+  { screen: "shop", label: "Boutique" },
+  journalOn(settings)
+    ? { screen: "journal", label: "Journal" }
+    : settings.loyalty_enabled
+      ? { screen: "loyalty", label: "Ma carte" }
+      : { screen: "favorites", label: "Favoris" },
+  { screen: "account", label: "Mon compte" },
 ]
 
 const featuredProducts = (collection?: string | null) =>
@@ -644,6 +651,16 @@ const navGlyphs: Partial<Record<Screen, ReactNode>> = {
   journal: (
     <path d="M2.6 6.1c0-.7.5-1.3 1.2-1.4 2.9-.5 5.6-.1 7.6 1.4v14.6c-2.1-1.3-4.8-1.7-7.7-1.2a.9.9 0 0 1-1.1-.9V6.1ZM21.4 6.1c0-.7-.5-1.3-1.2-1.4-2.9-.5-5.6-.1-7.6 1.4v14.6c2.1-1.3 4.8-1.7 7.7-1.2.6.1 1.1-.3 1.1-.9V6.1Z" />
   ),
+  // Carte membre pleine, puce et ligne évidées
+  loyalty: (
+    <path
+      fillRule="evenodd"
+      d="M4.6 5h14.8A2.6 2.6 0 0 1 22 7.6v8.8a2.6 2.6 0 0 1-2.6 2.6H4.6A2.6 2.6 0 0 1 2 16.4V7.6A2.6 2.6 0 0 1 4.6 5Zm1.9 3.4a.9.9 0 0 0-.9.9v2.4c0 .5.4.9.9.9h3.2c.5 0 .9-.4.9-.9V9.3a.9.9 0 0 0-.9-.9H6.5Zm-.1 6.3a.8.8 0 0 0 0 1.6h7.2a.8.8 0 0 0 0-1.6H6.4Z"
+    />
+  ),
+  favorites: (
+    <path d="M12 20.6s-7.6-4.5-9.3-9.4C1.5 7.8 3.7 4.4 7.2 4.4c2 0 3.6 1.1 4.8 2.8 1.2-1.7 2.8-2.8 4.8-2.8 3.5 0 5.7 3.4 4.5 6.8-1.7 4.9-9.3 9.4-9.3 9.4Z" />
+  ),
 }
 
 // Retour haptique léger au toucher, quand l'appareil le permet
@@ -662,9 +679,10 @@ function BottomNav({
   const { count: cartCount } = useCart()
   const { settings } = useContent()
   const advisorOn = isOn(settings.feature_advisor)
-  const items = navItems.filter((item) => item.screen !== "journal" || journalOn(settings))
-  const active =
-    current === "product"
+  const items = navItemsFor(settings)
+  const active = items.some((item) => item.screen === current)
+    ? current
+    : current === "product"
       ? "shop"
       : current === "booking" || current === "booking-confirmed"
         ? "experiences"
@@ -679,7 +697,7 @@ function BottomNav({
     <nav
       className="bottom-nav"
       aria-label="Navigation principale"
-      style={{ gridTemplateColumns: `repeat(${items.length + (advisorOn ? 1 : 0)}, 1fr)` }}
+      style={{ gridTemplateColumns: `repeat(${items.length + (advisorOn ? 1 : 0)}, minmax(0, 1fr))` }}
     >
       {/* Fond de la barre : bande blanche et bosse arrondie autour du bouton central */}
       <div className="nav-surface" aria-hidden="true">
@@ -7538,12 +7556,10 @@ function App() {
     "booking-confirmed",
     "product",
     "contact",
-    "favorites",
     "auth",
     "profile",
     "bookings",
     "launch",
-    "loyalty",
     "vip",
     "gift",
     "discovery",
