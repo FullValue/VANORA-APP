@@ -1302,7 +1302,6 @@ function Home({
                 points={customer && loyalty ? loyalty.points : undefined}
                 onOpen={() => go(customer ? "loyalty" : "auth")}
               />
-              {settings.wallet_enabled && <WalletButton compact onNeedAccount={customer ? undefined : () => go("auth")} />}
               {!customer ? (
                 <p className="home-card-note">Touchez la carte pour vous connecter</p>
               ) : (
@@ -5393,6 +5392,8 @@ function LoyaltyCard({
   onOpen?: () => void
 }) {
   const [flipped, setFlipped] = useState(false)
+  // Safari peut peindre le verso par-dessus le recto pendant l'arrivée : il reste masqué jusqu'au premier retournement
+  const [turned, setTurned] = useState(false)
   const [shining, setShining] = useState(false)
   const shineTimer = useRef(0)
   const card = useRef<HTMLButtonElement>(null)
@@ -5440,11 +5441,12 @@ function LoyaltyCard({
       <button
         ref={card}
         type="button"
-        className={`loyalty-card is-revealed${flipped ? " is-flipped" : ""}${shining ? " is-shining" : ""}`}
+        className={`loyalty-card is-revealed${flipped ? " is-flipped" : ""}${turned ? " has-turned" : ""}${shining ? " is-shining" : ""}`}
         aria-label={onOpen ? "Ma carte VANORA" : flipped ? "Voir le recto de la carte" : "Voir le verso de la carte"}
         onClick={() => {
           tapFeedback()
           if (onOpen) return onOpen()
+          setTurned(true)
           setFlipped((f) => !f)
           shine()
         }}
@@ -5550,12 +5552,10 @@ const redemptionLabels = {
 }
 
 // Bouton « Ajouter à Apple Wallet » ou « Ajouter à Google Wallet », selon le téléphone
-function WalletButton({ compact = false, onNeedAccount }: { compact?: boolean; onNeedAccount?: () => void }) {
+function WalletButton() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const add = async () => {
-    // Sans compte, la carte n'existe pas encore : on passe par la connexion
-    if (onNeedAccount) return onNeedAccount()
     setBusy(true)
     setMessage(null)
     try {
@@ -5569,7 +5569,7 @@ function WalletButton({ compact = false, onNeedAccount }: { compact?: boolean; o
   }
   return (
     <>
-      <button className={compact ? "wallet-button is-compact" : "wallet-button"} type="button" disabled={busy} onClick={() => void add()}>
+      <button className="wallet-button" type="button" disabled={busy} onClick={() => void add()}>
         <svg viewBox="0 0 32 24" width="30" height="22" aria-hidden="true">
           <rect x="1" y="1" width="30" height="22" rx="4" fill="#fff" />
           <rect x="3" y="4" width="26" height="5" rx="1.5" fill="#3FA9F5" />
@@ -5582,11 +5582,9 @@ function WalletButton({ compact = false, onNeedAccount }: { compact?: boolean; o
           <b>{walletKind === "apple" ? "Apple Wallet" : "Google Wallet"}</b>
         </span>
       </button>
-      {(!compact || message) && (
-        <p className="wallet-note" role="status">
-          {message ?? "Votre carte et votre QR code toujours à portée de main, même sans ouvrir l’app."}
-        </p>
-      )}
+      <p className="wallet-note" role="status">
+        {message ?? "Votre carte et votre QR code toujours à portée de main, même sans ouvrir l’app."}
+      </p>
     </>
   )
 }
@@ -7386,6 +7384,117 @@ function useScrollReveal(screen: Screen) {
   }, [screen])
 }
 
+// Les carrousels avancent tout doucement tant qu'on ne les touche pas ; un toucher rend la main pour 6 s
+function useAutoCarousels() {
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const SPEED = 24 // px par seconde
+    const IDLE = 6000
+    const stops: (() => void)[] = []
+    const attached = new WeakSet<HTMLElement>()
+    const attach = (list: HTMLElement) => {
+      attached.add(list)
+      list.classList.add("is-auto")
+      let pos = list.scrollLeft
+      let expected = -1
+      let dir = 1
+      let last = 0
+      let holdUntil = performance.now() + 1800
+      let holding = false
+      let raf = 0
+      const tick = (t: number) => {
+        raf = 0
+        if (!list.isConnected) return
+        const dt = last ? Math.min(t - last, 48) : 16
+        last = t
+        const max = list.scrollWidth - list.clientWidth
+        if (!holding && t > holdUntil && max > 8 && !document.hidden) {
+          // Quelqu'un a fait défiler (ou l'inertie continue) : on repart de là où il s'est arrêté
+          if (expected >= 0 && Math.abs(list.scrollLeft - expected) > 2) {
+            pos = list.scrollLeft
+            holdUntil = t + IDLE
+          } else {
+            pos += (dir * SPEED * dt) / 1000
+            if (pos >= max) {
+              pos = max
+              dir = -1
+              holdUntil = t + 1400
+            } else if (pos <= 0) {
+              pos = 0
+              dir = 1
+              holdUntil = t + 1400
+            }
+            list.scrollLeft = pos
+            expected = list.scrollLeft
+          }
+        } else if (holding || t <= holdUntil) {
+          pos = list.scrollLeft
+          expected = list.scrollLeft
+        }
+        raf = requestAnimationFrame(tick)
+      }
+      const run = () => {
+        if (!raf) {
+          last = 0
+          raf = requestAnimationFrame(tick)
+        }
+      }
+      const halt = () => {
+        cancelAnimationFrame(raf)
+        raf = 0
+      }
+      const grab = () => {
+        holding = true
+      }
+      const release = () => {
+        holding = false
+        holdUntil = performance.now() + IDLE
+      }
+      const wheel = () => {
+        holdUntil = performance.now() + IDLE
+      }
+      list.addEventListener("touchstart", grab, { passive: true })
+      list.addEventListener("pointerdown", grab)
+      list.addEventListener("touchend", release)
+      list.addEventListener("touchcancel", release)
+      list.addEventListener("pointerup", release)
+      list.addEventListener("pointercancel", release)
+      list.addEventListener("wheel", wheel, { passive: true })
+      const seen = new IntersectionObserver(([entry]) => (entry.isIntersecting ? run() : halt()))
+      seen.observe(list)
+      stops.push(() => {
+        halt()
+        seen.disconnect()
+        list.removeEventListener("touchstart", grab)
+        list.removeEventListener("pointerdown", grab)
+        list.removeEventListener("touchend", release)
+        list.removeEventListener("touchcancel", release)
+        list.removeEventListener("pointerup", release)
+        list.removeEventListener("pointercancel", release)
+        list.removeEventListener("wheel", wheel)
+      })
+    }
+    let pending = 0
+    const scan = () => {
+      pending = 0
+      document.querySelectorAll<HTMLElement>("main .horizontal-list").forEach((list) => {
+        if (!attached.has(list)) attach(list)
+      })
+    }
+    scan()
+    const watcher = new MutationObserver(() => {
+      if (!pending) pending = window.setTimeout(scan, 300)
+    })
+    const root = document.getElementById("root")
+    if (root) watcher.observe(root, { childList: true, subtree: true })
+    return () => {
+      watcher.disconnect()
+      clearTimeout(pending)
+      stops.forEach((stop) => stop())
+    }
+  }, [])
+}
+
 function App() {
   // Réaffiche l'app quand Shopify a mis le catalogue à jour
   useCatalogueVersion()
@@ -7409,6 +7518,7 @@ function App() {
     window.dispatchEvent(new Event("vanora:ready"))
   }, [])
   useScrollReveal(screen)
+  useAutoCarousels()
   useEffect(() => {
     if (!liveNotification) return
     const timer = window.setTimeout(dismissLiveNotification, 6000)
