@@ -634,23 +634,6 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .maison-card b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .maison-card span { font-size: 11px; color: var(--muted); white-space: nowrap; }
 
-/* Preloader du site : sceau Vanora gravé dans le travertin */
-.vanora-entry { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; overflow: hidden; background: #e7ddca; isolation: isolate; pointer-events: none; --entry-logo: url('/vanora/logo.png'); }
-.vanora-entry::before { content: ""; position: absolute; inset: -3%; z-index: -2; background-color: #e7ddca; background-image: var(--vanora-travertine); background-size: cover; background-position: center; }
-.vanora-entry::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at 50% 43%, rgba(255,252,244,.48), rgba(244,235,216,.12) 70%); }
-.vanora-entry__seal { position: relative; width: clamp(160px, 20vw, 260px); aspect-ratio: 2073 / 1724; }
-.vanora-entry__mark { -webkit-mask: var(--entry-logo) center / contain no-repeat; mask: var(--entry-logo) center / contain no-repeat; }
-.vanora-entry__mark { position: absolute; inset: 0; }
-.vanora-entry__mark--edge { background: rgba(255,253,244,.85); transform: translate(1px, 2px); }
-.vanora-entry__mark--cut { background: linear-gradient(145deg, #66543f 8%, #a38c6a 48%, #786246 76%); opacity: .83; }
-.vanora-entry__mark--light { background: linear-gradient(110deg, transparent 25%, rgba(255,247,224,.85) 47%, transparent 64%); background-size: 300% 100%; background-position: 100% 0; mix-blend-mode: screen; }
-.vanora-entry.is-running::before { animation: vanora-entry-stone 3200ms cubic-bezier(.22,.61,.36,1) both; }
-.vanora-entry.is-running .vanora-entry__seal { animation: vanora-entry-reveal 1300ms cubic-bezier(.22,.61,.36,1) both; }
-.vanora-entry.is-running .vanora-entry__mark--light { animation: vanora-entry-light 1800ms 500ms ease-in-out both; }
-.vanora-entry.is-leaving { opacity: 0; visibility: hidden; transition: opacity 700ms ease, visibility 0s 700ms; }
-@keyframes vanora-entry-reveal { from { opacity: 0; transform: translateY(8px) scale(.97); filter: blur(3px); } to { opacity: 1; transform: none; filter: blur(0); } }
-@keyframes vanora-entry-light { from { background-position: 100% 0; opacity: 0; } 25% { opacity: .8; } to { background-position: 0 0; opacity: 0; } }
-@keyframes vanora-entry-stone { from { transform: scale(1.035); } to { transform: scale(1); } }
 
 /* Gravure dans le travertin (filtre SVG du site, snippets/vanora-stone-engraving.liquid) */
 .stone-filters { position: absolute; width: 0; height: 0; pointer-events: none; }
@@ -705,7 +688,6 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .vgc.is-back .vgc__body { transform: rotateX(5deg) rotateY(167deg) rotateZ(1deg); }
 .vgc__hint { margin: 28px 0 0; text-align: center; color: #797366; font-size: 11px; letter-spacing: .035em; }
 @media (prefers-reduced-motion: reduce) {
-  .vanora-entry { display: none; }
   .vgc__body { transform: none; transition: none; }
 }
 
@@ -1924,3 +1906,36 @@ button.pdp-brand:active .icon { transform: translateX(4px); }
 .home-card .wallet-button.is-compact { margin: 14px auto 2px; height: 46px; border-color: rgba(255,255,255,.35); animation: home-rise .7s var(--ease-out) .5s both; }
 .home-card .wallet-note { margin: 8px 0 0; color: rgba(255,255,255,.8); }
 @media (prefers-reduced-motion: reduce) { .home-card .wallet-button.is-compact { animation: none; } }
+
+/* Préloader (index.html) : tant qu'il couvre l'écran, les animations de l'app attendent pour se jouer à sa levée */
+html.app-entering #root *, html.app-entering #root *::before, html.app-entering #root *::after { animation-play-state: paused !important; }
+
+/* Accueil : arrivée en cascade quand le préloader se lève */
+.home-top-photo { transform-origin: 50% 40%; animation: hero-zoom 2.6s cubic-bezier(.16,1,.3,1) both; }
+@keyframes hero-zoom { from { transform: scale(1.16); filter: brightness(.55); } to { transform: none; filter: none; } }
+.home-top-bar { animation: home-drop .8s var(--ease-out) .15s both; }
+@keyframes home-drop { from { opacity: 0; transform: translateY(-16px); } }
+.home-top-copy h1 { animation: hero-line 1s cubic-bezier(.16,1,.3,1) .12s both; }
+.home-top-copy p { animation: hero-line 1s cubic-bezier(.16,1,.3,1) .24s both; }
+@keyframes hero-line { from { opacity: 0; transform: translateY(26px); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+.home-card .loyalty-card { animation: home-card-in 1.5s cubic-bezier(.16,1,.3,1) .34s both; }
+@keyframes home-card-in { 0% { opacity: 0; transform: perspective(1100px) translateY(80px) rotateX(64deg) rotateZ(-6deg) scale(.82); } 55% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+.home-card-note { animation: home-rise .7s var(--ease-out) .85s both; }
+.home-card .wallet-button.is-compact { animation: home-rise .7s var(--ease-out) .7s both; }
+.home-action { animation: home-rise .8s var(--ease-out) .8s both; }
+.home-action + .home-action { animation-delay: .9s; }
+.home-shortcuts button { animation: home-rise .7s var(--ease-out) 1s both; }
+
+/* Apparition au défilement (useScrollReveal) : seulement pour ce qui était hors de l'écran */
+.rv { opacity: 0; transform: translateY(34px) scale(.985); }
+.horizontal-list > .rv { transform: translateX(42px); }
+.rv.rv-in { opacity: 1; transform: none; transition: opacity .75s ease, transform 1s cubic-bezier(.16,1,.3,1); }
+
+/* Retour au toucher : les cartes s'enfoncent légèrement, ressort à la sortie */
+.editorial-card, .maison-card, .reward-card { transition: transform .45s var(--ease-spring); }
+.editorial-card:active, .maison-card:active, .reward-card:active { transform: scale(.975); }
+
+@media (prefers-reduced-motion: reduce) {
+  .home-top-photo, .home-top-bar, .home-top-copy h1, .home-top-copy p, .home-card .loyalty-card, .home-card-note, .home-card .wallet-button.is-compact, .home-action, .home-shortcuts button { animation: none; }
+  .rv { opacity: 1; transform: none; }
+}

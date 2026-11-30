@@ -4,11 +4,14 @@ const config: CapacitorConfig = {
   appId: "com.vanoraparfums.app",
   appName: "VANORA",
   webDir: "dist",
-  ios: { contentInset: "never" },
+  // Même beige que la première image du préloader : écran de lancement, vue web et préloader s'enchaînent sans saut
+  backgroundColor: "#e7ddca",
+  ios: { contentInset: "never", backgroundColor: "#e7ddca" },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 800,
-      backgroundColor: "#2b241d",
+      launchShowDuration: 0,
+      launchFadeOutDuration: 0,
+      backgroundColor: "#e7ddca",
       showSpinner: false,
     },
   },

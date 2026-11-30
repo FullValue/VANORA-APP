@@ -8,10 +8,62 @@
     <!-- Les photos viennent de Shopify : la connexion est ouverte avant la première image -->
     <link rel="preconnect" href="https://cdn.shopify.com" />
     <link rel="dns-prefetch" href="https://cdn.shopify.com" />
+    <!-- Préloader : affiché dès la première image, avant même le chargement de l'app -->
+    <style>
+      .vanora-entry { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; overflow: hidden; background: #e7ddca; isolation: isolate; pointer-events: none; --entry-logo: url('/vanora/logo.png'); }
+      .vanora-entry::before { content: ""; position: absolute; inset: -3%; z-index: -2; background: #e7ddca url('/vanora/editorial/travertin.jpg') center / cover; animation: ve-stone 3200ms cubic-bezier(.22,.61,.36,1) both, ve-in 700ms ease both; }
+      .vanora-entry::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at 50% 43%, rgba(255,252,244,.48), rgba(244,235,216,.12) 70%); animation: ve-in 700ms ease both; }
+      .vanora-entry__lift { display: grid; place-items: center; }
+      .vanora-entry__seal { position: relative; width: clamp(160px, 20vw, 260px); aspect-ratio: 2073 / 1724; animation: ve-reveal 1300ms cubic-bezier(.22,.61,.36,1) 180ms both; }
+      .vanora-entry__mark { position: absolute; inset: 0; -webkit-mask: var(--entry-logo) center / contain no-repeat; mask: var(--entry-logo) center / contain no-repeat; }
+      .vanora-entry__mark--edge { background: rgba(255,253,244,.85); transform: translate(1px, 2px); }
+      .vanora-entry__mark--cut { background: linear-gradient(145deg, #66543f 8%, #a38c6a 48%, #786246 76%); opacity: .83; }
+      .vanora-entry__mark--light { background: linear-gradient(110deg, transparent 25%, rgba(255,247,224,.85) 47%, transparent 64%); background-size: 300% 100%; background-position: 100% 0; mix-blend-mode: screen; animation: ve-light 1800ms 650ms ease-in-out both; }
+      /* Levée : le travertin remonte comme un rideau, le sceau le suit plus lentement */
+      .vanora-entry.is-leaving { transform: translateY(-104%); border-radius: 0 0 50% 50% / 0 0 9vh 9vh; transition: transform 1000ms cubic-bezier(.76,0,.24,1), border-radius 1000ms cubic-bezier(.76,0,.24,1); }
+      .vanora-entry.is-leaving .vanora-entry__lift { transform: translateY(34vh) scale(.9); opacity: 0; transition: transform 1000ms cubic-bezier(.76,0,.24,1), opacity 600ms ease 150ms; }
+      @keyframes ve-in { from { opacity: 0; } }
+      @keyframes ve-reveal { from { opacity: 0; transform: translateY(10px) scale(.96); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
+      @keyframes ve-light { from { background-position: 100% 0; opacity: 0; } 25% { opacity: .8; } to { background-position: 0 0; opacity: 0; } }
+      @keyframes ve-stone { from { transform: scale(1.035); } to { transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { .vanora-entry { display: none; } }
+    </style>
     <!-- figma:head-end -->
   </head>
   <body>
     <!-- figma:body-start -->
+    <div id="vanora-entry" class="vanora-entry" aria-hidden="true">
+      <div class="vanora-entry__lift">
+        <div class="vanora-entry__seal">
+          <span class="vanora-entry__mark vanora-entry__mark--edge"></span>
+          <span class="vanora-entry__mark vanora-entry__mark--cut"></span>
+          <span class="vanora-entry__mark vanora-entry__mark--light"></span>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Le préloader se lève quand l'app est prête (et au plus tôt après l'animation du sceau)
+      ;(function () {
+        var el = document.getElementById("vanora-entry")
+        var root = document.documentElement
+        if (!el) return
+        var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        if (reduce || location.hash === "#admin") return el.remove()
+        root.classList.add("app-entering")
+        var waited = false, ready = false, gone = false
+        function leave() {
+          if (gone || !waited || !ready) return
+          gone = true
+          el.classList.add("is-leaving")
+          root.classList.remove("app-entering")
+          window.dispatchEvent(new Event("vanora:reveal"))
+          setTimeout(function () { el.remove() }, 1100)
+        }
+        setTimeout(function () { waited = true; leave() }, 2500)
+        window.addEventListener("vanora:ready", function () { ready = true; leave() })
+        setTimeout(function () { ready = true; leave() }, 8000)
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <!-- figma:body-end -->

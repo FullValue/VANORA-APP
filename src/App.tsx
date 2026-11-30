@@ -1295,16 +1295,25 @@ function Home({
             <h1>Bonjour{customerName ? ` ${customerName}` : ""}.</h1>
             {settings.hero_subtitle && <p>{settings.hero_subtitle}</p>}
           </div>
-          {settings.loyalty_enabled && customer && loyalty && (
+          {settings.loyalty_enabled && (
             <div className="home-card">
-              <LoyaltyCard name={customerName} points={loyalty.points} onOpen={() => go("loyalty")} />
-              {settings.wallet_enabled && <WalletButton compact />}
-              {(nextReward || rewards.some((r) => r.points != null && r.points <= loyalty.points)) && (
-                <p className="home-card-note">
-                  {nextReward
-                    ? `Plus que ${Number(nextReward.points) - loyalty.points} points pour ${nextReward.title}`
-                    : "Une récompense vous attend"}
-                </p>
+              <LoyaltyCard
+                name={customer ? customerName : null}
+                points={customer && loyalty ? loyalty.points : undefined}
+                onOpen={() => go(customer ? "loyalty" : "auth")}
+              />
+              {settings.wallet_enabled && <WalletButton compact onNeedAccount={customer ? undefined : () => go("auth")} />}
+              {!customer ? (
+                <p className="home-card-note">Touchez la carte pour vous connecter</p>
+              ) : (
+                loyalty &&
+                (nextReward || rewards.some((r) => r.points != null && r.points <= loyalty.points)) && (
+                  <p className="home-card-note">
+                    {nextReward
+                      ? `Plus que ${Number(nextReward.points) - loyalty.points} points pour ${nextReward.title}`
+                      : "Une récompense vous attend"}
+                  </p>
+                )
               )}
             </div>
           )}
@@ -5397,10 +5406,16 @@ function LoyaltyCard({
     })
   }
   useEffect(() => {
-    // Un passage de lumière une fois la carte arrivée à l'écran, puis régulièrement sur l'accueil
-    const first = window.setTimeout(shine, 950)
+    // Un passage de lumière une fois la carte arrivée à l'écran (après le préloader), puis régulièrement sur l'accueil
+    let first = 0
+    const start = () => {
+      first = window.setTimeout(shine, onOpen ? 1150 : 950)
+    }
+    if (document.documentElement.classList.contains("app-entering")) window.addEventListener("vanora:reveal", start, { once: true })
+    else start()
     const again = onOpen ? window.setInterval(shine, 7000) : 0
     return () => {
+      window.removeEventListener("vanora:reveal", start)
       clearTimeout(first)
       clearInterval(again)
       clearTimeout(shineTimer.current)
@@ -5535,10 +5550,12 @@ const redemptionLabels = {
 }
 
 // Bouton « Ajouter à Apple Wallet » ou « Ajouter à Google Wallet », selon le téléphone
-function WalletButton({ compact = false }: { compact?: boolean }) {
+function WalletButton({ compact = false, onNeedAccount }: { compact?: boolean; onNeedAccount?: () => void }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const add = async () => {
+    // Sans compte, la carte n'existe pas encore : on passe par la connexion
+    if (onNeedAccount) return onNeedAccount()
     setBusy(true)
     setMessage(null)
     try {
@@ -7310,8 +7327,6 @@ function Contact({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-// Reprise du preloader du site (snippets/vanora-preloader.liquid) : sceau gravé sur travertin,
-// joué une seule fois à l'arrivée dans l'application.
 type NavState = {
   screen: Screen
   productHandle: string
@@ -7326,36 +7341,49 @@ const ROOT_SCREENS: Screen[] = ["home", "shop", "journal", "account"]
 // Écrans de fin de parcours : on n'y revient pas avec « retour »
 const END_SCREENS: Screen[] = ["paid", "booking-confirmed", "admin", "onboarding"]
 
-function EntryPreloader() {
-  const [phase, setPhase] = useState<"running" | "leaving" | "done">(() =>
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "done"
-      : "running",
-  )
+const REVEAL_TARGETS =
+  "main > section:not(.home-top), main > .section, .product-card, .editorial-card, .maison-card, .reward-card, .launch-card, .vbr, .stone-strip"
+function useScrollReveal(screen: Screen) {
   useEffect(() => {
-    if (phase === "done") return
-    const leave = setTimeout(() => setPhase("leaving"), 2600)
-    const remove = setTimeout(() => setPhase("done"), 3300)
+    if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let order = 0
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const el = entry.target as HTMLElement
+          observer.unobserve(el)
+          el.style.transitionDelay = `${Math.min(order++, 5) * 70}ms`
+          el.classList.add("rv-in")
+          window.setTimeout(() => {
+            el.classList.remove("rv", "rv-in")
+            el.style.transitionDelay = ""
+          }, 1300)
+        }
+      },
+      { rootMargin: "0px 0px -6% 0px", threshold: 0.08 },
+    )
+    // Après la transition d'écran : seuls les éléments encore hors de vue sont préparés
+    const timer = window.setTimeout(() => {
+      const h = window.innerHeight
+      const w = window.innerWidth
+      document.querySelectorAll<HTMLElement>(REVEAL_TARGETS).forEach((el) => {
+        if (el.closest(".rv") || el.classList.contains("rv")) return
+        const r = el.getBoundingClientRect()
+        if (r.height === 0 || (r.top < h && r.left < w)) return
+        el.classList.add("rv")
+        observer.observe(el)
+      })
+    }, 120)
     return () => {
-      clearTimeout(leave)
-      clearTimeout(remove)
+      clearTimeout(timer)
+      observer.disconnect()
+      document.querySelectorAll<HTMLElement>(".rv").forEach((el) => {
+        el.classList.remove("rv", "rv-in")
+        el.style.transitionDelay = ""
+      })
     }
-  }, [])
-  if (phase === "done") return null
-  return (
-    <div
-      className={`vanora-entry is-running${
-        phase === "leaving" ? " is-leaving" : ""
-      }`}
-      aria-hidden="true"
-    >
-      <div className="vanora-entry__seal">
-        <span className="vanora-entry__mark vanora-entry__mark--edge" />
-        <span className="vanora-entry__mark vanora-entry__mark--cut" />
-        <span className="vanora-entry__mark vanora-entry__mark--light" />
-      </div>
-    </div>
-  )
+  }, [screen])
 }
 
 function App() {
@@ -7376,6 +7404,11 @@ function App() {
           : "home",
   )
   const { passwordRecovery, liveNotification } = useOrders()
+  // Le préloader (index.html) attend la première image de l'app avant de se retirer
+  useEffect(() => {
+    window.dispatchEvent(new Event("vanora:ready"))
+  }, [])
+  useScrollReveal(screen)
   useEffect(() => {
     if (!liveNotification) return
     const timer = window.setTimeout(dismissLiveNotification, 6000)
@@ -7606,7 +7639,6 @@ function App() {
       <NavContext.Provider value={goBack}>
       <div className={screen === "admin" ? "app admin-mode" : "app"}>
         <StoneFilters />
-        {screen !== "admin" && <EntryPreloader />}
         {passwordRecovery ? (
           <>
             <Header title="Nouveau mot de passe" onNavigate={go} cart={false} />
