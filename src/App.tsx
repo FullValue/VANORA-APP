@@ -1038,6 +1038,50 @@ function CreatorStory({ maison, openProduct }: { maison: string; openProduct: Op
     el.querySelectorAll(".story-scene").forEach((scene) => seen.observe(scene))
     return () => seen.disconnect()
   }, [maison])
+  // Fondu enchaîné piloté par le scroll : la scène reste épinglée, le portrait se dissout
+  // dans la lumière et le parfum se dégage du flou, au rythme du doigt
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const morphs = [...el.querySelectorAll<HTMLElement>(".story-morph")]
+    if (!morphs.length) return
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const clamp = (v: number) => Math.min(1, Math.max(0, v))
+    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+    let tops: number[] = []
+    const measure = () => {
+      tops = morphs.map((m) => parseFloat(getComputedStyle(m.firstElementChild as HTMLElement).top) || 0)
+    }
+    let frame = 0
+    const update = () => {
+      frame = 0
+      morphs.forEach((m, n) => {
+        const r = m.getBoundingClientRect()
+        if (r.bottom < -100 || r.top > innerHeight + 100) return
+        const stage = m.firstElementChild as HTMLElement
+        const p = reduce ? 1 : clamp((tops[n] - r.top) / Math.max(1, r.height - stage.offsetHeight))
+        m.style.setProperty("--o", ease(clamp((p - 0.06) / 0.5)).toFixed(4))
+        m.style.setProperty("--i", ease(clamp((p - 0.2) / 0.5)).toFixed(4))
+        m.style.setProperty("--f", Math.sin(Math.PI * clamp((p - 0.12) / 0.48)).toFixed(4))
+      })
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    const onResize = () => {
+      measure()
+      onScroll()
+    }
+    measure()
+    update()
+    addEventListener("scroll", onScroll, { passive: true })
+    addEventListener("resize", onResize)
+    return () => {
+      removeEventListener("scroll", onScroll)
+      removeEventListener("resize", onResize)
+      cancelAnimationFrame(frame)
+    }
+  }, [maison])
   if (!creators.length) return null
   const house = catalogue.maisons.find((m) => m.handle === maison)
   return (
@@ -1067,16 +1111,17 @@ function CreatorStory({ maison, openProduct }: { maison: string; openProduct: Op
             {creations.map(({ handle, word, product }) => (
               <section className="story-scene story-creation" key={handle}>
                 <p className="story-kicker">Une création de {c.name}</p>
-                <div className="story-break">
-                  <img className="story-bottle" src={product!.images[0]} alt={product!.name} loading="lazy" />
-                  <span className="story-shard is-left">
-                    <FilmFrame src={c.photo} crop={c.crop} />
-                  </span>
-                  <span className="story-shard is-right">
-                    <FilmFrame src={c.photo} crop={c.crop} />
-                  </span>
+                <div className="story-morph">
+                  <div className="story-stage">
+                    <img className="story-bottle" src={product!.images[0]} alt={product!.name} />
+                    <span className="story-ghost">
+                      <FilmFrame src={c.photo} crop={c.crop} />
+                    </span>
+                    <i className="story-flash" />
+                    <i className="film-grain story-grain" />
+                  </div>
                 </div>
-                <div className="story-text">
+                <div className="story-scene story-text">
                   <h3>{product!.name}</h3>
                   {word ? (
                     <blockquote>{word}</blockquote>
