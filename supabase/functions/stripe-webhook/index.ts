@@ -1,6 +1,6 @@
 // Appelée par Stripe après un paiement réussi : enregistre la commande, que Vanora suit dans l'admin,
 // ou émet la carte cadeau achetée.
-// Si SHOPIFY_ADMIN_TOKEN est renseigné, la commande est aussi créée dans Shopify pour décompter le stock.
+// L'équipe reçoit un e-mail par commande, avec les quantités à retirer du stock Shopify.
 // Déploiement : supabase functions deploy stripe-webhook --no-verify-jwt
 import Stripe from "npm:stripe@17"
 import { createClient } from "npm:@supabase/supabase-js@2"

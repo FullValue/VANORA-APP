@@ -1,6 +1,7 @@
 // Enregistre une commande payée. Partagé entre le webhook Stripe et le paiement
 // entièrement réglé par carte cadeau, qui ne passe pas par Stripe.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2"
+import { type Email, esc, euros, layout, sendQuietly } from "./email.ts"
 
 const money = (amount: number) => ({
   shopMoney: { amount: amount.toFixed(2), currencyCode: "EUR" },
@@ -132,6 +133,54 @@ async function createShopifyOrder(
 export const orderCode = (checkoutId: string) =>
   `VN-${checkoutId.replaceAll("-", "").slice(0, 8).toUpperCase()}`
 
+// Alerte envoyée à l'équipe pour chaque commande payée : tout ce qu'il faut pour la préparer,
+// et les quantités à retirer du stock Shopify, que l'app ne peut pas modifier elle-même
+// deno-lint-ignore no-explicit-any
+export function newOrderEmail(claimed: any, code: string, to: string): Email {
+  const { address, lines, shipping, discount, giftCard, promoDiscount } = claimed.payload
+  const relay = shipping.relayPoint
+  const domain = Deno.env.get("SHOPIFY_STORE_DOMAIN")
+  const row = (left: string, right = "") =>
+    `<tr><td style="padding:6px 0;border-bottom:1px solid #eee7dd">${left}</td><td style="padding:6px 0;border-bottom:1px solid #eee7dd;text-align:right;white-space:nowrap">${right}</td></tr>`
+  const items = lines
+    .map((l: { quantity: number; title: string; unitPrice?: number }) =>
+      row(`${l.quantity} × ${esc(l.title)}`, l.unitPrice ? euros(Math.round(l.unitPrice * l.quantity * 100)) : ""),
+    )
+    .join("")
+  const reduction = (discount?.amount ?? 0) + (promoDiscount ?? 0)
+  const destination = shipping.pickup
+    ? "<b>Retrait en boutique</b>"
+    : relay
+      ? `<b>Point Relais n° ${esc(relay.id)}</b><br>${esc(relay.name)}<br>${esc(relay.address1)}<br>${esc(relay.zip)} ${esc(relay.city)} (${esc(relay.countryCode)})`
+      : `${esc(address.address1)}${address.address2 ? `<br>${esc(address.address2)}` : ""}<br>${esc(address.zip)} ${esc(address.city)} (${esc(address.countryCode)})`
+  const stock = lines
+    .filter((l: { merchandiseId: string | null }) => l.merchandiseId)
+    .map((l: { quantity: number; title: string }) => {
+      const label = `−${l.quantity} · ${esc(l.title)}`
+      return domain
+        ? `<li><a href="https://${domain}/admin/products?query=${encodeURIComponent(l.title)}" style="color:#29261f">${label}</a></li>`
+        : `<li>${label}</li>`
+    })
+    .join("")
+  return {
+    to,
+    replyTo: address.email,
+    subject: `Nouvelle commande ${code} · ${euros(claimed.amount_cents)}`,
+    html: layout(
+      `Nouvelle commande ${code}`,
+      `<p><b>${esc(address.firstName)} ${esc(address.lastName)}</b><br>${esc(address.email)}${address.phone ? ` · ${esc(address.phone)}` : ""}</p>
+<table style="width:100%;border-collapse:collapse;font-size:15px">${items}
+${row(esc(shipping.title), euros(Math.round(shipping.price * 100)))}
+${reduction > 0 ? row(`Réduction${discount?.code ? ` (${esc(discount.code)})` : ""}`, `−${euros(Math.round(reduction * 100))}`) : ""}
+${row("<b>Total payé</b>", `<b>${euros(claimed.amount_cents)}</b>`)}</table>
+${giftCard?.cents ? `<p style="color:#716e68;font-size:13px">Dont carte cadeau : ${euros(giftCard.cents)}</p>` : ""}
+<p style="margin-top:18px">${destination}</p>
+${stock ? `<p style="margin:20px 0 6px"><b>À retirer du stock Shopify</b></p><ul style="margin:0;padding-left:18px">${stock}</ul>` : ""}
+<p style="margin-top:20px;color:#716e68;font-size:13px">Passez la commande en « En préparation » puis « Expédiée » dans l’admin VANORA : le client est prévenu à chaque étape. Répondre à cet e-mail écrit directement au client.</p>`,
+    ),
+  }
+}
+
 export async function finishOrder(
   db: SupabaseClient,
   // deno-lint-ignore no-explicit-any
@@ -145,10 +194,16 @@ export async function finishOrder(
     if (error) throw new Error(error.message)
   }
   // La commande est visible par Vanora et le client dès maintenant, même si Shopify échoue ensuite
+  const code = claimed.order_code ?? orderCode(claimed.id)
   await save({
-    order_code: claimed.order_code ?? orderCode(claimed.id),
+    order_code: code,
     order_status: claimed.order_status ?? "confirmee",
   })
+  // Une seule alerte par commande : une reprise après erreur a déjà son numéro
+  if (!claimed.order_code) {
+    const { data: shop } = await db.from("settings").select("email").eq("id", 1).maybeSingle()
+    if (shop?.email) await sendQuietly(newOrderEmail(claimed, code, shop.email))
+  }
   const order = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
     ? await createShopifyOrder(
         claimed.payload,
