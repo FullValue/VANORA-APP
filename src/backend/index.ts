@@ -766,7 +766,7 @@ export async function fetchLoyalty(): Promise<Loyalty | null> {
 const loyaltyMessages: Record<string, string> = {
   POINTS_INSUFFISANTS: "Vous n’avez pas assez de points pour cette récompense.",
   RECOMPENSE_INDISPONIBLE: "Cette récompense n’est plus disponible.",
-  FIDELITE_INACTIVE: "Le programme de fidélité n’est pas disponible pour le moment.",
+  FIDELITE_INACTIVE: "Votre carte membre VANORA arrive très bientôt.",
   CONNEXION_REQUISE: "Connectez-vous pour échanger vos points.",
 }
 

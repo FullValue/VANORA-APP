@@ -965,7 +965,7 @@ function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
     ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_journal) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
-    ...(settings.loyalty_enabled ? ([["loyalty", "Fidélité", "medal"]] as [Screen, string, IconName][]) : []),
+    ...(settings.loyalty_enabled ? ([["loyalty", "Ma carte", "medal"]] as [Screen, string, IconName][]) : []),
     ...(isOn(settings.feature_launches) && launches.length > 0
       ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
       : []),
@@ -3229,7 +3229,7 @@ function Product({
           {product.type && <p className="subline">{product.type}</p>}
           {onSale ? (
             <div className="promo-hero">
-              <PromoBadge large percent={Math.round((1 - variant.price / variant.compareAt!) * 100)} />
+              <PromoBadge percent={Math.round((1 - variant.price / variant.compareAt!) * 100)} />
               <div>
                 <s>{euro(variant.compareAt!)}</s>
                 <strong key={variant.label}>{euro(variant.price)} TTC</strong>
@@ -5292,7 +5292,7 @@ function Account({
             <button className="account-pass" onClick={() => go("loyalty")}>
               <span className="account-pass-top">
                 <img src="/vanora/logo-mark.png" alt="" />
-                <span>PROGRAMME DE FIDÉLITÉ</span>
+                <span>MA CARTE MEMBRE</span>
                 <Icon name="arrow" size={16} />
               </span>
               {ordersState.loyalty && (
@@ -5454,7 +5454,7 @@ function LoyaltyCard({ name }: { name: string | null }) {
             <span className="loyalty-back-top">
               <img className="loyalty-back-mark" src="/vanora/logo-mark.png" alt="" />
             </span>
-            <span className="loyalty-title">CARTE DE FIDÉLITÉ</span>
+            <span className="loyalty-title">CARTE MEMBRE</span>
             <span className="loyalty-back-bottom">
               <span>
                 {name && (
@@ -5566,14 +5566,14 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
   return (
     <>
       <Header
-        title="Fidélité"
+        title="Ma carte VANORA"
         onBack={() => go("account")}
         onNavigate={go}
         cart={false}
       />
       <main className="page loyalty-page">
         {loaded && !settings.loyalty_enabled && (
-          <p className="orders-message">Le programme de fidélité n’est pas disponible pour le moment.</p>
+          <p className="orders-message">Votre carte membre VANORA arrive très bientôt.</p>
         )}
         {settings.loyalty_enabled && <LoyaltyCard name={customerName} />}
         {settings.loyalty_enabled && customer && loyalty && (
@@ -5995,7 +5995,7 @@ function GiftCardTicket({ card }: { card: GiftCardRow }) {
   return (
     <article className="gift-ticket">
       <span className="eyebrow">
-        {card.origin === "recompense" ? "AVOIR FIDÉLITÉ" : "CARTE CADEAU"}
+        {card.origin === "recompense" ? "AVOIR MEMBRE" : "CARTE CADEAU"}
         {card.recipient_name && ` · POUR ${card.recipient_name.toUpperCase()}`}
       </span>
       <b className="gift-ticket-code">{code}</b>

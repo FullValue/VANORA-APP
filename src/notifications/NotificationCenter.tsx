@@ -48,7 +48,7 @@ const labels: Record<NotificationCategory, string> = {
   commande: "Commandes",
   remboursement: "Remboursements",
   reservation: "Réservations",
-  fidelite: "Fidélité",
+  fidelite: "Ma carte",
   carte_cadeau: "Cartes cadeaux",
   sortie: "Sorties",
   message: "Messages",

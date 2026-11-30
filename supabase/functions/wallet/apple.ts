@@ -91,7 +91,7 @@ export async function buildPkpass(card: Card, look: Look, webServiceURL: string)
     authenticationToken: card.authToken,
     webServiceURL,
     organizationName: look.organization,
-    description: `Carte de fidélité ${look.organization}`,
+    description: `Carte membre ${look.organization}`,
     backgroundColor: rgb(look.background),
     foregroundColor: rgb(look.foreground),
     labelColor: rgb(look.label),

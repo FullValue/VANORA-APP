@@ -60,7 +60,7 @@ function classBody(look: Look, logoUrl: string) {
   return {
     id: classId(),
     issuerName: look.organization,
-    programName: "Carte de fidélité",
+    programName: "Carte membre VANORA",
     programLogo: { sourceUri: { uri: logoUrl }, contentDescription: { defaultValue: { language: "fr", value: look.organization } } },
     hexBackgroundColor: look.background,
     countryCode: "FR",
