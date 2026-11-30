@@ -87,7 +87,7 @@ h1 { font-size: clamp(2rem, 9vw, 2.65rem); line-height: .98; letter-spacing: -.0
 h2 { font-size: 1.65rem; line-height: 1.08; letter-spacing: -.04em; font-weight: 500; }
 h3 { font-size: 1rem; line-height: 1.3; font-weight: 600; }
 
-.app { width: 100%; max-width: 430px; margin: 0 auto; min-height: 100vh; background: var(--white); position: relative; overflow: hidden; overflow: clip; box-shadow: 0 0 60px rgba(0,0,0,.08); padding-bottom: 120px; }
+.app { width: 100%; max-width: 430px; margin: 0 auto; min-height: 100vh; background: var(--white); position: relative; overflow: hidden; box-shadow: 0 0 60px rgba(0,0,0,.08); padding-bottom: 120px; }
 .header { height: 70px; background: rgba(255,255,255,.96); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; position: relative; z-index: 30; border-bottom: 1px solid rgba(48,39,31,.07); }
 .wordmark { border: 0; background: transparent; padding: 10px 0; }
 .wordmark img { width: 104px; height: auto; }
@@ -1975,50 +1975,19 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .createur-list.is-live .createur-card.is-revealed .createur-mark { opacity: 0; transform: scale(1.14); filter: blur(8px); }
 .createur-list.is-live .createur-card.is-revealed b { opacity: 1; transform: none; transition-delay: .25s; }
 
-/* Page maison : le récit du parfumeur, dans la DA claire de l'app */
-.story { margin: -8px -20px 30px; }
-.story-scene { position: relative; overflow: hidden; }
-.story-portrait { padding-bottom: 26px; }
-.story-photo { position: relative; display: block; height: 66vh; min-height: 400px; max-height: 640px; border-radius: 0 0 32px 32px; overflow: hidden; }
-.story-photo .film { clip-path: circle(0% at 50% 40%); }
-.story-portrait.is-in .story-photo .film { animation: iris-open 1.6s cubic-bezier(.7,0,.2,1) both; }
-.story-portrait.is-in .story-photo .film img { animation: film-zoom 9s cubic-bezier(.16,1,.3,1) both, film-flicker 3.4s linear infinite; }
-.story-name { padding: 22px 20px 0; opacity: 0; transform: translateY(20px); }
-.story-portrait.is-in .story-name { animation: story-rise 1s cubic-bezier(.16,1,.3,1) .9s both; }
-.story-logo { display: block; height: 52px; width: auto; max-width: 220px; object-fit: contain; object-position: left center; margin-bottom: 16px; }
-.story-name h2 { font-size: 34px; font-weight: 600; letter-spacing: -.045em; line-height: 1.02; color: var(--ink); }
-@keyframes iris-open { from { clip-path: circle(0% at 50% 40%); } to { clip-path: circle(150% at 50% 40%); } }
-@keyframes film-zoom { from { transform: scale(1.18); } to { transform: scale(1); } }
-@keyframes story-rise { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
-.story-intertitle { padding: 6px 20px 20px; }
-.story-intertitle p { font-size: 16px; line-height: 1.6; color: var(--muted); opacity: 0; transform: translateY(16px); }
-.story-intertitle.is-in p { animation: story-rise .9s cubic-bezier(.16,1,.3,1) both; }
-
-/* La création : le portrait se brise et laisse apparaître le parfum */
-.story-scene.story-creation { overflow: visible; padding: 22px 20px 30px; --stage: min(64vh, 520px); }
-.story-kicker { margin-bottom: 12px; font-size: 14px; font-weight: 500; letter-spacing: -.01em; color: var(--muted); opacity: 0; }
-.story-creation.is-in .story-kicker { animation: story-rise .8s cubic-bezier(.16,1,.3,1) both; }
-/* Fondu enchaîné au scroll : --o portrait qui s'en va, --i parfum qui arrive, --f lumière de passage */
-.story-morph { --o: 0; --i: 0; --f: 0; position: relative; height: calc(var(--stage) + 78vh); }
-.story-stage { position: sticky; top: calc((100vh - 76px - var(--stage)) / 2); height: var(--stage); border-radius: 22px; overflow: hidden; background: #f6f1e9; isolation: isolate; transform: translateZ(0); }
-.story-bottle { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; opacity: var(--i); transform: translate3d(0, calc((1 - var(--i)) * 46px), 0) scale(calc(1.18 - var(--i) * .18)); filter: blur(calc((1 - var(--i)) * 16px)); will-change: transform, opacity, filter; }
-.story-ghost { position: absolute; inset: 0; z-index: 1; opacity: calc(1 - var(--o)); transform: scale(calc(1.02 + var(--o) * .2)); transform-origin: 50% 42%; filter: blur(calc(var(--o) * 12px)) brightness(calc(1 + var(--o) * .7)); will-change: transform, opacity, filter; }
-.story-flash { position: absolute; inset: -12%; z-index: 2; pointer-events: none; background: radial-gradient(ellipse 58% 52% at 50% 50%, rgba(255,251,244,.96), rgba(255,251,244,.4) 45%, rgba(255,251,244,0) 74%); opacity: calc(var(--f) * .75); }
-.story-grain { z-index: 3; opacity: .2; }
-.story-text { padding: 26px 0 0; opacity: 0; transform: translateY(24px); }
-.story-text.is-in { animation: story-rise 1.1s cubic-bezier(.16,1,.3,1) both; }
-.story-text h3 { font-size: 28px; font-weight: 600; letter-spacing: -.04em; line-height: 1.05; color: var(--ink); }
-.story-text blockquote, .story-text p { margin-top: 12px; font-size: 16px; line-height: 1.6; color: var(--muted); }
-.story-cta { margin-top: 18px; min-height: 50px; padding: 0 24px; border-radius: 999px; border: 0; background: var(--ink); color: #fff; font-size: 15px; font-weight: 500; letter-spacing: -.02em; transition: transform .3s var(--ease-spring), opacity .25s ease; }
-.story-cta:active { transform: scale(.97); opacity: .9; }
+/* Fiche parfum : le parfumeur, sobre, au-dessus de la description */
+.pdp-perfumer { margin: 6px 0 22px; padding: 16px; border-radius: 18px; background: #f7f4ef; }
+.pdp-perfumer-head { display: flex; align-items: center; gap: 14px; }
+.pdp-perfumer-photo { position: relative; flex: 0 0 64px; height: 80px; border-radius: 12px; overflow: hidden; }
+.pdp-perfumer-head p { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.pdp-perfumer-head small { font-size: 13px; color: var(--muted); letter-spacing: -.01em; }
+.pdp-perfumer-head b { font-size: 19px; font-weight: 600; letter-spacing: -.035em; line-height: 1.15; color: var(--ink); }
+.pdp-perfumer blockquote { margin: 14px 0 0; font-size: 15px; line-height: 1.6; letter-spacing: -.01em; color: var(--ink); opacity: .78; }
+.pdp-perfumer.rv-in .pdp-perfumer-photo img { animation: perfumer-photo 1.4s cubic-bezier(.16,1,.3,1) both; }
+@keyframes perfumer-photo { from { transform: scale(1.14); } to { transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .film img, .film-grain, .film-scratch { animation: none; }
   .createur-photo .film, .createur-veil, .createur-mark, .createur-card b { transition: none; }
-  .story-photo .film { clip-path: none; animation: none; }
-  .story-name, .story-text, .story-intertitle p, .story-kicker { opacity: 1; transform: none; animation: none !important; }
-  .story-morph { height: auto; }
-  .story-stage { position: relative; top: 0; height: 380px; }
-  .story-ghost, .story-flash { display: none; }
-  .story-bottle { opacity: 1; transform: none; filter: none; }
+  .pdp-perfumer.rv-in .pdp-perfumer-photo img { animation: none; }
 }

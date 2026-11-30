@@ -949,13 +949,15 @@ const createursOf = (handle: string) => (createurs as Record<string, Createur[]>
 // Une carte par maison qui a un logo, chaque parfumeur une seule fois (certains créent pour plusieurs maisons)
 const carteCreateurs = () => {
   const used = new Set<string>()
-  const cards: { maison: (typeof catalogue.maisons)[number]; createur: Createur }[] = []
+  const cards: { maison: (typeof catalogue.maisons)[number]; createur: Createur; handle: string }[] = []
   for (const maison of catalogue.maisons) {
     if (!maison.logo) continue
-    const createur = createursOf(maison.handle).find((c) => !used.has(c.name))
+    const createur = createursOf(maison.handle).find(
+      (c) => !used.has(c.name) && c.products.some((p) => productByHandle.has(p.handle)),
+    )
     if (!createur) continue
     used.add(createur.name)
-    cards.push({ maison, createur })
+    cards.push({ maison, createur, handle: createur.products.find((p) => productByHandle.has(p.handle))!.handle })
   }
   return cards
 }
@@ -976,7 +978,22 @@ function FilmFrame({ src, crop }: { src: string; crop?: boolean }) {
 const markOf = (logo: string) => logo.replace(/^\/vanora\/logos\/([^/]+)\.\w+$/, "/vanora/logos/mark/$1.png")
 
 // Chaque carte est floutée avec le logo de sa maison ; celle qui entre entièrement dans l'écran se révèle
-function Createurs({ open }: { open: (handle: string) => void }) {
+// Parfumeur(s) de chaque parfum, avec son mot quand le site en donne un
+const parfumeursByProduct = (() => {
+  const map = new Map<string, { createur: Createur; word?: string }[]>()
+  for (const list of Object.values(createurs as Record<string, Createur[]>))
+    for (const c of list)
+      for (const p of c.products) {
+        const found = map.get(p.handle) ?? []
+        if (!found.some((f) => f.createur.name === c.name)) found.push({ createur: c, word: p.word })
+        map.set(p.handle, found)
+      }
+  return map
+})()
+// Ouverte depuis une carte créateur, la fiche glisse jusqu'au parfumeur et à la description
+let landOnPerfumerAt = 0
+
+function Createurs({ openProduct }: { openProduct: OpenProduct }) {
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const list = listRef.current
@@ -995,8 +1012,15 @@ function Createurs({ open }: { open: (handle: string) => void }) {
   }, [])
   return (
     <div className="horizontal-list createur-list" ref={listRef}>
-      {carteCreateurs().map(({ maison, createur }) => (
-        <article className="createur-card" key={maison.handle} onClick={() => open(maison.handle)}>
+      {carteCreateurs().map(({ maison, createur, handle }) => (
+        <article
+          className="createur-card"
+          key={maison.handle}
+          onClick={() => {
+            landOnPerfumerAt = Date.now()
+            openProduct(handle)
+          }}
+        >
           <span className="createur-photo">
             <FilmFrame src={createur.photo} crop={createur.crop} />
             <i className="createur-veil" />
@@ -1005,138 +1029,6 @@ function Createurs({ open }: { open: (handle: string) => void }) {
           <b>{createur.name}</b>
         </article>
       ))}
-    </div>
-  )
-}
-
-const firstSentences = (text: string, max = 260) => {
-  const clean = text.replace(/\s+/g, " ").trim()
-  if (clean.length <= max) return clean
-  const cut = clean.slice(0, max)
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "))
-  return end > 80 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`
-}
-
-// Ouverture d'une maison : le créateur en film d'époque, puis chacune de ses créations
-// apparaît en brisant son portrait ; la présentation de la maison suit, inchangée.
-function CreatorStory({ maison, openProduct }: { maison: string; openProduct: OpenProduct }) {
-  const lead = carteCreateurs().find((c) => c.maison.handle === maison)?.createur
-  const creators = [...createursOf(maison)].sort((a, b) => Number(b === lead) - Number(a === lead)).slice(0, 4)
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = root.current
-    if (!el) return
-    const seen = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((e) => {
-          if (!e.isIntersecting) return
-          e.target.classList.add("is-in")
-          seen.unobserve(e.target)
-        }),
-      { threshold: 0.3 },
-    )
-    el.querySelectorAll(".story-scene").forEach((scene) => seen.observe(scene))
-    return () => seen.disconnect()
-  }, [maison])
-  // Fondu enchaîné piloté par le scroll : la scène reste épinglée, le portrait se dissout
-  // dans la lumière et le parfum se dégage du flou, au rythme du doigt
-  useEffect(() => {
-    const el = root.current
-    if (!el) return
-    const morphs = [...el.querySelectorAll<HTMLElement>(".story-morph")]
-    if (!morphs.length) return
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    const clamp = (v: number) => Math.min(1, Math.max(0, v))
-    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-    let tops: number[] = []
-    const measure = () => {
-      tops = morphs.map((m) => parseFloat(getComputedStyle(m.firstElementChild as HTMLElement).top) || 0)
-    }
-    let frame = 0
-    const update = () => {
-      frame = 0
-      morphs.forEach((m, n) => {
-        const r = m.getBoundingClientRect()
-        if (r.bottom < -100 || r.top > innerHeight + 100) return
-        const stage = m.firstElementChild as HTMLElement
-        const p = reduce ? 1 : clamp((tops[n] - r.top) / Math.max(1, r.height - stage.offsetHeight))
-        m.style.setProperty("--o", ease(clamp((p - 0.06) / 0.5)).toFixed(4))
-        m.style.setProperty("--i", ease(clamp((p - 0.2) / 0.5)).toFixed(4))
-        m.style.setProperty("--f", Math.sin(Math.PI * clamp((p - 0.12) / 0.48)).toFixed(4))
-      })
-    }
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update)
-    }
-    const onResize = () => {
-      measure()
-      onScroll()
-    }
-    measure()
-    update()
-    addEventListener("scroll", onScroll, { passive: true })
-    addEventListener("resize", onResize)
-    return () => {
-      removeEventListener("scroll", onScroll)
-      removeEventListener("resize", onResize)
-      cancelAnimationFrame(frame)
-    }
-  }, [maison])
-  if (!creators.length) return null
-  const house = catalogue.maisons.find((m) => m.handle === maison)
-  return (
-    <div className="story" ref={root}>
-      {creators.map((c, ci) => {
-        const creations = c.products
-          .map((p) => ({ ...p, product: productByHandle.get(p.handle) }))
-          .filter((p) => p.product)
-          // Deux créations pour le premier parfumeur, une pour les suivants : le récit reste court
-          .slice(0, ci === 0 ? 2 : 1)
-        return (
-          <Fragment key={c.name}>
-            <section className={ci === 0 ? "story-scene story-portrait is-first" : "story-scene story-portrait"}>
-              <span className="story-photo">
-                <FilmFrame src={c.photo} crop={c.crop} />
-              </span>
-              <div className="story-name">
-                {house?.logo && <img className="story-logo" src={markOf(house.logo)} alt={house.title} />}
-                <h2>{c.name}</h2>
-              </div>
-            </section>
-            {c.bio && (
-              <section className="story-scene story-intertitle">
-                <p>{c.bio}</p>
-              </section>
-            )}
-            {creations.map(({ handle, word, product }) => (
-              <section className="story-scene story-creation" key={handle}>
-                <p className="story-kicker">Une création de {c.name}</p>
-                <div className="story-morph">
-                  <div className="story-stage">
-                    <img className="story-bottle" src={product!.images[0]} alt={product!.name} />
-                    <span className="story-ghost">
-                      <FilmFrame src={c.photo} crop={c.crop} />
-                    </span>
-                    <i className="story-flash" />
-                    <i className="film-grain story-grain" />
-                  </div>
-                </div>
-                <div className="story-scene story-text">
-                  <h3>{product!.name}</h3>
-                  {word ? (
-                    <blockquote>{word}</blockquote>
-                  ) : (
-                    product!.description && <p>{firstSentences(product!.description)}</p>
-                  )}
-                  <button type="button" className="story-cta" onClick={() => openProduct(handle)}>
-                    Découvrir le parfum
-                  </button>
-                </div>
-              </section>
-            ))}
-          </Fragment>
-        )
-      })}
     </div>
   )
 }
@@ -1564,7 +1456,7 @@ function Home({
           <SectionTitle
             title={settings.home_maisons_subtitle?.trim() || "Des créateurs singuliers"}
           />
-          {carteCreateurs().length > 0 ? <Createurs open={openCollection} /> : <Maisons open={openCollection} />}
+          {carteCreateurs().length > 0 ? <Createurs openProduct={openProduct} /> : <Maisons open={openCollection} />}
         </section>
         <section className="home-bento">
           {boxOn && (
@@ -2216,7 +2108,6 @@ function Shop({
     <>
       <Header onNavigate={go} />
       <main className="page">
-        {!query && <CreatorStory maison={collection} openProduct={openProduct} />}
         <div className="page-intro">
           <h1>{query ? `« ${query} »` : (current?.title ?? "La boutique")}</h1>
           <p>
@@ -3198,6 +3089,19 @@ function Product({
   const [expanded, setExpanded] = useState(false)
   const [solid, setSolid] = useState(false)
   const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (Date.now() - landOnPerfumerAt > 1500) return
+    setExpanded(true)
+    const t = window.setTimeout(() => {
+      landOnPerfumerAt = 0
+      const el = document.querySelector<HTMLElement>(".pdp-perfumer") ?? document.querySelector<HTMLElement>(".pdp-description")
+      if (!el) return
+      // position sans le décalage de l'apparition en cours, sous la barre du haut
+      const shift = new DOMMatrix(getComputedStyle(el).transform).m42
+      window.scrollTo({ top: el.getBoundingClientRect().top - shift + window.scrollY - 92, behavior: "smooth" })
+    }, 620)
+    return () => window.clearTimeout(t)
+  }, [])
   const gallery = useRef<HTMLDivElement>(null)
   const buy = useRef<HTMLDivElement>(null)
   const cartIcon = useRef<HTMLSpanElement>(null)
@@ -3480,6 +3384,20 @@ function Product({
               ))}
             </dl>
           )}
+          {(parfumeursByProduct.get(product.handle) ?? []).map(({ createur, word }) => (
+            <section className="pdp-perfumer" key={createur.name}>
+              <div className="pdp-perfumer-head">
+                <span className="pdp-perfumer-photo">
+                  <FilmFrame src={createur.photo} crop={createur.crop} />
+                </span>
+                <p>
+                  <small>Créé par</small>
+                  <b>{createur.name}</b>
+                </p>
+              </div>
+              {word && <blockquote>{word}</blockquote>}
+            </section>
+          ))}
           {product.description && (
             <div className={longDescription && !expanded ? "pdp-description is-clamped" : "pdp-description"}>
               <p className="description">{product.description}</p>
@@ -7538,7 +7456,7 @@ const ROOT_SCREENS: Screen[] = ["home", "shop", "journal", "account"]
 const END_SCREENS: Screen[] = ["paid", "booking-confirmed", "admin", "onboarding"]
 
 const REVEAL_TARGETS =
-  "main > section:not(.home-top), main > .section, .product-card, .editorial-card, .maison-card, .reward-card, .launch-card, .vbr, .stone-strip"
+  "main > section:not(.home-top), main > .section, .product-card, .editorial-card, .maison-card, .reward-card, .launch-card, .vbr, .stone-strip, .pdp-perfumer"
 function useScrollReveal(screen: Screen) {
   useEffect(() => {
     if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
