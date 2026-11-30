@@ -110,13 +110,13 @@ export async function buildPkpass(card: Card, look: Look, webServiceURL: string)
         changeMessage: "Votre solde VANORA est de %@ points.",
       }],
       secondaryFields: secondary,
-      auxiliaryFields: [{
-        key: "next",
-        label: "PROCHAINE RÉCOMPENSE",
-        value: card.nextReward
-          ? `${card.nextReward.title} · encore ${card.nextReward.points - card.points} pts`
-          : "Toutes vos récompenses sont disponibles",
-      }],
+      auxiliaryFields: card.nextReward
+        ? [{
+          key: "next",
+          label: "PROCHAINE RÉCOMPENSE",
+          value: `${card.nextReward.title} · encore ${card.nextReward.points - card.points} pts`,
+        }]
+        : [],
       backFields: look.back.map((f, i) => ({ key: `back${i}`, label: f.label, value: f.value })),
     },
   }

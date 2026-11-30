@@ -756,16 +756,23 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .home-top-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .home-top-tiles button { height: 96px; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; color: white; font-size: 13px; font-weight: 500; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 
-/* Carte de fidélité sur l'accueil */
-.home-member-card { width: 100%; display: flex; align-items: center; gap: 14px; margin: 0; padding: 14px 16px; border: 1px solid #b2a48b; border-radius: 4px; background: #e8ddc9 var(--vanora-travertine) center / cover; color: var(--brown); text-align: left; position: relative; box-shadow: 0 16px 28px -18px rgba(66,51,28,.45), inset 0 1px 1px #fff; }
-.home-member-card::after { content: ""; position: absolute; inset: 5px; border: 1px solid #8b785b42; border-radius: 2px; pointer-events: none; }
-.home-member-card > img { width: 46px; flex: none; margin: 0 4px; }
-.home-member-copy { flex: 1; display: grid; gap: 4px; min-width: 0; }
-.home-member-copy small { font-size: 8px; letter-spacing: .12em; color: #5b4c3c; }
-.home-member-copy small:last-child { letter-spacing: .02em; font-size: 9px; }
-.home-member-copy b { font-size: 22px; font-weight: 500; letter-spacing: -.03em; }
-.home-member-progress { height: 3px; border-radius: 2px; background: rgba(48,39,31,.15); overflow: hidden; }
-.home-member-progress i { display: block; height: 100%; background: var(--brown); }
+/* Carte membre sur l'accueil : bandeau sombre et doré, reflet qui passe */
+.home-member-card { width: 100%; min-width: 0; max-width: 100%; height: 88px; display: flex; align-items: center; gap: 16px; margin: 0; padding: 0 16px 0 20px; border: 1px solid rgba(201,176,138,.5); border-radius: 20px; background: linear-gradient(135deg, #3a3025 0%, #17130e 58%, #2a2219 100%); color: #f6efe4; text-align: left; position: relative; overflow: hidden; isolation: isolate; box-shadow: 0 14px 28px -16px rgba(20,14,8,.6); }
+.home-member-card::after { content: ""; position: absolute; inset: -40% auto -40% -60%; width: 45%; z-index: -1; background: linear-gradient(100deg, transparent, rgba(247,220,156,.16), transparent); transform: skewX(-18deg); animation: member-sheen 5s ease-in-out 1s infinite; pointer-events: none; }
+@keyframes member-sheen { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+@media (prefers-reduced-motion: reduce) { .home-member-card::after { animation: none; display: none; } }
+.home-member-mark { position: absolute; right: -6px; top: 50%; height: 118%; transform: translateY(-50%); opacity: .07; filter: brightness(0) invert(1); z-index: -1; pointer-events: none; }
+.home-member-points { display: grid; gap: 5px; flex: none; }
+.home-member-points small { font-size: 9px; letter-spacing: .18em; color: #c9b08a; font-weight: 600; }
+.home-member-points b { font-size: 30px; font-weight: 500; letter-spacing: -.04em; line-height: 1; display: flex; align-items: baseline; gap: 4px; }
+.home-member-points b i { font-style: normal; font-size: 13px; font-weight: 400; color: rgba(246,239,228,.65); letter-spacing: 0; }
+.home-member-sep { width: 1px; height: 46px; background: rgba(201,176,138,.3); flex: none; }
+.home-member-next { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.home-member-next small { font-size: 9px; letter-spacing: .14em; color: rgba(246,239,228,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-member-next > span:not(.home-member-progress) { font-size: 12px; line-height: 1.3; color: #f6efe4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.home-member-progress { height: 3px; border-radius: 2px; background: rgba(201,176,138,.22); overflow: hidden; }
+.home-member-progress i { display: block; height: 100%; background: #c9b08a; }
+.home-member-card > svg { flex: none; color: #c9b08a; }
 
 /* Journal des matières */
 .journal-feature { position: relative; isolation: isolate; overflow: hidden; border-radius: 18px; min-height: 360px; display: flex; align-items: flex-end; color: white; cursor: pointer; }

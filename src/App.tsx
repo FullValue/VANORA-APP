@@ -26,7 +26,7 @@ import {
   type JournalCategory,
 } from "./data/journal"
 import qrcode from "qrcode-generator"
-import { addLoyaltyCardToWallet, walletAvailable, walletKind } from "./commerce/wallet"
+import { addLoyaltyCardToWallet, walletKind } from "./commerce/wallet"
 import Admin from "./admin/Admin"
 import {
   NotificationCenter,
@@ -1288,30 +1288,34 @@ function Home({
             {settings.hero_subtitle && <p>{settings.hero_subtitle}</p>}
           </div>
           {settings.loyalty_enabled && customer && loyalty && (
-            <button className="home-member-card" onClick={() => go("loyalty")}>
-              <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
-              <span className="home-member-copy">
+            <button className="home-member-card" onClick={() => go("loyalty")} aria-label="Ma carte VANORA">
+              <img className="home-member-mark" src="/vanora/logo-mark.png" alt="" />
+              <span className="home-member-points">
+                <small>{vip?.vip ? "CERCLE VANORA" : "CARTE MEMBRE"}</small>
+                <b>
+                  {loyalty.points}
+                  <i>pts</i>
+                </b>
+              </span>
+              <span className="home-member-sep" />
+              <span className="home-member-next">
                 <small>
-                  {vip?.vip ? "CERCLE VANORA" : "CARTE MEMBRE"} ·{" "}
                   {[customer.firstName, customer.lastName].filter(Boolean).join(" ").toUpperCase() || loyalty.member_code}
                 </small>
-                <b>
-                  {loyalty.points} point{loyalty.points > 1 ? "s" : ""}
-                </b>
+                <span>
+                  {nextReward
+                    ? `Plus que ${Number(nextReward.points) - loyalty.points} pts pour « ${nextReward.title} »`
+                    : rewards.some((r) => r.points != null && r.points <= loyalty.points)
+                      ? "Une récompense vous attend"
+                      : "Ma carte et mon QR code"}
+                </span>
                 {nextReward && (
                   <span className="home-member-progress">
                     <i style={{ width: `${Math.min(100, (loyalty.points / Number(nextReward.points)) * 100)}%` }} />
                   </span>
                 )}
-                <small>
-                  {nextReward
-                    ? `${Number(nextReward.points) - loyalty.points} points avant « ${nextReward.title} »`
-                    : rewards.some((r) => r.points != null && r.points <= loyalty.points)
-                      ? "Une récompense vous attend"
-                      : "Vos points s’ajoutent à chaque commande"}
-                </small>
               </span>
-              <Icon name="arrow" size={18} />
+              <Icon name="arrow" size={16} />
             </button>
           )}
           <div className="home-top-tiles">
@@ -5505,13 +5509,9 @@ const redemptionLabels = {
 
 // Bouton « Ajouter à Apple Wallet » ou « Ajouter à Google Wallet », selon le téléphone
 function WalletButton() {
-  const [available, setAvailable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  useEffect(() => {
-    void walletAvailable().then(setAvailable)
-  }, [])
-  if (!available || !walletKind) return null
+  if (!walletKind) return null
   const add = async () => {
     setBusy(true)
     setMessage(null)

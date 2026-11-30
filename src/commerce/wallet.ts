@@ -35,7 +35,13 @@ export async function addLoyaltyCardToWallet(): Promise<boolean> {
   })
   if (walletKind === "apple") {
     if (!links.apple) throw new Error("La carte Apple Wallet n’est pas encore disponible.")
-    return (await nativeWallet.addPass({ url: links.apple })).added
+    try {
+      return (await nativeWallet.addPass({ url: links.apple })).added
+    } catch {
+      // Écran Apple indisponible dans l'app : Safari ouvre la carte et propose « Ajouter à Apple Wallet »
+      await Browser.open({ url: links.apple, presentationStyle: "popover" })
+      return false
+    }
   }
   if (!links.google) throw new Error("La carte Google Wallet n’est pas encore disponible.")
   await Browser.open({ url: links.google })

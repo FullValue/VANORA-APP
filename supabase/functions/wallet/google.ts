@@ -70,13 +70,13 @@ function classBody(look: Look, logoUrl: string) {
 }
 
 function objectBody(card: Card, look: Look) {
-  const modules = [{
-    id: "next",
-    header: "Prochaine récompense",
-    body: card.nextReward
-      ? `${card.nextReward.title} · encore ${card.nextReward.points - card.points} points`
-      : "Toutes vos récompenses sont disponibles",
-  }]
+  const modules = card.nextReward
+    ? [{
+      id: "next",
+      header: "Prochaine récompense",
+      body: `${card.nextReward.title} · encore ${card.nextReward.points - card.points} points`,
+    }]
+    : []
   if (card.vip) modules.push({ id: "vip", header: "Statut", body: "Cercle VIP" })
   return {
     id: objectId(card),
