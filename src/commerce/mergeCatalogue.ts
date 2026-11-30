@@ -51,10 +51,12 @@ export function mergeLiveProducts(catalogue: Catalogue, live: LiveProduct[]) {
   const known = new Map(catalogue.products.map((p) => [p.handle, p]))
 
   for (const remote of live) {
+    // Pas de promotion venue de Shopify : le prix barré redevient le prix normal (même règle que le paiement).
+    // Les promotions se règlent dans l'admin Vanora.
     const variants: Variant[] = remote.variants.nodes.map((v) => ({
       label: v.title,
-      price: Number(v.price.amount),
-      compareAt: v.compareAtPrice ? Number(v.compareAtPrice.amount) : null,
+      price: Math.max(Number(v.price.amount), v.compareAtPrice ? Number(v.compareAtPrice.amount) : 0),
+      compareAt: null,
       available: v.availableForSale,
     }))
     if (variants.length === 0) continue

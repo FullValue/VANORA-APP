@@ -137,7 +137,7 @@ async function variantIds(lines: Line[]) {
   const handles = [...new Set(lines.map((l) => l.handle))]
   const declarations = handles.map((_, i) => `$h${i}: String!`).join(", ")
   const fields = handles
-    .map((_, i) => `p${i}: product(handle: $h${i}) { title variants(first: 100) { nodes { id title availableForSale } } }`)
+    .map((_, i) => `p${i}: product(handle: $h${i}) { title variants(first: 100) { nodes { id title availableForSale price { amount } compareAtPrice { amount } } } }`)
     .join("\n")
   const data = await storefront(
     `query Variants(${declarations}) {\n${fields}\n}`,
@@ -152,7 +152,10 @@ async function variantIds(lines: Line[]) {
       (nodes.length === 1 ? nodes[0] : null)
     if (!match) throw new Refusal(`Le format ${line.variant} de ${product.title} n’est plus disponible.`)
     if (!match.availableForSale) throw new Refusal(`${product.title} (${line.variant}) est épuisé.`)
-    return { merchandiseId: match.id as string, quantity: line.quantity, title: product.title as string }
+    // Pas de promotion venue de Shopify dans l'app : le prix barré redevient le prix de vente.
+    // Les promotions se règlent dans l'admin Vanora (product_promotions).
+    const unitPrice = Math.max(Number(match.price?.amount ?? 0), Number(match.compareAtPrice?.amount ?? 0))
+    return { merchandiseId: match.id as string, quantity: line.quantity, title: product.title as string, unitPrice }
   })
 }
 
@@ -453,7 +456,7 @@ async function shopQuote(lines: Line[], address: Address, code: string, pickup: 
             nodes {
               quantity
               cost { subtotalAmount { amount } totalAmount { amount } }
-              merchandise { ... on ProductVariant { product { handle } } }
+              merchandise { ... on ProductVariant { id product { handle } } }
             }
           }
           deliveryGroups(first: 5) {
@@ -495,14 +498,19 @@ async function shopQuote(lines: Line[], address: Address, code: string, pickup: 
   const nodes = cart.lines.nodes as {
     quantity: number
     cost: { subtotalAmount: { amount: string }; totalAmount: { amount: string } }
-    merchandise: { product?: { handle: string } }
+    merchandise: { id?: string; product?: { handle: string } }
   }[]
+  // Écart entre le prix réduit de Shopify et le prix normal, ligne par ligne
+  const unitOf = new Map(resolved.map((r) => [r.merchandiseId, r.unitPrice]))
+  const regular = (l: (typeof nodes)[number]) =>
+    Math.max(Number(l.cost.subtotalAmount.amount), (unitOf.get(l.merchandise.id ?? "") ?? 0) * l.quantity)
+  const surcharge = (l: (typeof nodes)[number]) => regular(l) - Number(l.cost.subtotalAmount.amount)
   // Shopify réduit les quantités au stock restant : le client paierait moins que ce qui serait préparé
   const count = (items: { quantity: number }[]) => items.reduce((n, l) => n + l.quantity, 0)
   if (count(nodes) !== count(lines)) {
     throw new Refusal("Le stock restant ne permet pas cette quantité. Merci de modifier votre panier.")
   }
-  const before = nodes.reduce((n, l) => n + Number(l.cost.subtotalAmount.amount), 0)
+  const before = nodes.reduce((n, l) => n + regular(l), 0)
   // Promotions réglées dans l'admin : si elles sont illisibles, les prix Shopify s'appliquent
   const { data: promotions } = await db()
     .from("product_promotions")
@@ -518,10 +526,10 @@ async function shopQuote(lines: Line[], address: Address, code: string, pickup: 
     Math.round(
       nodes.reduce((sum, l) => {
         const percent = percentOf(l.merchandise.product?.handle)
-        return percent ? sum + promoLineReduction(Number(l.cost.subtotalAmount.amount), l.quantity, percent) : sum
+        return percent ? sum + promoLineReduction(regular(l), l.quantity, percent) : sum
       }, 0) * 100,
     ) / 100
-  const afterCodes = nodes.reduce((n, l) => n + Number(l.cost.totalAmount.amount), 0)
+  const afterCodes = nodes.reduce((n, l) => n + Number(l.cost.totalAmount.amount) + surcharge(l), 0)
   const merchandise = Math.max(afterCodes - promoDiscount, 0)
   const options = (cart.deliveryGroups.nodes[0]?.deliveryOptions ?? [])
     // Le point relais demande de choisir un point précis, ce que l'app ne sait pas encore faire

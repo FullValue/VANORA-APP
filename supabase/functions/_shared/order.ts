@@ -55,7 +55,8 @@ async function createShopifyOrder(
     // Le coffret découverte n'existe pas dans Shopify : il devient une ligne libre, à son prix
     lineItems: lines.map((l: { merchandiseId: string | null; quantity: number; title: string; unitPrice?: number }) =>
       l.merchandiseId
-        ? { variantId: l.merchandiseId, quantity: l.quantity }
+        ? // Prix normal fixé par l'app (sans la réduction Shopify), pour que la commande corresponde au paiement
+          { variantId: l.merchandiseId, quantity: l.quantity, ...(l.unitPrice ? { priceSet: money(l.unitPrice) } : {}) }
         : { title: l.title, quantity: l.quantity, priceSet: money(l.unitPrice ?? 0), requiresShipping: true },
     ),
     customer: {
