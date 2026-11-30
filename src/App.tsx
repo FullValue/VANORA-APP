@@ -946,7 +946,19 @@ function EngravedMaisons({
 // Parfumeurs des maisons, repris du site Vanora (champs produit nom / photo / mot du parfumeur)
 type Createur = { name: string; photo: string; bio?: string; crop?: boolean; products: { handle: string; word?: string }[] }
 const createursOf = (handle: string) => (createurs as Record<string, Createur[]>)[handle] ?? []
-const maisonsAvecCreateur = () => catalogue.maisons.filter((m) => createursOf(m.handle).length > 0)
+// Une carte par maison qui a un logo, chaque parfumeur une seule fois (certains créent pour plusieurs maisons)
+const carteCreateurs = () => {
+  const used = new Set<string>()
+  const cards: { maison: (typeof catalogue.maisons)[number]; createur: Createur }[] = []
+  for (const maison of catalogue.maisons) {
+    if (!maison.logo) continue
+    const createur = createursOf(maison.handle).find((c) => !used.has(c.name))
+    if (!createur) continue
+    used.add(createur.name)
+    cards.push({ maison, createur })
+  }
+  return cards
+}
 
 // Photo noir et blanc façon film muet : papier, grain, rayure, scintillement
 function FilmFrame({ src, crop }: { src: string; crop?: boolean }) {
@@ -960,21 +972,39 @@ function FilmFrame({ src, crop }: { src: string; crop?: boolean }) {
   )
 }
 
+// Logo de la maison en version noire détourée (public/vanora/logos/mark), lisible sur le blanc
+const markOf = (logo: string) => logo.replace(/^\/vanora\/logos\/([^/]+)\.\w+$/, "/vanora/logos/mark/$1.png")
+
+// Chaque carte est floutée avec le logo de sa maison ; celle qui entre entièrement dans l'écran se révèle
 function Createurs({ open }: { open: (handle: string) => void }) {
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || typeof IntersectionObserver === "undefined") return
+    const cards = new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.target.classList.toggle("is-revealed", e.intersectionRatio >= 0.9)),
+      { root: list, threshold: [0, 0.5, 0.9, 1] },
+    )
+    list.querySelectorAll(".createur-card").forEach((card) => cards.observe(card))
+    const live = new IntersectionObserver(([e]) => list.classList.toggle("is-live", e.isIntersecting), { threshold: 0.45 })
+    live.observe(list)
+    return () => {
+      cards.disconnect()
+      live.disconnect()
+    }
+  }, [])
   return (
-    <div className="horizontal-list createur-list">
-      {maisonsAvecCreateur().map((m) => {
-        const c = createursOf(m.handle)[0]
-        return (
-          <article className="createur-card" key={m.handle} onClick={() => open(m.handle)}>
-            <span className="createur-photo">
-              <FilmFrame src={c.photo} crop={c.crop} />
-            </span>
-            <b>{c.name}</b>
-            <span>{m.title}</span>
-          </article>
-        )
-      })}
+    <div className="horizontal-list createur-list" ref={listRef}>
+      {carteCreateurs().map(({ maison, createur }) => (
+        <article className="createur-card" key={maison.handle} onClick={() => open(maison.handle)}>
+          <span className="createur-photo">
+            <FilmFrame src={createur.photo} crop={createur.crop} />
+            <i className="createur-veil" />
+            <img className="createur-mark" src={markOf(maison.logo!)} alt={maison.title} />
+          </span>
+          <b>{createur.name}</b>
+        </article>
+      ))}
     </div>
   )
 }
@@ -990,7 +1020,8 @@ const firstSentences = (text: string, max = 260) => {
 // Ouverture d'une maison : le créateur en film d'époque, puis chacune de ses créations
 // apparaît en brisant son portrait ; la présentation de la maison suit, inchangée.
 function CreatorStory({ maison, openProduct }: { maison: string; openProduct: OpenProduct }) {
-  const creators = createursOf(maison).slice(0, 4)
+  const lead = carteCreateurs().find((c) => c.maison.handle === maison)?.createur
+  const creators = [...createursOf(maison)].sort((a, b) => Number(b === lead) - Number(a === lead)).slice(0, 4)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = root.current
@@ -1008,7 +1039,7 @@ function CreatorStory({ maison, openProduct }: { maison: string; openProduct: Op
     return () => seen.disconnect()
   }, [maison])
   if (!creators.length) return null
-  const title = catalogue.maisons.find((m) => m.handle === maison)?.title ?? ""
+  const house = catalogue.maisons.find((m) => m.handle === maison)
   return (
     <div className="story" ref={root}>
       {creators.map((c, ci) => {
@@ -1020,12 +1051,13 @@ function CreatorStory({ maison, openProduct }: { maison: string; openProduct: Op
         return (
           <Fragment key={c.name}>
             <section className={ci === 0 ? "story-scene story-portrait is-first" : "story-scene story-portrait"}>
-              <FilmFrame src={c.photo} crop={c.crop} />
+              <span className="story-photo">
+                <FilmFrame src={c.photo} crop={c.crop} />
+              </span>
               <div className="story-name">
-                <small>{title}</small>
+                {house?.logo && <img className="story-logo" src={markOf(house.logo)} alt={house.title} />}
                 <h2>{c.name}</h2>
               </div>
-              {ci === 0 && <span className="story-hint" aria-hidden="true" />}
             </section>
             {c.bio && (
               <section className="story-scene story-intertitle">
@@ -1034,10 +1066,7 @@ function CreatorStory({ maison, openProduct }: { maison: string; openProduct: Op
             )}
             {creations.map(({ handle, word, product }) => (
               <section className="story-scene story-creation" key={handle}>
-                <p className="story-card">
-                  <small>Une création de</small>
-                  <span>{c.name}</span>
-                </p>
+                <p className="story-kicker">Une création de {c.name}</p>
                 <div className="story-break">
                   <img className="story-bottle" src={product!.images[0]} alt={product!.name} loading="lazy" />
                   <span className="story-shard is-left">
@@ -1486,11 +1515,11 @@ function Home({
           </section>
         )}
         <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />
-        <section className={maisonsAvecCreateur().length > 0 ? "section createurs-section" : "section"}>
+        <section className="section">
           <SectionTitle
             title={settings.home_maisons_subtitle?.trim() || "Des créateurs singuliers"}
           />
-          {maisonsAvecCreateur().length > 0 ? <Createurs open={openCollection} /> : <Maisons open={openCollection} />}
+          {carteCreateurs().length > 0 ? <Createurs open={openCollection} /> : <Maisons open={openCollection} />}
         </section>
         <section className="home-bento">
           {boxOn && (
