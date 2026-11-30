@@ -4836,9 +4836,7 @@ function Journal({
           </div>
           {(category === "all" || category === "matieres") && (
             <section className="journal-block">
-              <SectionTitle
-                title="Les familles olfactives"
-              />
+              <SectionTitle title="Les matières" />
               {category === "matieres" ? (
                 <div className="matiere-grid">
                   {matieres.map((a) => (

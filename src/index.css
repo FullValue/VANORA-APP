@@ -1944,3 +1944,6 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 /* Les photos de parfums se posent en arrivant */
 .product-card.rv .product-image img { transform: scale(1.12); }
 .product-card.rv-in .product-image img { transform: none; transition: transform 1.2s cubic-bezier(.16,1,.3,1); }
+
+/* Articles importés du site : les listes gardent un élément par ligne */
+.article-block p { white-space: pre-line; }
