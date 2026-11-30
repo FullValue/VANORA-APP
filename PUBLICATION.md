@@ -42,7 +42,7 @@ Pas de publicité et pas de suivi publicitaire. Google Analytics n'est pas activ
 
 ## Ordre de mise en production
 
-1. Sur un projet Supabase vide, exécuter **`supabase/installation_complete.sql`** une seule fois. Il crée toute la base (schema, 002 à 017, articles du journal), d'un seul bloc : en cas d'erreur, rien n'est appliqué. Testé le 29 novembre 2026 sur PostgreSQL 17.
+1. Sur un projet Supabase vide, exécuter **`supabase/installation_complete.sql`** une seule fois. Il crée toute la base (schema, 002 à 018, articles du journal), d'un seul bloc : en cas d'erreur, rien n'est appliqué. Testé le 29 novembre 2026 sur PostgreSQL 17.
 2. Ajouter dans Supabase les secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` et `SHOPIFY_STORE_DOMAIN`. `SHOPIFY_ADMIN_TOKEN` est facultatif : il crée aussi la commande dans Shopify et décompte le stock. Pour Mondial Relay, `MONDIAL_RELAY_ENSEIGNE` et `MONDIAL_RELAY_PRIVATE_KEY`.
 3. Installer les fonctions serveur `checkout`, `stripe-webhook` et `relay-points`, avec `--no-verify-jwt`.
    Activer ensuite Mondial Relay et son tarif dans l'admin, onglet Réglages.

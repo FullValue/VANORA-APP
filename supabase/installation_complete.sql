@@ -1,6 +1,6 @@
 -- Installation complète de la base VANORA, en une seule fois, sur un projet Supabase vide.
 -- Tout passe ou rien ne passe : en cas d'erreur, la base reste telle qu'elle était.
--- Ordre : schema.sql, 002 à 013, 014_cercle_vip.sql, 015, 017, puis les articles du journal.
+-- Ordre : schema.sql, 002 à 013, 014_cercle_vip.sql, 015, 017, les articles du journal, puis 018.
 -- (014_puis_016 et 016 ne servent qu'à corriger une base où 015 a été passé avant 014.)
 begin;
 
@@ -3121,5 +3121,19 @@ Sahara explore un accord ambré et épicé autour du safran, London mêle le th�
 ('soleil-infidele', 'maisons', 'Les maisons', 'Soleil Infidèle, de Laurent Mazzone', 'Une partition solaire, à la sensualité exotique et magnétique.', '/vanora/journal/soleil-infidele.jpg', null, 2, null, 'laurent-mazzone', 'Une partition solaire, à la sensualité exotique et magnétique. Un concentré de voyage en flacon, aux couleurs bleu turquoise d’une plage à l’autre bout du monde.', 13, true),
 ('maison-magistral', 'maisons', 'Les maisons', 'Maison Magistral, trois films', 'Golden Boa, Black Sativa, Sweet Venin : une maison qui se regarde autant qu’elle se sent.', '/vanora/editorial/magistral-hero.jpg', '/vanora/editorial/magistral-hero.mp4', 2, null, 'maison-magistral', 'Maison Magistral accompagne chacune de ses créations d’un film. Golden Boa, Black Sativa et Sweet Venin y prennent la forme de courts récits visuels.', 14, true)
 on conflict (id) do nothing;
+
+
+-- =====================================================================
+-- 018_rubriques_masquees.sql
+-- =====================================================================
+-- Espace VIP, Expériences et réservations, Prochaines sorties : masqués tant que Vanora ne les active pas.
+-- Vanora les active dans l'admin → Réglages → Fonctions de l'app, une fois leur contenu prêt.
+-- Déjà appliqué sur la base en ligne le 30 novembre 2026.
+alter table settings
+  alter column feature_experiences set default false,
+  alter column feature_launches set default false,
+  alter column feature_vip set default false;
+
+update settings set feature_experiences = false, feature_launches = false, feature_vip = false;
 
 commit;
