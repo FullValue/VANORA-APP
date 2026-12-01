@@ -1062,31 +1062,44 @@ const boxAvailable = (settings: Partial<Settings>, formats: CoffretFormat[]) =>
 // Parfums choisis depuis une fiche produit, repris à l'ouverture du coffret
 let discoveryDraft: string[] = []
 
-// Raccourcis vers chaque univers, discrets, gravés dans le haut de l'accueil
+// Raccourcis vers chaque univers, gravés dans le haut de l'accueil. Tous restent visibles :
+// tant que Vanora n'en a pas activé un (ou pas encore rempli son contenu), il annonce « Bientôt disponible ».
 function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
   const { settings, launches, vipEvents, coffretFormats } = useContent()
-  const items: [Screen, string, IconName][] = [
-    ...(boxAvailable(settings, coffretFormats) ? ([["discovery", "Coffret", "spark"]] as [Screen, string, IconName][]) : []),
-    ...(giftAmounts(settings).length > 0 ? ([["gift", "Carte cadeau", "gift"]] as [Screen, string, IconName][]) : []),
-    ...(isOn(settings.feature_experiences) ? ([["experiences", "Réserver", "calendar"]] as [Screen, string, IconName][]) : []),
-    ...(journalOn(settings) ? ([["journal", "Journal", "journal"]] as [Screen, string, IconName][]) : []),
-    ...(isOn(settings.feature_launches) && launches.length > 0
-      ? ([["launch", "Sorties", "clock"]] as [Screen, string, IconName][])
-      : []),
-    ...(isOn(settings.feature_vip) && (vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros)
-      ? ([["vip", "Cercle VIP", "heart"]] as [Screen, string, IconName][])
-      : []),
+  const [soon, setSoon] = useState<string | null>(null)
+  useEffect(() => {
+    if (!soon) return
+    const t = window.setTimeout(() => setSoon(null), 2200)
+    return () => window.clearTimeout(t)
+  }, [soon])
+  const items: { screen: Screen; label: string; ready: boolean }[] = [
+    { screen: "discovery", label: "Coffret", ready: boxAvailable(settings, coffretFormats) },
+    { screen: "gift", label: "Carte cadeau", ready: giftAmounts(settings).length > 0 },
+    { screen: "experiences", label: "Réserver", ready: isOn(settings.feature_experiences) },
+    { screen: "journal", label: "Journal", ready: journalOn(settings) },
+    { screen: "launch", label: "Sorties", ready: isOn(settings.feature_launches) && launches.length > 0 },
+    {
+      screen: "vip",
+      label: "Cercle VIP",
+      ready: isOn(settings.feature_vip) && Boolean(vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros),
+    },
   ]
   // Boutique, carte et conseiller sont déjà sur l'accueil et dans la barre du bas
-  if (items.length === 0) return null
   return (
-    <nav className="home-shortcuts" aria-label="Accès rapides">
-      {items.map(([screen, label]) => (
-        <button key={screen} onClick={() => go(screen)}>
-          {label}
-        </button>
-      ))}
-    </nav>
+    <>
+      <nav className="home-shortcuts" aria-label="Accès rapides">
+        {items.map(({ screen, label, ready }) => (
+          <button key={screen} onClick={() => (ready ? go(screen) : setSoon(label))}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {soon && (
+        <p className="pdp-toast" role="status" key={soon}>
+          {soon} · Bientôt disponible
+        </p>
+      )}
+    </>
   )
 }
 
