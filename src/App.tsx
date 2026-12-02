@@ -1560,22 +1560,20 @@ function Home({
         {journalOn(settings) ? (
         <section className="section home-journal">
           <SectionTitle
-            title={settings.home_journal_title?.trim() || "Le Journal des matières"}
+            title={settings.home_journal_title?.trim() || "Le Journal"}
             action="Tout lire"
             onAction={() => go("journal")}
           />
-          <JournalFeature article={journal[0]} onOpen={openArticle} />
-          <div className="horizontal-list matiere-list">
-            {journal
-              .filter((a) => a.category === "matieres")
-              .map((a) => (
-                <MatiereCard key={a.id} article={a} onOpen={openArticle} />
-              ))}
+          <div className="journal-flow">
+            <JournalLead article={journal[0]} onOpen={openArticle} />
+            {journal.slice(1, 4).map((a) => (
+              <JournalRow key={a.id} article={a} onOpen={openArticle} />
+            ))}
           </div>
         </section>
         ) : (
           <section className="section">
-            <SectionTitle title={settings.home_journal_title?.trim() || "Le Journal des matières"} />
+            <SectionTitle title={settings.home_journal_title?.trim() || "Le Journal"} />
             <SoonCard icon="journal" title="Matières, savoir-faire et coulisses" onOpen={() => setSoon("Journal")} />
           </section>
         )}
@@ -4835,59 +4833,34 @@ function articleMaterials(article: JournalArticle, list: CatalogueProduct[]) {
     .map((e) => e.label.charAt(0).toUpperCase() + e.label.slice(1))
 }
 
-function JournalFeature({
-  article,
-  onOpen,
-}: {
-  article: JournalArticle
-  onOpen: (id: string) => void
-}) {
+// Ouverture du Journal : la photo entière, le titre dessous, rien par-dessus l'image
+function JournalLead({ article, onOpen }: { article: JournalArticle; onOpen: (id: string) => void }) {
   return (
-    <article className="journal-feature" onClick={() => onOpen(article.id)}>
+    <article className="journal-lead" onClick={() => onOpen(article.id)}>
       <img src={article.image} alt="" loading="lazy" />
-      <div>
-        <span className="kicker">{article.kicker}</span>
-        <h2>{article.title}</h2>
-        <p>{article.excerpt}</p>
-        <span className="journal-read">
-          Lire l’article · {article.minutes} min <Icon name="arrow" size={15} />
-        </span>
-      </div>
+      <h2>{article.title}</h2>
+      <p>{article.excerpt}</p>
+      <JournalMeta article={article} />
     </article>
   )
 }
 
-function MatiereCard({
-  article,
-  onOpen,
-}: {
-  article: JournalArticle
-  onOpen: (id: string) => void
-}) {
+function JournalMeta({ article }: { article: JournalArticle }) {
   return (
-    <article className="matiere-card" onClick={() => onOpen(article.id)}>
-      <img src={article.image} alt="" loading="lazy" />
-      <h3>{article.title}</h3>
-    </article>
+    <span className="journal-meta">
+      <b>{article.kicker}</b> {article.minutes} min
+    </span>
   )
 }
 
-function JournalRow({
-  article,
-  onOpen,
-}: {
-  article: JournalArticle
-  onOpen: (id: string) => void
-}) {
+function JournalRow({ article, onOpen }: { article: JournalArticle; onOpen: (id: string) => void }) {
   return (
     <article className="journal-row" onClick={() => onOpen(article.id)}>
-      <img src={article.image} alt="" loading="lazy" />
       <div>
-        <small>{article.kicker}</small>
         <h3>{article.title}</h3>
-        <p>{article.minutes} min de lecture</p>
+        <JournalMeta article={article} />
       </div>
-      <Icon name="arrow" size={17} />
+      <img src={article.image} alt="" loading="lazy" />
     </article>
   )
 }
@@ -4899,11 +4872,8 @@ function Journal({
   go: (s: Screen) => void
   openArticle: (id: string) => void
 }) {
-  const { count: cartCount } = useCart()
-  const openSearch = useContext(SearchContext)
   const [category, setCategory] = useState<JournalCategory | "all">("all")
-  const featured = journal[0]
-  if (!featured) {
+  if (journal.length === 0) {
     return (
       <>
         <Header onNavigate={go} />
@@ -4913,105 +4883,34 @@ function Journal({
       </>
     )
   }
-  const matieres = journal.filter((a) => a.category === "matieres")
-  const list = journal.filter(
-    (a) =>
-      a.id !== featured.id &&
-      (category === "all" || a.category === category) &&
-      !(category === "all" && a.category === "matieres"),
-  )
+  // Une rubrique vide n'est pas proposée
+  const tabs = journalCategories.filter((c) => c.key === "all" || journal.some((a) => a.category === c.key))
+  const list = journal.filter((a) => category === "all" || a.category === category)
   return (
     <>
-      <main>
-        <section className="home-top journal-top">
-          <img
-            className="home-top-photo"
-            src="/vanora/journal/oriental.jpg"
-            alt=""
-          />
-          <header className="home-top-bar">
-            <button className="wordmark" onClick={() => go("home")}>
-              <img src="/vanora/logo-wordmark.png" alt="VANORA" />
+      <Header onNavigate={go} />
+      <main className="journal-page">
+        <h1>Journal</h1>
+        <div className="journal-tabs" role="tablist">
+          {tabs.map((c) => (
+            <button
+              key={c.key}
+              role="tab"
+              aria-selected={c.key === category}
+              onClick={() => setCategory(c.key)}
+            >
+              {c.label}
             </button>
-            <div className="home-top-actions">
-              <IconButton
-                icon="search"
-                label="Rechercher"
-                onClick={openSearch}
-              />
-              <IconButton
-                icon="bag"
-                label="Panier"
-                onClick={() => go("cart")}
-                badge={cartCount > 0 ? String(cartCount) : undefined}
-              />
-            </div>
-          </header>
-          <div className="journal-top-copy">
-            <span>Les récits de VANORA</span>
-            <h1>Le Journal des matières</h1>
-            <p>
-              Des matières, des maisons et des inspirations. Entrez dans notre
-              univers olfactif.
-            </p>
-          </div>
-          <button
-            className="journal-top-feature"
-            onClick={() => openArticle(featured.id)}
-          >
-            <small>
-              {featured.kicker} · {featured.minutes} min
-            </small>
-            <b>{featured.title}</b>
-            <Icon name="arrow" size={18} />
-          </button>
-        </section>
-        <div className="page journal-page">
-          <div className="category-row">
-            {journalCategories.map((c) => (
-              <button
-                key={c.key}
-                className={c.key === category ? "category active" : "category"}
-                onClick={() => setCategory(c.key)}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-          {(category === "all" || category === "matieres") && (
-            <section className="journal-block">
-              <SectionTitle title="Les matières" />
-              {category === "matieres" ? (
-                <div className="matiere-grid">
-                  {matieres.map((a) => (
-                    <MatiereCard key={a.id} article={a} onOpen={openArticle} />
-                  ))}
-                </div>
-              ) : (
-                <div className="horizontal-list matiere-list">
-                  {matieres.map((a) => (
-                    <MatiereCard key={a.id} article={a} onOpen={openArticle} />
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-          {list.length > 0 && (
-            <section className="journal-block">
-              <SectionTitle
-                title={
-                  category === "maisons" ? "Les maisons" : "Les derniers récits"
-                }
-              />
-              <div className="journal-rows">
-                {list.map((a) => (
-                  <JournalRow key={a.id} article={a} onOpen={openArticle} />
-                ))}
-              </div>
-            </section>
-          )}
-          {(category === "all" || category === "guide") && (
-            <JournalFeature article={featured} onOpen={openArticle} />
+          ))}
+        </div>
+        {/* Une grande ouverture, puis les articles à lire ; une nouvelle ouverture tous les cinq articles */}
+        <div className="journal-flow" key={category}>
+          {list.map((a, i) =>
+            i % 5 === 0 ? (
+              <JournalLead key={a.id} article={a} onOpen={openArticle} />
+            ) : (
+              <JournalRow key={a.id} article={a} onOpen={openArticle} />
+            ),
           )}
         </div>
       </main>
@@ -5046,35 +4945,19 @@ function Article({
     .slice(0, 3)
   return (
     <main className="article-page">
-      <section className="article-hero">
-        {article.video ? (
-          <video
-            src={article.video}
-            poster={article.image}
-            autoPlay
-            muted
-            loop
-            playsInline
-          />
-        ) : (
-          <img src={article.image} alt="" />
-        )}
-        <div className="article-hero-bar">
-          <IconButton
-            icon="back"
-            label="Retour"
-            onClick={() => back(() => go("journal"))}
-          />
-        </div>
-        <div className="article-hero-copy">
-          <span>{article.kicker}</span>
-          <h1>{article.title}</h1>
-        </div>
-      </section>
+      <div className="article-bar">
+        <IconButton icon="back" label="Retour" onClick={() => back(() => go("journal"))} />
+      </div>
+      <header className="article-head">
+        <JournalMeta article={article} />
+        <h1>{article.title}</h1>
+      </header>
+      {article.video ? (
+        <video className="article-cover" src={article.video} poster={article.image} autoPlay muted loop playsInline />
+      ) : (
+        <img className="article-cover" src={article.image} alt="" />
+      )}
       <div className="article-body">
-        <p className="article-meta">
-          {article.minutes} min de lecture · Journal Vanora
-        </p>
         <p className="article-lead">{article.excerpt}</p>
         {article.body.map((block, i) =>
           block.quote ? (
@@ -5126,7 +5009,7 @@ function Article({
       )}
       <section className="section">
         <SectionTitle title="À lire aussi" />
-        <div className="journal-rows">
+        <div className="journal-flow">
           {more.map((a) => (
             <JournalRow key={a.id} article={a} onOpen={openArticle} />
           ))}
@@ -5313,59 +5196,82 @@ function Account({
       () => setIsAdmin(false),
     )
   }, [accountEmail])
-  const displayName = ordersState.customer
-    ? [ordersState.customer.firstName, ordersState.customer.lastName].filter(Boolean).join(" ") ||
-      ordersState.customer.email
-    : null
+  const displayName =
+    [ordersState.customer?.firstName, ordersState.customer?.lastName].filter(Boolean).join(" ") || null
   const activeOrder = ordersState.orders.find((o) => orderProgress(o).active)
   const orderCount = ordersState.orders.length
-  const tiles: { icon: IconName; label: string; note: string; screen?: Screen }[] = [
+  const [soon, setSoon] = useState<string | null>(null)
+  useEffect(() => {
+    if (!soon) return
+    const timer = setTimeout(() => setSoon(null), 2200)
+    return () => clearTimeout(timer)
+  }, [soon])
+  const experiencesOn = isOn(shop.feature_experiences)
+  const giftOn = giftAmounts(shop).length > 0
+  const vipOn =
+    isOn(shop.feature_vip) &&
+    Boolean(vipEvents.length > 0 || shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip)
+  const SOON = "Bientôt disponible"
+  const tiles: { icon: IconName; label: string; note: string; ready: boolean; screen: Screen }[] = [
     {
       icon: "bag",
       label: "Commandes",
       screen: "orders",
+      ready: true,
       note:
         ordersState.status !== "ready"
-          ? "Suivre mes commandes"
+          ? "Suivre un colis"
           : activeOrder
             ? "1 en cours"
             : orderCount > 0
               ? `${orderCount} commande${orderCount > 1 ? "s" : ""}`
               : "Aucune commande",
     },
-    ...(isOn(shop.feature_experiences) || ordersState.bookings.length > 0
-      ? [{
-          icon: "calendar" as const,
-          label: "Réservations",
-          screen: "bookings" as const,
-          note:
-            ordersState.bookings.length > 0
-              ? `${ordersState.bookings.length} réservation${ordersState.bookings.length > 1 ? "s" : ""}`
-              : "Aucune pour l’instant",
-        }]
-      : []),
-    ...(isOn(shop.feature_experiences)
-      ? [{ icon: "spark" as const, label: "Expériences", note: "Réserver un moment", screen: "experiences" as const }]
-      : []),
     {
       icon: "heart",
       label: "Favoris",
       screen: "favorites",
+      ready: true,
       note: favoriteCount > 0 ? `${favoriteCount} parfum${favoriteCount > 1 ? "s" : ""}` : "Aucun pour l’instant",
     },
-    ...(giftAmounts(shop).length > 0 || ordersState.giftCards.length > 0
-      ? [{
-          icon: "gift" as const,
-          label: "Cartes cadeaux",
-          note:
-            ordersState.giftCards.length > 0
-              ? `${ordersState.giftCards.length} carte${ordersState.giftCards.length > 1 ? "s" : ""}`
-              : "Offrir",
-          screen: "gift" as const,
-        }]
-      : []),
+    {
+      icon: "calendar",
+      label: "Réservations",
+      screen: ordersState.bookings.length > 0 ? "bookings" : "experiences",
+      ready: experiencesOn || ordersState.bookings.length > 0,
+      note:
+        ordersState.bookings.length > 0
+          ? `${ordersState.bookings.length} réservation${ordersState.bookings.length > 1 ? "s" : ""}`
+          : experiencesOn
+            ? "Réserver un moment"
+            : SOON,
+    },
+    {
+      icon: "gift",
+      label: "Cartes cadeaux",
+      screen: "gift",
+      ready: giftOn || ordersState.giftCards.length > 0,
+      note:
+        ordersState.giftCards.length > 0
+          ? `${ordersState.giftCards.length} carte${ordersState.giftCards.length > 1 ? "s" : ""}`
+          : giftOn
+            ? "Offrir"
+            : SOON,
+    },
   ]
-  const settings: { icon: IconName; label: string; note?: string; screen?: Screen }[] = [
+  type AccountLine = { icon: IconName; label: string; note?: string; ready?: boolean; screen: Screen }
+  const universe: AccountLine[] = [
+    { icon: "spark", label: "Trouver mon parfum", screen: "ai", ready: isOn(shop.feature_advisor) },
+    {
+      icon: "medal",
+      label: "Le Cercle VIP",
+      note: ordersState.vip?.vip ? "Membre" : undefined,
+      screen: "vip",
+      ready: vipOn,
+    },
+  ]
+  const settings: AccountLine[] = [
+    ...(signedIn ? [{ icon: "user" as const, label: "Mon profil et mon adresse", screen: "profile" as const }] : []),
     {
       icon: "bell",
       label: "Notifications",
@@ -5373,149 +5279,112 @@ function Account({
       screen: "notifications",
     },
     { icon: "settings", label: "Mes données", screen: "preferences" },
-    ...(signedIn
-      ? [{ icon: "user" as const, label: "Mon profil et mon adresse", screen: "profile" as const }]
-      : []),
     { icon: "journal", label: "Aide et contact", screen: "contact" },
     ...(isAdmin ? [{ icon: "scan" as const, label: "Administration", screen: "admin" as const }] : []),
   ]
+  const lines = (list: AccountLine[]) => (
+    <div className="account-lines">
+      {list.map(({ ready = true, ...x }) => (
+        <button key={x.label} onClick={() => (ready ? go(x.screen) : setSoon(x.label))}>
+          <Icon name={x.icon} size={19} />
+          <b>{x.label}</b>
+          {(x.note || !ready) && <small>{ready ? x.note : SOON}</small>}
+          {ready && <Icon name="chevron" size={15} />}
+        </button>
+      ))}
+    </div>
+  )
   return (
     <>
       <Header onNavigate={go} />
       <main className="account-page">
-        <section className="account-hero">
-          <div className="account-id">
-            <span className="account-avatar">
-              {displayName ? displayName.charAt(0).toUpperCase() : <Icon name="user" />}
-            </span>
-            <div>
-              <h1>{displayName ?? "Mon compte"}</h1>
-              {!signedIn && ordersState.status === "signedOut" && (
-                <div className="account-auth-actions">
-                  <Button
-                    onClick={() => {
-                      authStartMode = "login"
-                      go("auth")
-                    }}
-                  >
-                    Se connecter
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      authStartMode = "signup"
-                      go("auth")
-                    }}
-                  >
-                    Créer un compte
-                  </Button>
-                </div>
-              )}
-            </div>
+        <h1 className="account-title">{displayName ?? "Mon compte"}</h1>
+
+        {shop.loyalty_enabled && (
+          <div className="account-card">
+            <LoyaltyCard
+              name={displayName}
+              points={signedIn && ordersState.loyalty ? ordersState.loyalty.points : undefined}
+              onOpen={() => go("loyalty")}
+            />
           </div>
-          {shop.loyalty_enabled && (
-            <button className="account-pass" onClick={() => go("loyalty")}>
-              <span className="account-pass-top">
-                <img src="/vanora/logo-mark.png" alt="" />
-                <span>Ma carte membre</span>
-                <Icon name="arrow" size={16} />
-              </span>
-              {ordersState.loyalty && (
-                <span className="account-pass-points">
-                  <b>{ordersState.loyalty.points}</b> pts
-                </span>
-              )}
-            </button>
-          )}
-        </section>
+        )}
 
-        <div className="account-body">
-          <div className="account-tiles">
-            {tiles.map((t) => (
-              <button key={t.label} onClick={() => t.screen && go(t.screen)}>
-                <Icon name={t.icon} size={20} />
-                <b>{t.label}</b>
-                <small>{t.note}</small>
-              </button>
-            ))}
-          </div>
-
-          {activeOrder && (
-            <>
-              <SectionTitle title="Votre commande" />
-              <article className="account-order" onClick={() => openOrder(activeOrder.id)}>
-                {activeOrder.lineItems.nodes[0]?.image && (
-                  <img src={activeOrder.lineItems.nodes[0].image.url} alt="" />
-                )}
-                <div>
-                  <small>COMMANDE {activeOrder.name}</small>
-                  <b>{activeOrder.lineItems.nodes[0]?.name}</b>
-                  <span>{orderProgress(activeOrder).label}</span>
-                  <ol className="order-steps">
-                    {["Préparée", "Expédiée", "Livrée"].map((x, i) => (
-                      <li
-                        key={x}
-                        className={i < orderProgress(activeOrder).step ? "is-done" : ""}
-                      >
-                        {x}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              </article>
-            </>
-          )}
-
-          {isOn(shop.feature_advisor) && <button className="account-advisor" onClick={() => go("ai")}>
-            <span className="bento-advisor-stone">
-              <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
-            </span>
-            <span>
-              <b>Trouver mon parfum</b>
-              <small>Une sélection selon les matières que vous aimez</small>
-            </span>
-            <Icon name="arrow" size={17} />
-          </button>}
-
-          {isOn(shop.feature_vip) && (vipEvents.length > 0 || shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip) && (
-          <article className="account-vip" onClick={() => go("vip")}>
-            <img src={shop.vip_image || "/vanora/editorial/magistral-hero.jpg"} alt="" />
-            <div>
-              <span className="kicker">{ordersState.vip?.vip ? "Membre du Cercle" : "Mon espace VIP"}</span>
-              <h2>{ordersState.vip?.vip ? "Vos rendez-vous privés" : "Avant-premières et rendez-vous privés"}</h2>
-              <span className="insert-link">
-                {ordersState.vip?.vip ? "Voir les rendez-vous" : "Découvrir le Cercle"} <Icon name="arrow" size={15} />
-              </span>
-            </div>
-          </article>
-          )}
-
-          <div className="account-settings">
-            {settings.map((x) => (
-              <button key={x.label} onClick={() => x.screen && go(x.screen)}>
-                <span className="menu-icon">
-                  <Icon name={x.icon} size={18} />
-                </span>
-                <span>
-                  <b>{x.label}</b>
-                  {x.note && <small>{x.note}</small>}
-                </span>
-                <Icon name="chevron" size={16} />
-              </button>
-            ))}
-          </div>
-          {signedIn && (
+        {ordersState.status === "signedOut" && (
+          <div className="account-auth">
             <button
-              className="account-logout"
+              className="account-auth-main"
               onClick={() => {
-                void signOut()
-                go("home")
+                authStartMode = "login"
+                go("auth")
               }}
             >
-              Se déconnecter
+              Se connecter
             </button>
-          )}
+            <button
+              onClick={() => {
+                authStartMode = "signup"
+                go("auth")
+              }}
+            >
+              Créer un compte
+            </button>
+          </div>
+        )}
+
+        {activeOrder && (
+          <article className="account-order" onClick={() => openOrder(activeOrder.id)}>
+            {activeOrder.lineItems.nodes[0]?.image && (
+              <img src={activeOrder.lineItems.nodes[0].image.url} alt="" />
+            )}
+            <div>
+              <small>Commande {activeOrder.name}</small>
+              <b>{activeOrder.lineItems.nodes[0]?.name}</b>
+              <span>{orderProgress(activeOrder).label}</span>
+              <ol className="order-steps">
+                {["Préparée", "Expédiée", "Livrée"].map((x, i) => (
+                  <li key={x} className={i < orderProgress(activeOrder).step ? "is-done" : ""}>
+                    {x}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </article>
+        )}
+
+        <div className="account-tiles">
+          {tiles.map((t) => (
+            <button key={t.label} onClick={() => (t.ready ? go(t.screen) : setSoon(t.label))}>
+              <span className="home-tile-ico">
+                <Icon name={t.icon} size={18} />
+              </span>
+              <span>
+                <b>{t.label}</b>
+                <small>{t.note}</small>
+              </span>
+            </button>
+          ))}
         </div>
+
+        {lines(universe)}
+        {lines(settings)}
+
+        {signedIn && (
+          <button
+            className="account-logout"
+            onClick={() => {
+              void signOut()
+              go("home")
+            }}
+          >
+            Se déconnecter
+          </button>
+        )}
+        {soon && (
+          <p className="pdp-toast" role="status" key={soon}>
+            {soon} · {SOON}
+          </p>
+        )}
       </main>
     </>
   )

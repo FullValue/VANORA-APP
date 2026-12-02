@@ -97,7 +97,7 @@ export function screenTransition(
 // Les blocs sous la ligne de flottaison montent doucement quand ils entrent à l'écran.
 // Ceux déjà visibles ne sont jamais masqués : la transition d'écran suffit.
 const REVEAL =
-  ".section-heading, .product-card, .editorial-card, .matiere-card, .journal-row, .journal-feature, .maison-card, .olfactory > .eyebrow, .olfactory > h2, .olfactory-visual, .olfactory-character, .product-facts, .pdp-services, .same-house-seal, .experience-list article, .reward-card, .account-tiles button, .insert, .launch-card, .stone-ticket, .private-event"
+  ".section-heading, .product-card, .editorial-card, .journal-row, .journal-lead, .maison-card, .olfactory > .eyebrow, .olfactory > h2, .olfactory-visual, .olfactory-character, .product-facts, .pdp-services, .same-house-seal, .experience-list article, .reward-card, .account-tiles button, .insert, .launch-card, .stone-ticket, .private-event"
 
 let observer: IntersectionObserver | null = null
 const seen = new WeakSet<Element>()
