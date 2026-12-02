@@ -16,10 +16,37 @@ startLiveCatalogue()
 startCustomerAccount()
 startContent()
 
+// Une erreur imprévue ne laisse jamais un écran blanc : le client peut relancer l'app
+class Rescue extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown) {
+    console.error(error)
+    // Le préloader attend l'app : il doit se lever même quand elle n'a pas pu s'afficher
+    window.dispatchEvent(new Event("vanora:ready"))
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="rescue">
+        <h1>Un imprévu est survenu</h1>
+        <p>Votre panier est conservé.</p>
+        <button className="button button-dark" onClick={() => window.location.reload()}>
+          Relancer l’app
+        </button>
+      </main>
+    )
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <CartProvider>
-      <App />
-    </CartProvider>
+    <Rescue>
+      <CartProvider>
+        <App />
+      </CartProvider>
+    </Rescue>
   </React.StrictMode>,
 )

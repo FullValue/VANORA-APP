@@ -1958,7 +1958,11 @@ function SearchSheet({
                         key={m.handle}
                         onClick={() => leave(() => openCollection(m.handle))}
                       >
-                        <img src={m.logo!} alt="" />
+                        <img
+                          className={/\.jpe?g(\?|$)/i.test(m.logo!) ? "is-paper" : undefined}
+                          src={m.logo!}
+                          alt=""
+                        />
                         <span>{m.title}</span>
                       </button>
                     ))}
@@ -6775,6 +6779,15 @@ function AuthScreen({ go }: { go: (s: Screen) => void }) {
                   ? "Créer mon compte"
                   : "Recevoir le lien"}
           </Button>
+          {mode === "signup" && (
+            <p className="legal">
+              Vos données servent à gérer votre compte et vos commandes :{" "}
+              <a href="https://vanora-parfums.com/policies/privacy-policy" target="_blank" rel="noreferrer">
+                politique de confidentialité
+              </a>
+              .
+            </p>
+          )}
         </form>
         <div className="auth-links">
           {mode !== "login" && (

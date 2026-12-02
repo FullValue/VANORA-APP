@@ -1984,3 +1984,14 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
   .home-journal .journal-flow { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr; column-gap: 40px; }
   .home-journal .journal-lead { grid-row: 1 / 4; border-bottom: 0; }
 }
+
+.rescue { min-height: 100dvh; padding: 24px; display: grid; align-content: center; justify-items: center; gap: 14px; text-align: center; background: #f7f4ef; }
+.rescue h1 { font-size: 28px; line-height: 1.1; }
+.rescue p { font-size: 15px; color: var(--muted); }
+.rescue .button { width: auto; min-width: 200px; justify-content: center; }
+
+/* iPhone : en dessous de 16 px, toucher un champ zoome la page et la décale */
+.app:not(.admin-mode) :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) { font-size: 16px !important; }
+
+/* Logo livré sur fond blanc : gravure qui ignore ce fond */
+.search-maisons img.is-paper { filter: url(#vanora-engraving-paper); }
