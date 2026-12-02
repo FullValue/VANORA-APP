@@ -1062,47 +1062,6 @@ const boxAvailable = (settings: Partial<Settings>, formats: CoffretFormat[]) =>
 // Parfums choisis depuis une fiche produit, repris à l'ouverture du coffret
 let discoveryDraft: string[] = []
 
-// Raccourcis vers chaque univers, gravés dans le haut de l'accueil. Tous restent visibles :
-// tant que Vanora n'en a pas activé un (ou pas encore rempli son contenu), il annonce « Bientôt disponible ».
-function HomeShortcuts({ go }: { go: (s: Screen) => void }) {
-  const { settings, launches, vipEvents, coffretFormats } = useContent()
-  const [soon, setSoon] = useState<string | null>(null)
-  useEffect(() => {
-    if (!soon) return
-    const t = window.setTimeout(() => setSoon(null), 2200)
-    return () => window.clearTimeout(t)
-  }, [soon])
-  const items: { screen: Screen; label: string; ready: boolean }[] = [
-    { screen: "discovery", label: "Coffret", ready: boxAvailable(settings, coffretFormats) },
-    { screen: "gift", label: "Carte cadeau", ready: giftAmounts(settings).length > 0 },
-    { screen: "experiences", label: "Réserver", ready: isOn(settings.feature_experiences) },
-    { screen: "journal", label: "Journal", ready: journalOn(settings) },
-    { screen: "launch", label: "Sorties", ready: isOn(settings.feature_launches) && launches.length > 0 },
-    {
-      screen: "vip",
-      label: "Cercle VIP",
-      ready: isOn(settings.feature_vip) && Boolean(vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros),
-    },
-  ]
-  // Boutique, carte et conseiller sont déjà sur l'accueil et dans la barre du bas
-  return (
-    <>
-      <nav className="home-shortcuts" aria-label="Accès rapides">
-        {items.map(({ screen, label, ready }) => (
-          <button key={screen} onClick={() => (ready ? go(screen) : setSoon(label))}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {soon && (
-        <p className="pdp-toast" role="status" key={soon}>
-          {soon} · Bientôt disponible
-        </p>
-      )}
-    </>
-  )
-}
-
 // Coffret découverte : format, parfums, puis récapitulatif avant le panier
 function Discovery({ go }: { go: (s: Screen) => void }) {
   const navBack = useContext(NavContext)
@@ -1349,9 +1308,21 @@ function Home({
 }) {
   const { unread } = useFeed()
   const { customerName, customer, loyalty, vip } = useOrders()
-  const { settings, experiences, launches, rewards, coffretFormats } = useContent()
+  const { settings, experiences, launches, rewards, coffretFormats, vipEvents } = useContent()
   const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
+  // Chaque univers reste visible ; tant que Vanora ne l'a pas activé dans l'admin, il annonce sa venue
+  const [soon, setSoon] = useState<string | null>(null)
+  useEffect(() => {
+    if (!soon) return
+    const t = window.setTimeout(() => setSoon(null), 2200)
+    return () => window.clearTimeout(t)
+  }, [soon])
+  const openOr = (ready: boolean, screen: Screen, label: string) => () => (ready ? go(screen) : setSoon(label))
+  const launchOn = launches.length > 0 && isOn(settings.feature_launches)
+  const experiencesOn = isOn(settings.feature_experiences)
+  const vipOn =
+    isOn(settings.feature_vip) && Boolean(vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros)
   const experience = experiences[0]
   const launch = launches[0]
   const gift = giftAmounts(settings).length > 0
@@ -1420,23 +1391,23 @@ function Home({
               )}
             </div>
           )}
-          <div className="home-actions">
-            <button onClick={() => go("shop")} className="home-action primary">
-              {settings.home_explore_label?.trim() || "Explorer les parfums"}
+          <div className="home-top-tiles">
+            <button onClick={() => go("shop")} className="home-tile">
+              <span className="home-tile-ico"><Icon name="flacon" size={18} /></span>
+              <span className="home-tile-label">{settings.home_explore_label?.trim() || "Explorer les parfums"}</span>
             </button>
-            {boxOn ? (
-              <button onClick={() => go("discovery")} className="home-action">
-                Composer mon coffret
+            {isOn(settings.feature_advisor) ? (
+              <button onClick={() => go("ai")} className="home-tile">
+                <span className="home-tile-ico"><Icon name="spark" size={18} /></span>
+                <span className="home-tile-label">{settings.home_advisor_label?.trim() || "Trouver mon parfum"}</span>
               </button>
             ) : (
-              isOn(settings.feature_advisor) && (
-                <button onClick={() => go("ai")} className="home-action">
-                  {settings.home_advisor_label?.trim() || "Trouver mon parfum"}
-                </button>
-              )
+              <button onClick={openOr(boxOn, "discovery", "Coffret découverte")} className="home-tile">
+                <span className="home-tile-ico"><Icon name="gift" size={18} /></span>
+                <span className="home-tile-label">Composer mon coffret</span>
+              </button>
             )}
           </div>
-          <HomeShortcuts go={go} />
         </section>
         <section className="section">
           <SectionTitle
@@ -1472,8 +1443,8 @@ function Home({
           {carteCreateurs().length > 0 ? <Createurs openProduct={openProduct} /> : <Maisons open={openCollection} />}
         </section>
         <section className="home-bento">
-          {boxOn && (
-            <button className="bento-tile bento-kit" onClick={() => go("discovery")}>
+          {(
+            <button className="bento-tile bento-kit" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
               <h2>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</h2>
               <span className="bento-vials" aria-hidden="true">
                 {Array.from({ length: Math.min(firstFormat?.sample_count ?? 5, 6) }, (_, x) => (
@@ -1481,22 +1452,24 @@ function Home({
                 ))}
               </span>
               <span className="bento-foot">
-                {coffretFormats.length > 1
-                  ? `${coffretFormats.length} formats · dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
-                  : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}{" "}
+                {!boxOn
+                  ? "Bientôt disponible"
+                  : coffretFormats.length > 1
+                    ? `${coffretFormats.length} formats · dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
+                    : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}{" "}
                 <Icon name="arrow" size={15} />
               </span>
             </button>
           )}
-          {gift && (
-          <button className="bento-tile bento-gift" onClick={() => go("gift")}>
+          {(
+          <button className="bento-tile bento-gift" onClick={openOr(gift, "gift", "Carte cadeau")}>
             <h2>{settings.home_gift_title?.trim() || "La carte cadeau VANORA"}</h2>
             <span className="bento-gift-card" aria-hidden="true">
               <img src="/vanora/logo-wordmark.png" alt="" />
               <small>Parfums d’exception</small>
             </span>
             <span className="bento-foot">
-              Dès {euro(Math.min(...giftAmounts(settings)))} <Icon name="arrow" size={15} />
+              {gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt disponible"} <Icon name="arrow" size={15} />
             </span>
           </button>
           )}
@@ -1515,9 +1488,9 @@ function Home({
             <Icon name="arrow" size={17} />
           </button>}
         </section>
-        {launch && isOn(settings.feature_launches) && (
-          <section className="section">
-            <SectionTitle title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
+        <section className="section">
+          <SectionTitle title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
+          {launch && launchOn ? (
             <article className="editorial-card" onClick={() => go("launch")}>
               {launch.image && <img src={launch.image} alt="" />}
               <div>
@@ -1529,14 +1502,16 @@ function Home({
                 </Button>
               </div>
             </article>
-          </section>
-        )}
-        {isOn(settings.feature_experiences) && (
+          ) : (
+            <SoonCard icon="clock" title="Les nouveautés à venir" onOpen={() => setSoon("Prochaines sorties")} />
+          )}
+        </section>
+        {(
           <section className="section">
             <SectionTitle
               title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"}
             />
-            <article className="editorial-card" onClick={() => go("experiences")}>
+            <article className="editorial-card" onClick={openOr(experiencesOn, "experiences", "Réservations")}>
               <video
                 src={experience?.video || "/vanora/editorial/magistral-hero.mp4"}
                 poster={experience?.image || "/vanora/editorial/magistral-hero.jpg"}
@@ -1562,13 +1537,22 @@ function Home({
                   <p>Les prochaines dates seront bientôt ouvertes à la réservation.</p>
                 )}
                 <Button variant="light" icon="arrow">
-                  {experience ? "Réserver" : "Découvrir"}
+                  {!experiencesOn ? "Bientôt disponible" : experience ? "Réserver" : "Découvrir"}
                 </Button>
               </div>
             </article>
           </section>
         )}
-        {journalOn(settings) && (
+        <section className="section">
+          <SectionTitle title="Le Cercle VIP" />
+          <SoonCard
+            icon="medal"
+            title="Événements privés et avantages"
+            ready={vipOn}
+            onOpen={openOr(vipOn, "vip", "Cercle VIP")}
+          />
+        </section>
+        {journalOn(settings) ? (
         <section className="section home-journal">
           <SectionTitle
             title={settings.home_journal_title?.trim() || "Le Journal des matières"}
@@ -1584,9 +1568,30 @@ function Home({
               ))}
           </div>
         </section>
+        ) : (
+          <section className="section">
+            <SectionTitle title={settings.home_journal_title?.trim() || "Le Journal des matières"} />
+            <SoonCard icon="journal" title="Matières, savoir-faire et coulisses" onOpen={() => setSoon("Journal")} />
+          </section>
+        )}
+        {soon && (
+          <p className="pdp-toast" role="status" key={soon}>
+            {soon} · Bientôt disponible
+          </p>
         )}
       </main>
     </>
+  )
+}
+
+// Univers pas encore ouvert par Vanora : visible, avec la mention « Bientôt disponible »
+function SoonCard({ icon, title, ready = false, onOpen }: { icon: IconName; title: string; ready?: boolean; onOpen: () => void }) {
+  return (
+    <button className="soon-card" onClick={onOpen}>
+      <span className="home-tile-ico"><Icon name={icon} size={18} /></span>
+      <b>{title}</b>
+      {ready ? <Icon name="arrow" size={16} /> : <em>Bientôt disponible</em>}
+    </button>
   )
 }
 
