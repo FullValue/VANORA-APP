@@ -4888,9 +4888,11 @@ function Journal({
   const list = journal.filter((a) => category === "all" || a.category === category)
   return (
     <>
-      <Header onNavigate={go} />
-      <main className="journal-page">
+      <div className="journal-head">
+        <Header onNavigate={go} />
         <h1>Journal</h1>
+      </div>
+      <main className="journal-page">
         <div className="journal-tabs" role="tablist">
           {tabs.map((c) => (
             <button
