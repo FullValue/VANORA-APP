@@ -962,17 +962,17 @@ const carteCreateurs = () => {
   return cards
 }
 
-// Photo noir et blanc façon film muet : papier, grain, rayure, scintillement
+// Portrait en noir et blanc, sans effet de pellicule
 function FilmFrame({ src, crop }: { src: string; crop?: boolean }) {
   return (
     <span className={crop ? "film is-crop" : "film"}>
       <img src={src} alt="" loading="lazy" />
-      <i className="film-paper" />
-      <i className="film-grain" />
-      <i className="film-scratch" />
     </span>
   )
 }
+
+// Petite version du portrait, floutée une fois pour toutes : seule son opacité change ensuite
+const blurOf = (src: string) => src.replace(/([?&]width=)\d+/, "$1160")
 
 // Logo de la maison en version noire détourée (public/vanora/logos/mark), lisible sur le blanc
 const markOf = (logo: string) => logo.replace(/^\/vanora\/logos\/([^/]+)\.\w+$/, "/vanora/logos/mark/$1.png")
@@ -1012,23 +1012,28 @@ function Createurs({ openProduct }: { openProduct: OpenProduct }) {
   }, [])
   return (
     <div className="horizontal-list createur-list" ref={listRef}>
-      {carteCreateurs().map(({ maison, createur, handle }) => (
-        <article
-          className="createur-card"
-          key={maison.handle}
-          onClick={() => {
-            landOnPerfumerAt = Date.now()
-            openProduct(handle)
-          }}
-        >
-          <span className="createur-photo">
-            <FilmFrame src={createur.photo} crop={createur.crop} />
-            <i className="createur-veil" />
-            <img className="createur-mark" src={markOf(maison.logo!)} alt={maison.title} />
-          </span>
-          <b>{createur.name}</b>
-        </article>
-      ))}
+      <div className="createur-track">
+        {carteCreateurs().map(({ maison, createur, handle }) => (
+          <article
+            className="createur-card"
+            key={maison.handle}
+            onClick={() => {
+              landOnPerfumerAt = Date.now()
+              openProduct(handle)
+            }}
+          >
+            <span className="createur-photo">
+              <FilmFrame src={createur.photo} crop={createur.crop} />
+              <span className={createur.crop ? "createur-blur is-crop" : "createur-blur"}>
+                <img src={blurOf(createur.photo)} alt="" />
+              </span>
+              <i className="createur-veil" />
+              <img className="createur-mark" src={markOf(maison.logo!)} alt={maison.title} />
+            </span>
+            <b>{createur.name}</b>
+          </article>
+        ))}
+      </div>
     </div>
   )
 }
@@ -7532,41 +7537,49 @@ function useAutoCarousels() {
     const attach = (list: HTMLElement) => {
       attached.add(list)
       list.classList.add("is-auto")
-      let pos = list.scrollLeft
-      let expected = -1
+      const track = list.firstElementChild as HTMLElement | null
+      if (!track) return
+      // Décalage ajouté par l'animation, en plus du défilement du doigt
+      let offset = 0
+      let max = 0
       let dir = 1
+      let speed = 0
       let last = 0
       let holdUntil = performance.now() + 1800
       let holding = false
       let raf = 0
+      // Le décalage devient un vrai défilement : le doigt reprend exactement là où l'animation en est
+      const fold = () => {
+        speed = 0
+        if (!offset) return
+        const at = list.scrollLeft + offset
+        offset = 0
+        track.style.transform = ""
+        list.scrollLeft = at
+      }
       const tick = (t: number) => {
         raf = 0
         if (!list.isConnected) return
         const dt = last ? Math.min(t - last, 48) : 16
         last = t
-        const max = list.scrollWidth - list.clientWidth
-        if (!holding && t > holdUntil && max > 8 && !document.hidden) {
-          // Quelqu'un a fait défiler (ou l'inertie continue) : on repart de là où il s'est arrêté
-          if (expected >= 0 && Math.abs(list.scrollLeft - expected) > 2) {
-            pos = list.scrollLeft
-            holdUntil = t + IDLE
-          } else {
-            pos += (dir * SPEED * dt) / 1000
-            if (pos >= max) {
-              pos = max
-              dir = -1
-              holdUntil = t + 1400
-            } else if (pos <= 0) {
-              pos = 0
-              dir = 1
+        if (!holding && t > holdUntil && !document.hidden) {
+          if (!offset) max = list.scrollWidth - list.clientWidth
+          if (max > 8) {
+            const pos = list.scrollLeft + offset
+            // Départ progressif, et ralentissement à l'approche de chaque bout
+            const left = Math.max(dir > 0 ? max - pos : pos, 0)
+            const target = SPEED * Math.min(1, 0.08 + left / 60)
+            speed += (target - speed) * Math.min(1, dt / 500)
+            let next = pos + (dir * speed * dt) / 1000
+            if (next >= max || next <= 0) {
+              next = next >= max ? max : 0
+              dir = next === max ? -1 : 1
+              speed = 0
               holdUntil = t + 1400
             }
-            list.scrollLeft = pos
-            expected = list.scrollLeft
+            offset = next - list.scrollLeft
+            track.style.transform = `translate3d(${-offset}px, 0, 0)`
           }
-        } else if (holding || t <= holdUntil) {
-          pos = list.scrollLeft
-          expected = list.scrollLeft
         }
         raf = requestAnimationFrame(tick)
       }
@@ -7582,14 +7595,21 @@ function useAutoCarousels() {
       }
       const grab = () => {
         holding = true
+        fold()
       }
       const release = () => {
         holding = false
         holdUntil = performance.now() + IDLE
       }
       const wheel = () => {
+        fold()
         holdUntil = performance.now() + IDLE
       }
+      // Inertie après le doigt : on attend qu'elle soit finie
+      const scrolled = () => {
+        if (!offset) holdUntil = Math.max(holdUntil, performance.now() + 1400)
+      }
+      list.addEventListener("scroll", scrolled, { passive: true })
       list.addEventListener("touchstart", grab, { passive: true })
       list.addEventListener("pointerdown", grab)
       list.addEventListener("touchend", release)
@@ -7609,6 +7629,8 @@ function useAutoCarousels() {
         list.removeEventListener("pointerup", release)
         list.removeEventListener("pointercancel", release)
         list.removeEventListener("wheel", wheel)
+        list.removeEventListener("scroll", scrolled)
+        fold()
       })
     }
     let pending = 0
