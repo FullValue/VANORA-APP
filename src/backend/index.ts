@@ -1,5 +1,7 @@
 import { readCache, writeCache } from "../commerce/localCache"
 import { useSyncExternalStore } from "react"
+import { demoMode } from "../commerce/demoMode"
+import { demoAuth, demoFetch } from "../commerce/demo"
 import { createClient } from "@supabase/supabase-js"
 import { journal, type JournalArticle, type JournalBlock } from "../data/journal"
 
@@ -13,7 +15,12 @@ const anonKey: string | undefined = env.VITE_SUPABASE_ANON_KEY
 export const backendMode: "supabase" | "local" | "none" =
   url && anonKey ? "supabase" : env.DEV ? "local" : "none"
 export const supabase =
-  url && anonKey ? createClient(url, anonKey, { auth: { flowType: "pkce", detectSessionInUrl: false } }) : null
+  url && anonKey
+    ? createClient(url, anonKey, {
+        auth: { flowType: "pkce", detectSessionInUrl: false, ...(demoMode ? demoAuth : {}) },
+        ...(demoMode ? { global: { fetch: demoFetch } } : {}),
+      })
+    : null
 
 export type Experience = {
   id: string
@@ -511,7 +518,7 @@ export async function refreshContent() {
       coffretFormats: byPosition(coffretFormats),
     }
     // Gardé sur l'appareil : la prochaine ouverture affiche ces contenus sans attendre le réseau
-    if (backendMode !== "local") writeCache(CONTENT_CACHE, { content, articles: cachedArticles })
+    if (backendMode !== "local" && !demoMode) writeCache(CONTENT_CACHE, { content, articles: cachedArticles })
   } catch (error) {
     console.warn("Contenus Vanora indisponibles", error)
     content = { ...content, loaded: true }
@@ -987,7 +994,7 @@ export async function deleteNotification(id: string) {
 
 // Prévient dès qu'une notification arrive ; la base ne transmet que ce que le compte a le droit de lire
 export function watchNotifications(name: string, onChange: (row: NotificationRow) => void) {
-  if (!supabase) return () => undefined
+  if (!supabase || demoMode) return () => undefined
   const client = supabase
   const channel = client
     .channel(`notifications-${name}`)
@@ -1217,6 +1224,7 @@ export async function adminUpload(file: File): Promise<string> {
       reader.readAsDataURL(file)
     })
   }
+  if (demoMode) throw new Error("L’envoi de fichiers n’est pas disponible en démonstration.")
   const path = `${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.]+/g, "-")}`
   const { error } = await supabase!.storage.from("media").upload(path, file)
   if (error) throw new Error(error.message)

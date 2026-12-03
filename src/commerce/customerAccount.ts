@@ -32,6 +32,7 @@ import {
   type Loyalty,
   type MyBooking,
 } from "../backend"
+import { demoMode, exitDemo } from "./demoMode"
 import { syncCart } from "./cart"
 import { syncFavorites } from "./favorites"
 import {
@@ -545,6 +546,7 @@ export async function updateProfile(profile: CustomerProfile) {
 }
 
 export async function signOut() {
+  if (demoMode) return exitDemo()
   // Le téléphone peut changer de main : plus aucune commande ni réservation n'y reste
   safe.remove(GUESTS_KEY)
   safe.remove(GUEST_BOOKINGS_KEY)

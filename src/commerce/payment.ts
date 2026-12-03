@@ -3,13 +3,16 @@ import { Browser } from "@capacitor/browser"
 import { PaymentSheetEventsEnum, Stripe } from "@capacitor-community/stripe"
 import { invokeFunction } from "../backend"
 import type { CartEntry } from "./cart"
+import { demoMode } from "./demoMode"
+import { demoOrder } from "./demo"
+import { productByHandle } from "./liveCatalogue"
 
 // Paiement dans l'app : la fiche de paiement Stripe s'ouvre par-dessus l'écran.
 // Les montants sont calculés par le serveur, à partir des prix et livraisons Shopify.
 const publishableKey: string | undefined = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY
 const appleMerchantId: string | undefined = import.meta.env.VITE_APPLE_MERCHANT_ID
 
-export const inAppPayment = Capacitor.isNativePlatform() && Boolean(publishableKey)
+export const inAppPayment = demoMode || (Capacitor.isNativePlatform() && Boolean(publishableKey))
 
 export type ShippingAddress = {
   email: string
@@ -59,13 +62,44 @@ const toLines = (entries: CartEntry[]) =>
 
 export type FulfillmentMode = "delivery" | "pickup"
 
+// Démonstration : les vrais prix du catalogue, sans appel au serveur ni paiement
+const demoLines = (entries: CartEntry[]) =>
+  entries.flatMap((e) => {
+    const product = productByHandle.get(e.handle)
+    const variant = product?.variants.find((v) => v.label === e.variant)
+    if (!product || !variant) return []
+    return [{ title: `${product.brand} — ${product.name}`, quantity: e.quantity, price: variant.price }]
+  })
+const demoTotal = (entries: CartEntry[]) =>
+  Math.round(demoLines(entries).reduce((sum, l) => sum + l.price * l.quantity, 0) * 100) / 100
+
+function demoQuote(entries: CartEntry[], code: string, mode: FulfillmentMode, giftCode: string): Quote {
+  const total = demoTotal(entries)
+  return {
+    merchandiseBefore: total,
+    merchandise: total,
+    discount: 0,
+    discountCode: null,
+    discountRefused: Boolean(code),
+    promoDiscount: 0,
+    options: [
+      mode === "pickup"
+        ? { handle: "pickup", title: "Retrait en boutique", cost: 0, pickup: true }
+        : { handle: "demo", title: "Livraison (démonstration)", cost: 0 },
+    ],
+    giftCardBalanceCents: null,
+    giftCardRefused: Boolean(giftCode),
+  }
+}
+
 export function getQuote(
   entries: CartEntry[],
   address: ShippingAddress,
   discountCode: string,
   mode: FulfillmentMode,
   giftCardCode: string,
-) {
+): Promise<Quote> {
+  if (demoMode) return Promise.resolve(demoQuote(entries, discountCode, mode, giftCardCode))
   return invokeFunction<Quote>("checkout", {
     action: "quote",
     mode,
@@ -148,6 +182,14 @@ export async function payInApp(
   mode: FulfillmentMode,
   giftCardCode: string,
 ): Promise<string | null> {
+  if (demoMode) {
+    return demoOrder(
+      demoLines(entries).map(({ title, quantity }) => ({ title, quantity })),
+      Math.round(demoTotal(entries) * 100),
+      { title: mode === "pickup" ? "Retrait en boutique" : "Livraison", price: 0, pickup: mode === "pickup" },
+      address,
+    )
+  }
   const { clientSecret, checkoutId } = await invokeFunction<{
     clientSecret: string | null
     checkoutId: string

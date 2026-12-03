@@ -1995,3 +1995,13 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 
 /* Logo livré sur fond blanc : gravure qui ignore ce fond */
 .search-maisons img.is-paper { filter: url(#vanora-engraving-paper); }
+
+/* Mode démonstration : rappel discret, toujours visible */
+.demo-pill { position: fixed; left: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 70; padding: 9px 16px; min-height: 36px; border: 1px solid rgba(58,45,27,.14); border-radius: 999px; background: #f4ecdd; color: #3a2d1b; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.app:has(.product-page) .demo-pill { bottom: calc(150px + env(safe-area-inset-bottom)); }
+.app:has(.success-page) .demo-pill, .app.admin-mode .demo-pill { bottom: calc(16px + env(safe-area-inset-bottom)); }
+
+/* Commande sans photo : le texte prend toute la largeur */
+.account-order:not(:has(> img)) { grid-template-columns: 1fr; padding: 18px; }
+.order-row:not(:has(> img)) { grid-template-columns: 1fr auto; }
+.success-page .button { margin-top: 12px; }

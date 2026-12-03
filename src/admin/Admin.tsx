@@ -1,3 +1,4 @@
+import { demoMode } from "../commerce/demoMode"
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
@@ -2154,6 +2155,7 @@ function WalletStatus() {
     { apple: boolean; appleError: string | null; google: boolean; cards: number } | { error: string } | null
   >(null)
   useEffect(() => {
+    if (demoMode) return
     invokeFunction<{ apple: boolean; appleError: string | null; google: boolean; cards: number }>("wallet/status", {})
       .then(setState)
       .catch((e) => setState({ error: e instanceof Error ? e.message : "État indisponible." }))
@@ -2161,7 +2163,7 @@ function WalletStatus() {
   return (
     <div className="adm-panel adm-form">
       <h2>État des cartes</h2>
-      {!state && <p className="adm-intro">Vérification…</p>}
+      {!state && <p className="adm-intro">{demoMode ? "État réel masqué en démonstration." : "Vérification…"}</p>}
       {state && "error" in state && (
         <p className="adm-error">La fonction serveur « wallet » ne répond pas : {state.error}</p>
       )}

@@ -1,3 +1,4 @@
+import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   createContext,
   Fragment,
@@ -38,6 +39,7 @@ import {
 import {
   addLaunchAlert,
   adminSession,
+  backendMode,
   bookSlot,
   bookVipEvent,
   refreshContent,
@@ -3779,7 +3781,9 @@ function Cart({
               <p>
                 {shopifyConfigured
                   ? inAppPayment
-                    ? "Paiement sécurisé par Stripe. Code promo et carte cadeau à saisir à l’étape suivante."
+                    ? demoMode
+                      ? "Démonstration : le paiement est simulé, aucun montant n’est débité."
+                      : "Paiement sécurisé par Stripe. Code promo et carte cadeau à saisir à l’étape suivante."
                     : "Paiement sécurisé par Shopify. Code promo à saisir à l’étape suivante."
                   : "La boutique n’est pas encore connectée : aucune commande ne peut être passée."}
               </p>
@@ -4142,7 +4146,11 @@ function Paid({ go }: { go: (s: Screen) => void }) {
           <Icon name="check" size={30} />
         </div>
         <h1>Merci.</h1>
-        <p>Votre commande est enregistrée. Son suivi arrive dans vos notifications, et Stripe vous envoie le reçu par e-mail.</p>
+        <p>
+          {demoMode
+            ? "Commande simulée : aucun montant n’a été débité. Son suivi apparaît dans vos commandes."
+            : "Votre commande est enregistrée. Son suivi arrive dans vos notifications, et Stripe vous envoie le reçu par e-mail."}
+        </p>
         <Button variant="outline" onClick={() => go("orders")}>
           Suivre ma commande
         </Button>
@@ -6799,6 +6807,9 @@ function AuthScreen({ go }: { go: (s: Screen) => void }) {
           {mode === "login" && (
             <button onClick={() => switchMode("reset")}>Mot de passe oublié ?</button>
           )}
+          {backendMode === "supabase" && mode !== "reset" && (
+            <button onClick={enterDemo}>Essayer en démonstration</button>
+          )}
         </div>
       </main>
     </>
@@ -7804,6 +7815,11 @@ function App() {
         )}
         {!noNav.includes(screen) && (
           <BottomNav current={screen} onNavigate={go} />
+        )}
+        {demoMode && (
+          <button className="demo-pill" onClick={exitDemo}>
+            Démonstration · <u>Quitter</u>
+          </button>
         )}
         {liveNotification && screen !== "admin" && screen !== "notifications" && (
           <NotificationToast

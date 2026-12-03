@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core"
 import { Browser } from "@capacitor/browser"
 import { invokeFunction } from "../backend"
+import { demoMode } from "./demoMode"
 
 // Carte de fidélité dans le portefeuille du téléphone : Apple Wallet sur iPhone, Google Wallet sur Android.
 // La carte est fabriquée et signée par la fonction serveur « wallet », puis se met à jour toute seule.
@@ -37,6 +38,7 @@ export async function walletAvailable(): Promise<boolean> {
 
 // Renvoie true quand la carte est dans le portefeuille
 export async function addLoyaltyCardToWallet(): Promise<boolean> {
+  if (demoMode) throw new Error("En démonstration, la carte n’est pas ajoutée au portefeuille.")
   const links = await invokeFunction<{ apple?: string; google?: string }>("wallet/link", {
     google: walletKind === "google",
   })

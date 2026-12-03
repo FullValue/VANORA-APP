@@ -1,3 +1,5 @@
+// En premier : rend ses données à l'appareil avant que les autres modules ne les lisent
+import "./commerce/demoMode"
 import { Capacitor } from "@capacitor/core"
 import { StatusBar } from "@capacitor/status-bar"
 import React from "react"
