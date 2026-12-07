@@ -193,6 +193,8 @@ export type Settings = {
   coffret_image?: string | null
   coffret_shipping_price?: number | null
   onboarding_video?: string | null
+  home_carousel_autoplay?: boolean
+  home_carousel_seconds?: number | null
 }
 
 // Une fonction n'est coupée que si Vanora l'a décidé
@@ -255,6 +257,26 @@ export type FavorRequest = {
   replied_at: string | null
   created_at: string
 }
+// Carte du carrousel d'accueil : ouvre la Boutique avec ses filtres
+export type HomeCard = {
+  id: string
+  name: string
+  title: string
+  subtitle: string | null
+  image: string | null
+  text_position: "haut-gauche" | "haut-centre" | "centre" | "bas-gauche" | "bas-centre"
+  text_color: string
+  overlay: number
+  position: number
+  published: boolean
+  starts_at: string | null
+  ends_at: string | null
+  target: import("../commerce/shopTarget").ShopTarget
+}
+// Visible maintenant : active et dans sa période d'affichage
+export const cardLive = (c: HomeCard, now = new Date().toISOString()) =>
+  c.published && (!c.starts_at || c.starts_at <= now) && (!c.ends_at || c.ends_at > now)
+
 export type MaisonOverride = {
   handle: string
   hidden: boolean
@@ -325,6 +347,7 @@ export type TableName =
   | "stock_alerts"
   | "gift_card_movements"
   | "reward_redemptions"
+  | "home_cards"
 
 export type Row = Record<string, unknown> & { id?: string | number }
 
@@ -417,6 +440,7 @@ export type Content = {
   promotions: ProductPromotion[]
   visualOverrides: VisualOverride[]
   coffretFormats: CoffretFormat[]
+  homeCards: HomeCard[]
 }
 let content: Content = {
   loaded: false,
@@ -432,6 +456,7 @@ let content: Content = {
   promotions: [],
   visualOverrides: [],
   coffretFormats: [],
+  homeCards: [],
 }
 const listeners = new Set<() => void>()
 
@@ -476,7 +501,7 @@ export async function refreshContent() {
     return
   }
   try {
-    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats] =
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats, homeCards] =
       await Promise.all([
         publicTable<Settings>("settings", "id"),
         publicTable<Experience>("experiences"),
@@ -496,6 +521,7 @@ export async function refreshContent() {
         publicTable<ProductPromotion>("product_promotions", "handle").catch(() => []),
         publicTable<VisualOverride>("visual_overrides", "key").catch(() => []),
         publicTable<CoffretFormat>("coffret_formats").catch(() => []),
+        publicTable<HomeCard>("home_cards").catch(() => []),
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
@@ -516,6 +542,7 @@ export async function refreshContent() {
       promotions,
       visualOverrides,
       coffretFormats: byPosition(coffretFormats),
+      homeCards: byPosition(homeCards),
     }
     // Gardé sur l'appareil : la prochaine ouverture affiche ces contenus sans attendre le réseau
     if (backendMode !== "local" && !demoMode) writeCache(CONTENT_CACHE, { content, articles: cachedArticles })

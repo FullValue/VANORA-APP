@@ -1,5 +1,7 @@
 import { demoMode } from "../commerce/demoMode"
-import { useCallback, useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { HomeCarousel } from "../HomeCarousel"
+import { productsForTarget, targetIsEmpty, targetOptions, type ShopTarget } from "../commerce/shopTarget"
 import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
 import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
@@ -30,6 +32,10 @@ import {
   adminRemoveAdmin,
   adminTeam,
   adminRemove,
+  cardLive,
+  useContent,
+  type HomeCard,
+  type Settings,
   adminSave,
   adminSession,
   adminSetGiftCardStatus,
@@ -3247,7 +3253,7 @@ const menu: { title: string; tabs: string[] }[] = [
   { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
   { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Shopify"] },
   { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
-  { title: "Contenus", tabs: ["L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
+  { title: "Contenus", tabs: ["Carrousel d’accueil", "L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
   {
     title: "Réglages",
     tabs: ["Fonctions de l’app", "La boutique", "Coffret découverte", "Système de points", "Carte Wallet", "Vente de cartes", "Mondial Relay", "Équipe"],
@@ -3349,6 +3355,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Notifications" && <TeamNotifications feed={notifications} open={setTab} />}
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots open={setTab} />}
+        {tab === "Carrousel d’accueil" && <HomeCardsAdmin />}
         {tab === "Promotions" && <Promotions />}
         {tab === "Participants" && <Participants />}
         {tab === "Alertes de stock" && <StockAlerts />}
@@ -3368,5 +3375,553 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab && sections[tab] && <Collection key={tab} section={sections[tab]} />}
       </main>
     </div>
+  )
+}
+
+// --- Carrousel d'accueil : cartes administrables, chacune ouvre la Boutique avec ses filtres
+const cardPositions = [
+  { value: "bas-gauche", label: "En bas à gauche" },
+  { value: "bas-centre", label: "En bas, centré" },
+  { value: "centre", label: "Au centre" },
+  { value: "haut-gauche", label: "En haut à gauche" },
+  { value: "haut-centre", label: "En haut, centré" },
+]
+const cardColors = [
+  { value: "#ffffff", label: "Blanc" },
+  { value: "#f4ecdd", label: "Ivoire" },
+  { value: "#2b241d", label: "Encre" },
+]
+const blankCard: Partial<HomeCard> = {
+  name: "",
+  title: "",
+  subtitle: null,
+  image: null,
+  text_position: "bas-gauche",
+  text_color: "#ffffff",
+  overlay: 45,
+  published: false,
+  starts_at: null,
+  ends_at: null,
+  target: {},
+}
+
+const cardStatus = (c: HomeCard) => {
+  const now = new Date().toISOString()
+  if (!c.published) return { label: "Inactive", on: false }
+  if (c.starts_at && c.starts_at > now) return { label: `Dès le ${shortDate(c.starts_at)}`, on: false }
+  if (c.ends_at && c.ends_at <= now) return { label: "Terminée", on: false }
+  if (productsForTarget(c.target ?? {}).length === 0) return { label: "Masquée", on: false }
+  return { label: c.ends_at ? `Jusqu’au ${shortDate(c.ends_at)}` : "Visible", on: true }
+}
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+
+function HomeCardsAdmin() {
+  const { rows, error, reload } = useRows<HomeCard>("home_cards")
+  const { settings } = useContent()
+  const [order, setOrder] = useState<HomeCard[]>([])
+  const [editing, setEditing] = useState<Partial<HomeCard> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [fail, setFail] = useState<string | null>(null)
+  const [showPreview, setShowPreview] = useState(false)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (rows) setOrder([...rows].sort((a, b) => a.position - b.position))
+  }, [rows])
+
+  const run = async (action: () => Promise<void>, done?: string) => {
+    setBusy(true)
+    setFail(null)
+    setMessage(null)
+    try {
+      await action()
+      await reload()
+      if (done) setMessage(done)
+    } catch (err) {
+      setFail(err instanceof Error ? err.message : "L’enregistrement a échoué.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Glisser-déposer au doigt : la poignée suit le doigt, l'ordre s'enregistre au lâcher
+  const onMove = (e: React.PointerEvent) => {
+    if (!dragging || !list.current) return
+    const items = [...list.current.querySelectorAll<HTMLElement>("[data-card]")]
+    const others = items.filter((el) => el.dataset.card !== dragging)
+    const target = others.filter((el) => {
+      const r = el.getBoundingClientRect()
+      return r.top + r.height / 2 < e.clientY
+    }).length
+    setOrder((current) => {
+      const moving = current.find((c) => c.id === dragging)
+      if (!moving) return current
+      const rest = current.filter((c) => c.id !== dragging)
+      const next = [...rest.slice(0, target), moving, ...rest.slice(target)]
+      return next.every((c, i) => c.id === current[i].id) ? current : next
+    })
+  }
+  const onDrop = () => {
+    if (!dragging) return
+    setDragging(null)
+    const changed = order.filter((c, i) => c.position !== i)
+    if (changed.length === 0) return
+    void run(async () => {
+      for (const c of changed) await adminSave("home_cards", { id: c.id, position: order.indexOf(c) })
+    }, "Nouvel ordre enregistré.")
+  }
+
+  if (editing) {
+    return (
+      <CardEditor
+        initial={editing}
+        onCancel={() => setEditing(null)}
+        onSave={async (row) => {
+          await adminSave("home_cards", row)
+          await reload()
+          setEditing(null)
+          setMessage("Carte enregistrée.")
+        }}
+        onDelete={
+          editing.id
+            ? async () => {
+                await adminRemove("home_cards", String(editing.id))
+                await reload()
+                setEditing(null)
+                setMessage("Carte supprimée.")
+              }
+            : undefined
+        }
+      />
+    )
+  }
+
+  const live = order.filter((c) => cardLive(c) && productsForTarget(c.target ?? {}).length > 0)
+  return (
+    <>
+      <div className="adm-head">
+        <p>
+          Les cartes en tête de l’accueil. Chacune ouvre la Boutique avec ses filtres. Glissez la poignée ⠿ pour
+          changer l’ordre.
+        </p>
+        <button className="adm-primary" onClick={() => setEditing({ ...blankCard, position: order.length })}>
+          Ajouter une carte
+        </button>
+      </div>
+      {error && <p className="adm-error">{error}</p>}
+      {fail && <p className="adm-error">{fail}</p>}
+      {message && <p className="adm-ok">{message}</p>}
+      <div className="adm-panel adm-list hca-list" ref={list} onPointerMove={onMove} onPointerUp={onDrop} onPointerCancel={onDrop}>
+        {rows?.length === 0 && (
+          <p className="adm-empty">Aucune carte : la section est masquée sur l’accueil.</p>
+        )}
+        {order.map((card) => {
+          const status = cardStatus(card)
+          return (
+            <div key={card.id} data-card={card.id} className={dragging === card.id ? "hca-row is-dragging" : "hca-row"}>
+              <span
+                className="hca-handle"
+                aria-label={`Déplacer ${card.title}`}
+                onPointerDown={(e) => {
+                  e.currentTarget.releasePointerCapture?.(e.pointerId)
+                  setDragging(card.id)
+                }}
+              >
+                ⠿
+              </span>
+              <button className="hca-main" onClick={() => setEditing(card)}>
+                {card.image ? <img src={card.image} alt="" /> : <i />}
+                <span>
+                  <b>{card.title}</b>
+                  <small>
+                    {card.name && card.name !== card.title ? `${card.name} · ` : ""}
+                    {productsForTarget(card.target ?? {}).length > 0
+                      ? `${productsForTarget(card.target ?? {}).length} produits`
+                      : "Aucun produit pour l’instant : masquée sur l’accueil"}
+                  </small>
+                </span>
+              </button>
+              <button
+                className={status.on ? "hca-status is-on" : "hca-status"}
+                disabled={busy}
+                aria-label={card.published ? "Désactiver la carte" : "Activer la carte"}
+                onClick={() =>
+                  void run(
+                    () => adminSave("home_cards", { id: card.id, published: !card.published }),
+                    card.published ? "Carte désactivée." : "Carte activée.",
+                  )
+                }
+              >
+                {status.label}
+              </button>
+              <div className="hca-more">
+                <button
+                  className="adm-link"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const { id: _id, ...copy } = card as HomeCard & { created_at?: string }
+                      delete (copy as { created_at?: string }).created_at
+                      await adminSave("home_cards", {
+                        ...copy,
+                        name: `${card.name || card.title} (copie)`,
+                        published: false,
+                        position: order.length,
+                      })
+                    }, "Carte dupliquée, inactive pour l’instant.")
+                  }
+                >
+                  Dupliquer
+                </button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      <section className="adm-panel adm-form">
+        <h2>Défilement</h2>
+        <CarouselTiming settings={settings} onSaved={() => setMessage("Réglages du défilement enregistrés.")} />
+      </section>
+
+      <section className="adm-panel">
+        <div className="hca-preview-head">
+          <h2>Aperçu de l’accueil</h2>
+          <button className="adm-secondary" onClick={() => setShowPreview((v) => !v)}>
+            {showPreview ? "Masquer" : "Afficher"}
+          </button>
+        </div>
+        {showPreview &&
+          (live.length > 0 ? (
+            <>
+              <p className="adm-intro">
+                {live.length} carte{live.length > 1 ? "s" : ""} visible{live.length > 1 ? "s" : ""} maintenant, dans cet
+                ordre.
+              </p>
+              <HomeCarousel
+                preview
+                cards={live}
+                autoplay={settings.home_carousel_autoplay !== false}
+                seconds={Number(settings.home_carousel_seconds ?? 5)}
+                onOpen={() => undefined}
+              />
+            </>
+          ) : (
+            <p className="adm-empty">Aucune carte visible maintenant : la section est masquée sur l’accueil.</p>
+          ))}
+      </section>
+    </>
+  )
+}
+
+function CarouselTiming({ settings, onSaved }: { settings: Partial<Settings>; onSaved: () => void }) {
+  const [autoplay, setAutoplay] = useState(settings.home_carousel_autoplay !== false)
+  const [seconds, setSeconds] = useState(Number(settings.home_carousel_seconds ?? 5))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <>
+      <label className="adm-check">
+        <input type="checkbox" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
+        Défilement automatique
+      </label>
+      <label className="adm-field">
+        <span>Durée d’affichage de chaque carte : {seconds} s</span>
+        <input
+          type="range"
+          min={3}
+          max={10}
+          step={1}
+          value={seconds}
+          disabled={!autoplay}
+          onChange={(e) => setSeconds(Number(e.target.value))}
+        />
+        <small>Le défilement s’arrête quelques secondes quand le client touche le carrousel.</small>
+      </label>
+      {error && <p className="adm-error">{error}</p>}
+      <div className="adm-actions">
+        <button
+          className="adm-primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setError(null)
+            try {
+              await adminSave("settings", { id: 1, home_carousel_autoplay: autoplay, home_carousel_seconds: seconds })
+              onSaved()
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "L’enregistrement a échoué.")
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          Enregistrer
+        </button>
+      </div>
+    </>
+  )
+}
+
+// Choix multiple dans une liste du catalogue, avec recherche
+function MultiPick({
+  label,
+  options,
+  value,
+  onChange,
+  empty,
+}: {
+  label: string
+  options: { value: string; label: string }[]
+  value: string[]
+  onChange: (next: string[]) => void
+  empty?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState("")
+  const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  const shown = options.filter((o) => fold(o.label).includes(fold(search)))
+  const labelOf = (v: string) => options.find((o) => o.value === v)?.label ?? v
+  return (
+    <div className="adm-field hca-pick">
+      <span>{label}</span>
+      <div className="hca-chosen">
+        {value.map((v) => (
+          <button key={v} type="button" onClick={() => onChange(value.filter((x) => x !== v))}>
+            {labelOf(v)} <span aria-hidden="true">×</span>
+          </button>
+        ))}
+        <button type="button" className="hca-add" onClick={() => setOpen((o) => !o)}>
+          {open ? "Fermer" : value.length ? "Modifier" : "Choisir"}
+        </button>
+      </div>
+      {open &&
+        (options.length === 0 ? (
+          <small>{empty ?? "Rien à choisir dans le catalogue."}</small>
+        ) : (
+          <div className="hca-options">
+            {options.length > 8 && (
+              <input placeholder="Rechercher…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            )}
+            <div>
+              {shown.map((o) => (
+                <label key={o.value} className="adm-check">
+                  <input
+                    type="checkbox"
+                    checked={value.includes(o.value)}
+                    onChange={(e) =>
+                      onChange(e.target.checked ? [...value, o.value] : value.filter((x) => x !== o.value))
+                    }
+                  />
+                  {o.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+    </div>
+  )
+}
+
+function CardEditor({
+  initial,
+  onSave,
+  onCancel,
+  onDelete,
+}: {
+  initial: Partial<HomeCard>
+  onSave: (row: Row) => Promise<void>
+  onCancel: () => void
+  onDelete?: () => Promise<void>
+}) {
+  useCatalogueVersion()
+  const [row, setRow] = useState<Partial<HomeCard>>(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const set = <K extends keyof HomeCard>(key: K, value: HomeCard[K] | null) => setRow((r) => ({ ...r, [key]: value }))
+  const target: ShopTarget = row.target ?? {}
+  const setTarget = (next: ShopTarget) => set("target", next)
+  const options = useMemo(() => targetOptions(), [])
+  const count = productsForTarget(target).length
+  const toOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }))
+  const field = (key: keyof HomeCard, label: string, type?: Field["type"], help?: string, required?: boolean) => (
+    <FieldInput
+      field={{ key, label, type, help, required }}
+      value={row[key]}
+      onChange={(value) => setRow((r) => ({ ...r, [key]: value }))}
+    />
+  )
+  return (
+    <form
+      className="adm-form hca-editor"
+      onSubmit={async (e: FormEvent) => {
+        e.preventDefault()
+        if (!row.title?.trim()) return setError("Indiquez un titre.")
+        if (row.starts_at && row.ends_at && row.ends_at <= row.starts_at) {
+          return setError("La fin d’affichage doit venir après le début.")
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          const clean = { ...row } as Row
+          delete clean.created_at
+          await onSave({ ...clean, name: row.name?.trim() || row.title.trim(), title: row.title.trim() })
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "L’enregistrement a échoué.")
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <div className="adm-panel hca-live">
+        <small>Aperçu</small>
+        <HomeCarousel
+          preview
+          cards={[{ ...(blankCard as HomeCard), ...row, id: "apercu", title: row.title || "Titre de la carte" } as HomeCard]}
+          onOpen={() => undefined}
+        />
+        <small>{count} produit{count > 1 ? "s" : ""} dans la Boutique avec ces filtres.</small>
+      </div>
+
+      <section className="adm-panel adm-form">
+        <h2>Contenu</h2>
+        {field("name", "Nom interne", "text", "Visible uniquement dans l’administration.")}
+        {field("title", "Titre affiché", "text", undefined, true)}
+        {field("subtitle", "Sous-titre (facultatif)")}
+        {field("image", "Image de fond", "image", "Format portrait conseillé, au moins 1000 px de large.")}
+      </section>
+
+      <section className="adm-panel adm-form">
+        <h2>Mise en forme</h2>
+        <FieldInput
+          field={{ key: "text_position", label: "Position du texte", type: "select", required: true, options: cardPositions }}
+          value={row.text_position}
+          onChange={(v) => set("text_position", v as HomeCard["text_position"])}
+        />
+        <div className="adm-field">
+          <span>Couleur du texte</span>
+          <div className="hca-colors">
+            {cardColors.map((c) => (
+              <button
+                key={c.value}
+                type="button"
+                className={row.text_color === c.value ? "is-on" : ""}
+                onClick={() => set("text_color", c.value)}
+              >
+                <i style={{ background: c.value }} /> {c.label}
+              </button>
+            ))}
+            <label>
+              <input type="color" value={row.text_color ?? "#ffffff"} onChange={(e) => set("text_color", e.target.value)} />
+              Autre
+            </label>
+          </div>
+        </div>
+        <label className="adm-field">
+          <span>Dégradé sous le texte : {row.overlay ?? 45} %</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={row.overlay ?? 45}
+            onChange={(e) => set("overlay", Number(e.target.value))}
+          />
+        </label>
+      </section>
+
+      <section className="adm-panel adm-form">
+        <h2>Destination dans la Boutique</h2>
+        <p className="adm-intro">
+          Sans filtre, la carte ouvre tout le catalogue. Dans une même liste, un produit doit correspondre à l’un des
+          choix ; entre les listes, à tous.
+        </p>
+        <label className="adm-check">
+          <input type="checkbox" checked={Boolean(target.promo)} onChange={(e) => setTarget({ ...target, promo: e.target.checked })} />
+          Produits en promotion
+        </label>
+        <label className="adm-check">
+          <input type="checkbox" checked={Boolean(target.news)} onChange={(e) => setTarget({ ...target, news: e.target.checked })} />
+          Nouveautés (collection Shopify « Nouveautés »)
+        </label>
+        <MultiPick
+          label="Collections"
+          options={options.collections}
+          value={target.collections ?? []}
+          onChange={(v) => setTarget({ ...target, collections: v })}
+        />
+        <MultiPick
+          label="Catégories (type de produit)"
+          options={toOptions(options.types)}
+          value={target.types ?? []}
+          onChange={(v) => setTarget({ ...target, types: v })}
+        />
+        <MultiPick
+          label="Marques"
+          options={toOptions(options.brands)}
+          value={target.brands ?? []}
+          onChange={(v) => setTarget({ ...target, brands: v })}
+        />
+        <MultiPick
+          label="Tags Shopify"
+          options={toOptions(options.tags)}
+          value={target.tags ?? []}
+          onChange={(v) => setTarget({ ...target, tags: v })}
+          empty="Aucun tag n’est encore renseigné sur les produits dans Shopify."
+        />
+        {!targetIsEmpty(target) && (
+          <button type="button" className="adm-link" onClick={() => setTarget({})}>
+            Retirer tous les filtres (tout le catalogue)
+          </button>
+        )}
+      </section>
+
+      <section className="adm-panel adm-form">
+        <h2>Publication</h2>
+        <FieldInput
+          field={{ key: "published", label: "Carte active", type: "bool" }}
+          value={row.published}
+          onChange={(v) => set("published", Boolean(v))}
+        />
+        {field("starts_at", "Début d’affichage (facultatif)", "datetime")}
+        {field("ends_at", "Fin d’affichage (facultatif)", "datetime", "Pratique pour une opération commerciale.")}
+        {field("position", "Position dans le carrousel", "number", "0 en premier. Vous pouvez aussi glisser les cartes dans la liste.")}
+      </section>
+
+      {error && (
+        <p className="adm-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="adm-actions">
+        <button className="adm-primary" disabled={busy}>
+          {busy ? "Enregistrement…" : "Enregistrer"}
+        </button>
+        <button type="button" className="adm-secondary" onClick={onCancel}>
+          Annuler
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            className="adm-danger"
+            disabled={busy}
+            onClick={async () => {
+              if (!window.confirm("Supprimer définitivement cette carte ?")) return
+              setBusy(true)
+              try {
+                await onDelete()
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "La suppression a échoué.")
+                setBusy(false)
+              }
+            }}
+          >
+            Supprimer
+          </button>
+        )}
+      </div>
+    </form>
   )
 }

@@ -1,3 +1,5 @@
+import { HomeCarousel } from "./HomeCarousel"
+import { productsForTarget, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   createContext,
@@ -39,6 +41,8 @@ import {
 import {
   addLaunchAlert,
   adminSession,
+  cardLive,
+  type HomeCard,
   backendMode,
   bookSlot,
   bookVipEvent,
@@ -221,15 +225,11 @@ function toCard(p: CatalogueProduct) {
 
 type NavItem = { screen: Screen; label: string }
 // Toujours deux onglets de chaque côté du Conseiller, pour qu'il reste au centre de la barre.
-// Quatrième onglet : le Journal quand Vanora en publie, sinon la carte membre, sinon les favoris.
-const navItemsFor = (settings: Pick<Settings, "feature_journal" | "loyalty_enabled">): NavItem[] => [
+// Le Journal reste dans la barre, même avant ses premiers articles (il s'annonce alors « Bientôt disponible »).
+const navItemsFor = (_settings: Pick<Settings, "feature_journal" | "loyalty_enabled">): NavItem[] => [
   { screen: "home", label: "Accueil" },
   { screen: "shop", label: "Boutique" },
-  journalOn(settings)
-    ? { screen: "journal", label: "Journal" }
-    : settings.loyalty_enabled
-      ? { screen: "loyalty", label: "Ma carte" }
-      : { screen: "favorites", label: "Favoris" },
+  { screen: "journal", label: "Journal" },
   { screen: "account", label: "Mon compte" },
 ]
 
@@ -260,6 +260,8 @@ const shopCategories = [
 ]
 
 type OpenProduct = (handle: string) => void
+// Boutique ouverte depuis une carte du carrousel : son titre et ses filtres
+export type ShopPreset = { title: string; target: ShopTarget }
 
 function Icon({ name, size = 20 }: { name: IconName, size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -682,13 +684,13 @@ function BottomNav({
   const items = navItemsFor(settings)
   const active = items.some((item) => item.screen === current)
     ? current
-    : current === "product"
+    : current === "product" || current === "cart" || current === "discovery"
       ? "shop"
       : current === "booking" || current === "booking-confirmed"
         ? "experiences"
         : current === "launch" || current === "article"
           ? "journal"
-          : ["loyalty", "vip", "gift", "notifications", "preferences"].includes(
+          : ["loyalty", "vip", "gift", "notifications", "preferences", "orders", "order", "profile", "auth", "contact", "bookings", "favorites"].includes(
                 current,
               )
             ? "account"
@@ -1306,16 +1308,18 @@ function Home({
   go,
   openProduct,
   openCollection,
-  openArticle,
+  openPreset,
 }: {
   go: (s: Screen) => void
   openProduct: OpenProduct
   openCollection: (handle: string) => void
-  openArticle: (id: string) => void
+  openPreset: (preset: ShopPreset) => void
 }) {
   const { unread } = useFeed()
   const { customerName, customer, loyalty, vip } = useOrders()
-  const { settings, experiences, launches, rewards, coffretFormats, vipEvents } = useContent()
+  const { settings, experiences, launches, rewards, coffretFormats, vipEvents, homeCards } = useContent()
+  // Une carte dont les filtres ne trouvent aucun produit (par exemple aucune promotion en cours) attend son heure
+  const liveCards = homeCards.filter((c) => cardLive(c) && productsForTarget(c.target ?? {}).length > 0)
   const { count: cartCount } = useCart()
   const openSearch = useContext(SearchContext)
   // Chaque univers reste visible ; tant que Vanora ne l'a pas activé dans l'admin, il annonce sa venue
@@ -1416,22 +1420,16 @@ function Home({
             )}
           </div>
         </section>
-        <section className="section">
-          <SectionTitle
-            title={settings.home_collection_title?.trim() || "Nouveautés"}
-            action="Tout voir"
-            onAction={() => go("shop")}
-          />
-          <div className="horizontal-list">
-            {featuredProducts(settings.home_collection).map((p) => (
-              <ProductCard
-                key={p.handle}
-                product={p}
-                onClick={() => openProduct(p.handle)}
-              />
-            ))}
-          </div>
-        </section>
+        {liveCards.length > 0 && (
+          <section className="home-carousel" aria-label="À la une">
+            <HomeCarousel
+              cards={liveCards}
+              autoplay={settings.home_carousel_autoplay !== false}
+              seconds={Number(settings.home_carousel_seconds ?? 5)}
+              onOpen={(card) => openPreset({ title: card.title, target: card.target ?? {} })}
+            />
+          </section>
+        )}
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
           <section className="section home-promos">
             <SectionTitle title={settings.home_promo_title?.trim() || "Promotions"} />
@@ -1559,26 +1557,6 @@ function Home({
             onOpen={openOr(vipOn, "vip", "Cercle VIP")}
           />
         </section>
-        {journalOn(settings) ? (
-        <section className="section home-journal">
-          <SectionTitle
-            title={settings.home_journal_title?.trim() || "Le Journal"}
-            action="Tout lire"
-            onAction={() => go("journal")}
-          />
-          <div className="journal-flow">
-            <JournalLead article={journal[0]} onOpen={openArticle} />
-            {journal.slice(1, 4).map((a) => (
-              <JournalRow key={a.id} article={a} onOpen={openArticle} />
-            ))}
-          </div>
-        </section>
-        ) : (
-          <section className="section">
-            <SectionTitle title={settings.home_journal_title?.trim() || "Le Journal"} />
-            <SoonCard icon="journal" title="Matières, savoir-faire et coulisses" onOpen={() => setSoon("Journal")} />
-          </section>
-        )}
         {soon && (
           <p className="pdp-toast" role="status" key={soon}>
             {soon} · Bientôt disponible
@@ -2059,16 +2037,20 @@ function Shop({
   collection,
   setCollection,
   query,
+  preset,
+  setPreset,
 }: {
   go: (s: Screen) => void
   openProduct: OpenProduct
   collection: string
   setCollection: (handle: string) => void
   query: string
+  preset: ShopPreset | null
+  setPreset: (preset: ShopPreset | null) => void
 }) {
   const openSearch = useContext(SearchContext)
   const [filter, setFilter] = useState(false)
-  const memoryKey = query ? `q:${query}` : `c:${collection}`
+  const memoryKey = preset ? `p:${JSON.stringify(preset)}` : query ? `q:${query}` : `c:${collection}`
   const [memory] = useState(() => (shopMemory?.key === memoryKey ? shopMemory : null))
   const [limit, setLimit] = useState(memory?.limit ?? 24)
   const [family, setFamily] = useState(memory?.family ?? "")
@@ -2081,7 +2063,7 @@ function Shop({
   useEffect(() => {
     shopMemory = { key: memoryKey, limit, family, brand, maxPrice, inStock, sort, concentration, size }
   })
-  const unfiltered = query ? searchProducts(query) : productsIn(collection)
+  const unfiltered = preset ? productsForTarget(preset.target) : query ? searchProducts(query) : productsIn(collection)
   const familyOf = (p: CatalogueProduct) => p.family?.split(" ")[0] ?? ""
   const familyOptions = [...new Set(unfiltered.map(familyOf).filter(Boolean))].sort()
   const brandOptions = [...new Set(unfiltered.map((p) => p.brand).filter(Boolean))].sort()
@@ -2113,17 +2095,17 @@ function Shop({
     setSize("")
   }
   const { experiences, settings: shopSettings, coffretFormats: shopFormats } = useContent()
-  const inserts = (query || filtersActive ? [] : shopInserts(collection, list)).filter(
+  const inserts = (query || preset || filtersActive ? [] : shopInserts(collection, list)).filter(
     (i) =>
       (i.kind !== "gift" || giftAmounts(shopSettings).length > 0) &&
       (i.kind !== "kit" || boxAvailable(shopSettings, shopFormats)) &&
       (i.kind !== "experience" || (experiences.length > 0 && isOn(shopSettings.feature_experiences))),
   )
-  const current = query
+  const current = query || preset
     ? undefined
     : catalogue.collections.find((c) => c.handle === collection)
   const categories =
-    query || shopCategories.some((c) => c.handle === collection)
+    query || preset || shopCategories.some((c) => c.handle === collection)
       ? shopCategories
       : [{ handle: collection, label: current?.title ?? "" }, ...shopCategories]
   // Choisir une catégorie quitte le mode recherche (setCollection remet la recherche à zéro)
@@ -2136,9 +2118,11 @@ function Shop({
       <Header onNavigate={go} />
       <main className="page">
         <div className="page-intro">
-          <h1>{query ? `« ${query} »` : (current?.title ?? "La boutique")}</h1>
+          <h1>{preset ? preset.title : query ? `« ${query} »` : (current?.title ?? "La boutique")}</h1>
           <p>
-            {query
+            {preset
+              ? `${list.length} référence${list.length > 1 ? "s" : ""} sélectionnée${list.length > 1 ? "s" : ""} pour vous.`
+              : query
               ? `${list.length} parfum${list.length > 1 ? "s" : ""} correspond${
                   list.length > 1 ? "ent" : ""
                 } à votre recherche.`
@@ -2146,6 +2130,24 @@ function Shop({
                 "Des fragrances choisies pour leur écriture, leur matière et leur émotion."}
           </p>
         </div>
+        {preset && (
+          <div className="preset-chips">
+            {targetChips(preset.target).map((chip) => (
+              <button
+                key={chip.label}
+                aria-label={`Retirer le filtre ${chip.label}`}
+                onClick={() =>
+                  setPreset(targetIsEmpty(chip.without) ? null : { ...preset, target: chip.without })
+                }
+              >
+                {chip.label} <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            <button className="preset-clear" onClick={() => setPreset(null)}>
+              Tout effacer
+            </button>
+          </div>
+        )}
         <div className="category-row">
           {query && (
             <button
@@ -2158,7 +2160,7 @@ function Shop({
           {categories.map((c) => (
             <button
               className={
-                !query && c.handle === collection
+                !query && !preset && c.handle === collection
                   ? "category active"
                   : "category"
               }
@@ -4885,12 +4887,16 @@ function Journal({
   openArticle: (id: string) => void
 }) {
   const [category, setCategory] = useState<JournalCategory | "all">("all")
-  if (journal.length === 0) {
+  const { settings } = useContent()
+  if (journal.length === 0 || !journalOn(settings)) {
     return (
       <>
-        <Header onNavigate={go} />
-        <main className="page">
-          <p className="orders-message">Le Journal arrive bientôt.</p>
+        <div className="journal-head">
+          <Header onNavigate={go} />
+          <h1>Journal</h1>
+        </div>
+        <main className="journal-page">
+          <SoonCard icon="journal" title="Matières, savoir-faire et coulisses" onOpen={() => undefined} />
         </main>
       </>
     )
@@ -7370,6 +7376,7 @@ type NavState = {
   query: string
   experienceId: string | null
   orderId: string | null
+  preset: ShopPreset | null
 }
 // Onglets de la barre du bas : y aller remet le fil d'Ariane à zéro
 const ROOT_SCREENS: Screen[] = ["home", "shop", "journal", "account"]
@@ -7587,11 +7594,12 @@ function App() {
   const [collection, setCollection] = useState("nouveautes")
   const [articleId, setArticleId] = useState(() => journal[0]?.id ?? "")
   const [query, setQuery] = useState("")
+  const [preset, setPreset] = useState<ShopPreset | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
 
   // --- Navigation : chaque écran quitté est retenu avec sa position de défilement,
   // pour que « retour » ramène exactement là d'où l'on vient.
-  const nav: NavState = { screen, productHandle, articleId, collection, query, experienceId, orderId }
+  const nav: NavState = { screen, productHandle, articleId, collection, query, experienceId, orderId, preset }
   const navRef = useRef(nav)
   navRef.current = nav
   const trail = useRef<(NavState & { scrollY: number })[]>([])
@@ -7604,6 +7612,7 @@ function App() {
     if (next.query !== undefined) setQuery(next.query)
     if (next.experienceId !== undefined) setExperienceId(next.experienceId)
     if (next.orderId !== undefined) setOrderId(next.orderId)
+    if (next.preset !== undefined) setPreset(next.preset)
   }
   const travel = (next: Partial<NavState> & { screen: Screen }) => {
     const from = navRef.current
@@ -7663,9 +7672,11 @@ function App() {
   const chooseCollection = (handle: string) => {
     setCollection(handle)
     setQuery("")
+    setPreset(null)
   }
-  const submitSearch = (q: string) => travel({ screen: "shop", query: q })
-  const openCollection = (handle: string) => travel({ screen: "shop", collection: handle, query: "" })
+  const submitSearch = (q: string) => travel({ screen: "shop", query: q, preset: null })
+  const openCollection = (handle: string) => travel({ screen: "shop", collection: handle, query: "", preset: null })
+  const openPreset = (next: ShopPreset) => travel({ screen: "shop", query: "", preset: next })
 
   // Bouton retour d'Android : ferme ce qui est ouvert, revient en arrière, puis quitte depuis l'accueil
   const hardwareBack = useRef(() => {})
@@ -7698,7 +7709,7 @@ function App() {
         go={go}
         openProduct={openProduct}
         openCollection={openCollection}
-        openArticle={openArticle}
+        openPreset={openPreset}
       />
     ),
     shop: (
@@ -7708,6 +7719,8 @@ function App() {
         collection={collection}
         setCollection={chooseCollection}
         query={query}
+        preset={preset}
+        setPreset={setPreset}
       />
     ),
     product: (
@@ -7774,34 +7787,13 @@ function App() {
       />
     ),
   }
-  const noNav: Screen[] = [
-    "onboarding",
-    "article",
-    "cart",
-    "payment",
-    "paid",
-    "orders",
-    "order",
-    "booking",
-    "booking-confirmed",
-    "product",
-    "contact",
-    "auth",
-    "profile",
-    "bookings",
-    "launch",
-    "vip",
-    "gift",
-    "discovery",
-    "ai",
-    "notifications",
-    "preferences",
-    "admin",
-  ]
+  // La barre du bas reste sur toutes les pages, sauf l'accueil de premier lancement, l'administration
+  // et le paiement sécurisé, qui garde tout l'écran jusqu'à la fin
+  const noNav: Screen[] = ["onboarding", "payment", "admin"]
   return (
     <SearchContext.Provider value={() => setSearchOpen(true)}>
       <NavContext.Provider value={goBack}>
-      <div className={screen === "admin" ? "app admin-mode" : "app"}>
+      <div className={screen === "admin" ? "app admin-mode" : noNav.includes(screen) ? "app" : "app has-nav"}>
         <StoneFilters />
         {passwordRecovery ? (
           <>

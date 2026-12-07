@@ -6,7 +6,7 @@ import { productByHandle } from "./liveCatalogue"
 type Row = Record<string, any>
 const PUBLIC_TABLES = new Set([
   "settings", "experiences", "launches", "vip_events", "announcements", "rewards", "articles",
-  "product_overrides", "maison_overrides", "product_promotions", "visual_overrides", "coffret_formats",
+  "product_overrides", "maison_overrides", "product_promotions", "visual_overrides", "coffret_formats", "home_cards",
 ])
 const USER = "00000000-0000-4000-8000-000000000001"
 const EMAIL = "demo@example.com"
