@@ -1,7 +1,7 @@
 import { demoMode } from "../commerce/demoMode"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { HomeCarousel } from "../HomeCarousel"
-import { productsForTarget, targetIsEmpty, targetOptions, type ShopTarget } from "../commerce/shopTarget"
+import { FAMILIES, productsForTarget, targetIsEmpty, targetOptions, type ShopTarget } from "../commerce/shopTarget"
 import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
 import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
@@ -3857,6 +3857,12 @@ function CardEditor({
           options={toOptions(options.types)}
           value={target.types ?? []}
           onChange={(v) => setTarget({ ...target, types: v })}
+        />
+        <MultiPick
+          label="Familles olfactives"
+          options={toOptions(FAMILIES.map((f) => f.label))}
+          value={target.families ?? []}
+          onChange={(v) => setTarget({ ...target, families: v })}
         />
         <MultiPick
           label="Marques"

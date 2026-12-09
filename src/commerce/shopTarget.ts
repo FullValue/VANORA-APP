@@ -8,6 +8,8 @@ export type ShopTarget = {
   collections?: string[]
   brands?: string[]
   tags?: string[]
+  // Familles olfactives de l'export (Boisé, Floral…) : un produit « Floral Boisé » appartient aux deux
+  families?: string[]
   promo?: boolean
   news?: boolean
 }
@@ -22,11 +24,35 @@ export const categoryOf = (p: CatalogueProduct) => {
 }
 export const tagsOf = (p: CatalogueProduct) => ((p as { tags?: string[] }).tags ?? []).filter(Boolean)
 
+// Familles reconnues dans la fiche de chaque parfum, avec les graphies rencontrées dans l'export
+export const FAMILIES: { label: string; stems: string[] }[] = [
+  { label: "Boisé", stems: ["bois"] },
+  { label: "Floral", stems: ["floral", "florient"] },
+  { label: "Gourmand", stems: ["gourmand", "sucre", "lacte", "amande"] },
+  { label: "Oriental", stems: ["orient"] },
+  { label: "Fruité", stems: ["fruit"] },
+  { label: "Ambré", stems: ["ambr"] },
+  { label: "Agrumes", stems: ["hesper", "agrume"] },
+  { label: "Vanillé", stems: ["vanill"] },
+  { label: "Épicé", stems: ["epic"] },
+  { label: "Musqué", stems: ["musq"] },
+  { label: "Frais & marin", stems: ["aquati", "marin", "frais"] },
+  { label: "Cuir", stems: ["cuir", "cuiir"] },
+  { label: "Poudré", stems: ["poudr"] },
+  { label: "Aromatique", stems: ["aromati", "aomati"] },
+  { label: "Oud", stems: ["oud"] },
+]
+export const familyOf = (p: CatalogueProduct) => fold(String((p as { family?: string }).family ?? ""))
+const inFamily = (p: CatalogueProduct, label: string) => {
+  const f = familyOf(p)
+  return Boolean(f) && (FAMILIES.find((x) => x.label === label)?.stems ?? [fold(label)]).some((s) => f.includes(s))
+}
+
 export const isNewProduct = (handle: string) =>
   catalogue.collections.find((c) => c.handle === "nouveautes")?.products.includes(handle) ?? false
 
 export const targetIsEmpty = (t: ShopTarget) =>
-  !t.types?.length && !t.collections?.length && !t.brands?.length && !t.tags?.length && !t.promo && !t.news
+  !t.types?.length && !t.collections?.length && !t.brands?.length && !t.tags?.length && !t.families?.length && !t.promo && !t.news
 
 export function productsForTarget(t: ShopTarget): CatalogueProduct[] {
   const visible = (p: CatalogueProduct) => !hiddenHandles.has(p.handle) && !(p as { isGiftCard?: boolean }).isGiftCard
@@ -45,6 +71,7 @@ export function productsForTarget(t: ShopTarget): CatalogueProduct[] {
       (!types.size || types.has(fold(p.type ?? ""))) &&
       (!brands.size || brands.has(fold(p.brand ?? ""))) &&
       (!tags.size || tagsOf(p).some((x) => tags.has(fold(x)))) &&
+      (!t.families?.length || t.families.some((f) => inFamily(p, f))) &&
       (!t.promo || discountOf(p) !== null) &&
       (!t.news || isNewProduct(p.handle)),
   )
@@ -73,15 +100,26 @@ export function targetOptions() {
 export function targetChips(t: ShopTarget) {
   const title = (h: string) => (catalogue.collections.find((c) => c.handle === h) as { title?: string } | undefined)?.title ?? h
   const chips: { label: string; without: ShopTarget }[] = []
-  const drop = <K extends "types" | "collections" | "brands" | "tags">(key: K, value: string): ShopTarget => ({
+  const drop = <K extends "types" | "collections" | "brands" | "tags" | "families">(key: K, value: string): ShopTarget => ({
     ...t,
     [key]: (t[key] ?? []).filter((x) => x !== value),
   })
   if (t.promo) chips.push({ label: "En promotion", without: { ...t, promo: false } })
   if (t.news) chips.push({ label: "Nouveautés", without: { ...t, news: false } })
   for (const c of t.collections ?? []) chips.push({ label: title(c), without: drop("collections", c) })
+  for (const x of t.families ?? []) chips.push({ label: x, without: drop("families", x) })
   for (const x of t.types ?? []) chips.push({ label: x, without: drop("types", x) })
   for (const x of t.brands ?? []) chips.push({ label: x, without: drop("brands", x) })
   for (const x of t.tags ?? []) chips.push({ label: `#${x}`, without: drop("tags", x) })
   return chips
+}
+
+// Familles proposées sur l'accueil : celles qui comptent assez de parfums, les plus fournies d'abord
+export function familyShelf(min = 3) {
+  return FAMILIES.map((f) => {
+    const products = productsForTarget({ families: [f.label] })
+    return { label: f.label, count: products.length, images: products.filter((p) => p.available).slice(0, 3).map((p) => p.images?.[0]).filter(Boolean) as string[] }
+  })
+    .filter((f) => f.count >= min && f.images.length > 0)
+    .sort((a, b) => b.count - a.count)
 }

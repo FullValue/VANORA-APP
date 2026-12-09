@@ -1,5 +1,5 @@
 import { HomeCarousel } from "./HomeCarousel"
-import { productsForTarget, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
+import { familyShelf, productsForTarget, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   createContext,
@@ -1321,6 +1321,7 @@ function Home({
   // Une carte dont les filtres ne trouvent aucun produit (par exemple aucune promotion en cours) attend son heure
   const liveCards = homeCards.filter((c) => cardLive(c) && productsForTarget(c.target ?? {}).length > 0)
   const { count: cartCount } = useCart()
+  const families = useMemo(() => familyShelf(), [])
   const openSearch = useContext(SearchContext)
   // Chaque univers reste visible ; tant que Vanora ne l'a pas activé dans l'admin, il annonce sa venue
   const [soon, setSoon] = useState<string | null>(null)
@@ -1430,6 +1431,28 @@ function Home({
             />
           </section>
         )}
+        {families.length > 0 && (
+          <section className="section home-families">
+            <SectionTitle title="Votre famille olfactive" />
+            <div className="hf-row">
+              {families.map((f) => (
+                <button
+                  key={f.label}
+                  className="hf"
+                  onClick={() => openPreset({ title: f.label, target: { families: [f.label] } })}
+                >
+                  <span className="hf-stack" aria-hidden="true">
+                    {f.images.map((src, i) => (
+                      <img key={src} src={src} alt="" loading="lazy" style={{ ["--i" as string]: String(i) }} />
+                    ))}
+                  </span>
+                  <b>{f.label}</b>
+                  <small>{f.count}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
           <section className="section home-promos">
             <SectionTitle title={settings.home_promo_title?.trim() || "Promotions"} />
@@ -1493,9 +1516,9 @@ function Home({
             <Icon name="arrow" size={17} />
           </button>}
         </section>
-        <section className="section">
-          <SectionTitle title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
-          {launch && launchOn ? (
+        {launch && launchOn && (
+          <section className="section">
+            <SectionTitle title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
             <article className="editorial-card" onClick={() => go("launch")}>
               {launch.image && <img src={launch.image} alt="" />}
               <div>
@@ -1507,55 +1530,50 @@ function Home({
                 </Button>
               </div>
             </article>
-          ) : (
-            <SoonCard icon="clock" title="Les nouveautés à venir" onOpen={() => setSoon("Prochaines sorties")} />
-          )}
-        </section>
-        {(
+          </section>
+        )}
+        {experiencesOn && experience && (
           <section className="section">
-            <SectionTitle
-              title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"}
-            />
-            <article className="editorial-card" onClick={openOr(experiencesOn, "experiences", "Réservations")}>
+            <SectionTitle title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"} />
+            <article className="editorial-card" onClick={() => go("experiences")}>
               <video
-                src={experience?.video || "/vanora/editorial/magistral-hero.mp4"}
-                poster={experience?.image || "/vanora/editorial/magistral-hero.jpg"}
+                src={experience.video || "/vanora/editorial/magistral-hero.mp4"}
+                poster={experience.image || "/vanora/editorial/magistral-hero.jpg"}
                 autoPlay
                 muted
                 loop
                 playsInline
               />
               <div>
-                <span className="kicker">{experience?.kicker || "Expérience en boutique"}</span>
-                <h2>{experience?.title || "Venez sentir, prendre le temps, choisir"}</h2>
-                {experience ? (
-                  <p>
-                    {[
-                      experience.duration_min != null && `${experience.duration_min} min`,
-                      experience.location,
-                      experience.price != null && euro(Number(experience.price)),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                ) : (
-                  <p>Les prochaines dates seront bientôt ouvertes à la réservation.</p>
-                )}
+                <span className="kicker">{experience.kicker || "Expérience en boutique"}</span>
+                <h2>{experience.title}</h2>
                 <Button variant="light" icon="arrow">
-                  {!experiencesOn ? "Bientôt disponible" : experience ? "Réserver" : "Découvrir"}
+                  Réserver
                 </Button>
               </div>
             </article>
           </section>
         )}
-        <section className="section">
-          <SectionTitle title="Le Cercle VIP" />
-          <SoonCard
-            icon="medal"
-            title="Événements privés et avantages"
-            ready={vipOn}
-            onOpen={openOr(vipOn, "vip", "Cercle VIP")}
-          />
+        {/* Les univers à venir tiennent en une rangée d'icônes : un geste, pas un paragraphe */}
+        <section className="section home-worlds" aria-label="Univers VANORA">
+          {[
+            !(launch && launchOn) && { icon: "clock" as IconName, label: "Sorties", ready: false, open: () => setSoon("Prochaines sorties") },
+            !(experiencesOn && experience) && {
+              icon: "calendar" as IconName,
+              label: "Expériences",
+              ready: experiencesOn,
+              open: openOr(experiencesOn, "experiences", "Réservations"),
+            },
+            { icon: "medal" as IconName, label: "Cercle VIP", ready: vipOn, open: openOr(vipOn, "vip", "Cercle VIP") },
+          ]
+            .filter((w): w is { icon: IconName; label: string; ready: boolean; open: () => void } => Boolean(w))
+            .map((w) => (
+              <button key={w.label} className="home-world" onClick={w.open}>
+                <span className="home-world-ico"><Icon name={w.icon} size={22} /></span>
+                <b>{w.label}</b>
+                {!w.ready && <em>Bientôt</em>}
+              </button>
+            ))}
         </section>
         {soon && (
           <p className="pdp-toast" role="status" key={soon}>
