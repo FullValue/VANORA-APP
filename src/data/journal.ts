@@ -1,5 +1,6 @@
 // Journal : les articles sont rédigés et publiés par Vanora dans l'admin (table « articles »).
-// L'app n'embarque aucun article : sans article publié, le Journal n'apparaît pas.
+// Sans article publié, le Journal n'apparaît pas. Un article qui porte une vidéo est une capsule (onglet « Vidéos »).
+// Les articles du site sont repris par supabase/023_journal_du_site.sql ; journalSite.json sert au mode local.
 
 export type JournalCategory = "matieres" | "guide" | "maisons"
 

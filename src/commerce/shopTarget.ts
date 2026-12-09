@@ -114,12 +114,27 @@ export function targetChips(t: ShopTarget) {
   return chips
 }
 
-// Familles proposées sur l'accueil : celles qui comptent assez de parfums, les plus fournies d'abord
+// Bulles des familles sur l'accueil : photo d'ambiance (Unsplash), couleur de la bulle et notes phares
+const FAMILY_VISUALS: Record<string, { image: string; color: string; notes: string }> = {
+  Oriental: { image: "oriental", color: "#8a4b22", notes: "Oud · Ambre · Encens" },
+  Vanillé: { image: "vanille", color: "#d9b47a", notes: "Vanille · Benjoin · Tonka" },
+  Floral: { image: "floral", color: "#c76a86", notes: "Rose · Jasmin · Iris" },
+  Fruité: { image: "fruite", color: "#f28c6b", notes: "Pêche · Fruits rouges · Léger" },
+  Gourmand: { image: "gourmand", color: "#a8642e", notes: "Caramel · Praline · Sucré" },
+  Boisé: { image: "boise", color: "#6b4e34", notes: "Cèdre · Santal · Vétiver" },
+  Épicé: { image: "epice", color: "#a3401f", notes: "Poivre · Cardamome · Cannelle" },
+  Musqué: { image: "musque", color: "#cfc4ba", notes: "Musc · Poudré · Lacté" },
+  Agrumes: { image: "agrumes", color: "#f2a93b", notes: "Bergamote · Agrumes · Frais" },
+}
+
+// Familles proposées sur l'accueil : celles qui ont une bulle et assez de parfums, les plus fournies d'abord
 export function familyShelf(min = 3) {
-  return FAMILIES.map((f) => {
-    const products = productsForTarget({ families: [f.label] })
-    return { label: f.label, count: products.length, images: products.filter((p) => p.available).slice(0, 3).map((p) => p.images?.[0]).filter(Boolean) as string[] }
-  })
-    .filter((f) => f.count >= min && f.images.length > 0)
-    .sort((a, b) => b.count - a.count)
+  return FAMILIES.flatMap((f) => {
+    const visual = FAMILY_VISUALS[f.label]
+    if (!visual) return []
+    const count = productsForTarget({ families: [f.label] }).length
+    return count >= min
+      ? [{ label: f.label, count, image: `/vanora/familles/${visual.image}.jpg`, color: visual.color, notes: visual.notes }]
+      : []
+  }).sort((a, b) => b.count - a.count)
 }

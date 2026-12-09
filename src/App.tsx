@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery"
+type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery" | "event" | "tickets"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings" | "share" | "flacon" | "medal"
 
@@ -46,6 +46,8 @@ import {
   backendMode,
   bookSlot,
   bookVipEvent,
+  localVip,
+  type EventTicket,
   refreshContent,
   cancelVipTicket,
   fetchEventAvailability,
@@ -125,6 +127,7 @@ import { App as NativeApp } from "@capacitor/app"
 import { rememberViewed, useRecentlyViewed } from "./commerce/localCache"
 import {
   flyToCart,
+  reducedMotion,
   screenTransition,
   sizedImage,
   startReveals,
@@ -690,7 +693,7 @@ function BottomNav({
         ? "experiences"
         : current === "launch" || current === "article"
           ? "journal"
-          : ["loyalty", "vip", "gift", "notifications", "preferences", "orders", "order", "profile", "auth", "contact", "bookings", "favorites"].includes(
+          : ["loyalty", "vip", "gift", "notifications", "preferences", "orders", "order", "profile", "auth", "contact", "bookings", "favorites", "tickets"].includes(
                 current,
               )
             ? "account"
@@ -911,6 +914,94 @@ function EngravedLogo({
       loading="lazy"
     />
   )
+}
+
+// Recto de la carte cadeau du site (snippets/vanora-gift-card.liquid)
+function GiftCardFront({ amount }: { amount?: string }) {
+  return (
+    <span className="vgc__face vgc__face--front">
+      <span className="vgc__top">
+        <span className="vgc__label">Carte cadeau</span>
+        <span className="vgc__amount">{amount}</span>
+      </span>
+      <span className="vgc__brand">
+        <img className="vgc__logo" src="/vanora/logo-wordmark.png" alt="Vanora" />
+        <span className="vgc__tagline">Parfums d’exception</span>
+      </span>
+      <span className="vgc__bottom">
+        <span>Une attention. Mille possibilités.</span>
+        <span aria-hidden="true">↗</span>
+      </span>
+    </span>
+  )
+}
+
+// La même carte en miniature pour l'accueil et la Boutique : même dessin, simplement réduite
+function GiftCardMini({ amount }: { amount?: string }) {
+  return (
+    <span className="vgc-mini" aria-hidden="true">
+      <span className="vgc vgc--mini">
+        <span className="vgc__body">
+          <GiftCardFront amount={amount} />
+        </span>
+      </span>
+    </span>
+  )
+}
+
+// Coffret : trois meilleures ventes de maisons différentes, en éventail
+let kitBottlesCache: string[] | null = null
+function kitBottles() {
+  if (kitBottlesCache) return kitBottlesCache
+  const best = catalogue.collections.find((c) => c.handle === "nos-meilleures-ventes")?.products ?? []
+  const brands = new Set<string>()
+  const out: string[] = []
+  for (const handle of best) {
+    const product = productByHandle.get(handle)
+    if (!product?.available || !product.images?.[0] || brands.has(product.brand)) continue
+    brands.add(product.brand)
+    out.push(sizedImage(product.images[0], 320))
+    if (out.length === 3) break
+  }
+  return (kitBottlesCache = out)
+}
+function KitFan() {
+  return (
+    <span className="kit-fan" aria-hidden="true">
+      {kitBottles().map((src, i) => (
+        <img key={src} src={src} alt="" loading="lazy" style={{ ["--i" as string]: String(i - 1) }} />
+      ))}
+    </span>
+  )
+}
+
+// Objets du bas de l'accueil : chacun suit le défilement (--p va de 0 à 1 pendant sa traversée de l'écran)
+function useScrollProgress(root: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const el = root.current
+    if (!el || reducedMotion()) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      for (const item of el.querySelectorAll<HTMLElement>("[data-sp]")) {
+        const r = item.getBoundingClientRect()
+        if (r.bottom < -80 || r.top > innerHeight + 80) continue
+        const p = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height)))
+        item.style.setProperty("--p", p.toFixed(3))
+      }
+    }
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(update)
+    }
+    update()
+    addEventListener("scroll", onScroll, { passive: true })
+    addEventListener("resize", onScroll)
+    return () => {
+      removeEventListener("scroll", onScroll)
+      removeEventListener("resize", onScroll)
+      cancelAnimationFrame(frame)
+    }
+  }, [root])
 }
 
 // Bandeau « Nos maisons d'exception » du site (sections/vanora-brands.liquid)
@@ -1306,11 +1397,13 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
 
 function Home({
   go,
+  openEvent,
   openProduct,
   openCollection,
   openPreset,
 }: {
   go: (s: Screen) => void
+  openEvent: (id: string) => void
   openProduct: OpenProduct
   openCollection: (handle: string) => void
   openPreset: (preset: ShopPreset) => void
@@ -1322,6 +1415,8 @@ function Home({
   const liveCards = homeCards.filter((c) => cardLive(c) && productsForTarget(c.target ?? {}).length > 0)
   const { count: cartCount } = useCart()
   const families = useMemo(() => familyShelf(), [])
+  const atelier = useRef<HTMLElement>(null)
+  useScrollProgress(atelier)
   const openSearch = useContext(SearchContext)
   // Chaque univers reste visible ; tant que Vanora ne l'a pas activé dans l'admin, il annonce sa venue
   const [soon, setSoon] = useState<string | null>(null)
@@ -1334,7 +1429,9 @@ function Home({
   const launchOn = launches.length > 0 && isOn(settings.feature_launches)
   const experiencesOn = isOn(settings.feature_experiences)
   const vipOn =
-    isOn(settings.feature_vip) && Boolean(vipEvents.length > 0 || settings.vip_intro || settings.vip_threshold_euros)
+    isOn(settings.feature_vip) &&
+    Boolean(settings.vip_intro || settings.vip_threshold_euros || vip?.vip)
+  const upcomingEvents = upcomingOf(vipEvents)
   const experience = experiences[0]
   const launch = launches[0]
   const gift = giftAmounts(settings).length > 0
@@ -1434,22 +1531,30 @@ function Home({
         {families.length > 0 && (
           <section className="section home-families">
             <SectionTitle title="Votre famille olfactive" />
-            <div className="hf-row">
-              {families.map((f) => (
-                <button
-                  key={f.label}
-                  className="hf"
-                  onClick={() => openPreset({ title: f.label, target: { families: [f.label] } })}
-                >
-                  <span className="hf-stack" aria-hidden="true">
-                    {f.images.map((src, i) => (
-                      <img key={src} src={src} alt="" loading="lazy" style={{ ["--i" as string]: String(i) }} />
+            {/* Les bulles défilent en continu, de droite à gauche */}
+            <div className="hf-viewport">
+              <div className="hf-track" style={{ ["--hf-duration" as string]: `${families.length * 4.4}s` }}>
+                {[0, 1].map((pass) => (
+                  <div className="hf-set" key={pass} aria-hidden={pass === 1}>
+                    {families.map((f, i) => (
+                      <button
+                        key={f.label}
+                        className="hf"
+                        tabIndex={pass === 1 ? -1 : undefined}
+                        style={{ ["--c1" as string]: f.color, ["--bob" as string]: String(i % 4) }}
+                        onClick={() => openPreset({ title: f.label, target: { families: [f.label] } })}
+                      >
+                        <span className="hf-orb" aria-hidden="true">
+                          <img src={f.image} alt="" loading="lazy" />
+                          <span className="hf-shine" />
+                        </span>
+                        <b>{f.label}</b>
+                        <small>{f.notes}</small>
+                      </button>
                     ))}
-                  </span>
-                  <b>{f.label}</b>
-                  <small>{f.count}</small>
-                </button>
-              ))}
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         )}
@@ -1470,54 +1575,50 @@ function Home({
           />
           {carteCreateurs().length > 0 ? <Createurs openProduct={openProduct} /> : <Maisons open={openCollection} />}
         </section>
-        <section className="home-bento">
-          {(
-            <button className="bento-tile bento-kit" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
-              <h2>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</h2>
-              <span className="bento-vials" aria-hidden="true">
-                {Array.from({ length: Math.min(firstFormat?.sample_count ?? 5, 6) }, (_, x) => (
-                  <i key={x} />
-                ))}
+        {/* Bas de l'accueil : une dalle de travertin où reposent les objets VANORA */}
+        <section className="atelier" ref={atelier} aria-label="L’atelier VANORA">
+          <div className="atelier-duo">
+            <button className="niche niche-kit" data-sp onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
+              <span className="niche-well">
+                <KitFan />
               </span>
-              <span className="bento-foot">
-                {!boxOn
-                  ? "Bientôt disponible"
-                  : coffretFormats.length > 1
-                    ? `${coffretFormats.length} formats · dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
-                    : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}{" "}
-                <Icon name="arrow" size={15} />
+              <span className="niche-label">
+                <b>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</b>
+                <small>
+                  {!boxOn
+                    ? "Bientôt"
+                    : coffretFormats.length > 1
+                      ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
+                      : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
+                </small>
+              </span>
+            </button>
+            <button className="niche niche-gift" data-sp onClick={openOr(gift, "gift", "Carte cadeau")}>
+              <span className="niche-well">
+                <GiftCardMini amount={gift ? euro(Math.min(...giftAmounts(settings))) : undefined} />
+              </span>
+              <span className="niche-label">
+                <b>{settings.home_gift_title?.trim() || "La carte cadeau"}</b>
+                <small>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
+              </span>
+            </button>
+          </div>
+          {isOn(settings.feature_advisor) && (
+            <button className="atelier-advisor" data-sp onClick={() => go("ai")}>
+              <span className="advisor-seal">
+                <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
+              </span>
+              <span className="advisor-copy">
+                <b>{settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"}</b>
+                <small>{settings.home_advisor_text?.trim() || "Votre conseiller olfactif vous guide"}</small>
+              </span>
+              <span className="advisor-go">
+                <Icon name="arrow" size={17} />
               </span>
             </button>
           )}
-          {(
-          <button className="bento-tile bento-gift" onClick={openOr(gift, "gift", "Carte cadeau")}>
-            <h2>{settings.home_gift_title?.trim() || "La carte cadeau VANORA"}</h2>
-            <span className="bento-gift-card" aria-hidden="true">
-              <img src="/vanora/logo-wordmark.png" alt="" />
-              <small>Parfums d’exception</small>
-            </span>
-            <span className="bento-foot">
-              {gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt disponible"} <Icon name="arrow" size={15} />
-            </span>
-          </button>
-          )}
-          {isOn(settings.feature_advisor) && <button className="bento-advisor" onClick={() => go("ai")}>
-            <span className="bento-advisor-stone">
-              <img
-                className="engraved-logo"
-                src="/vanora/logo-mark.png"
-                alt=""
-              />
-            </span>
-            <span className="bento-advisor-copy">
-              <b>{settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"}</b>
-              <small>{settings.home_advisor_text?.trim() || "Votre conseiller olfactif vous guide"}</small>
-            </span>
-            <Icon name="arrow" size={17} />
-          </button>}
-        </section>
         {launch && launchOn && (
-          <section className="section">
+          <section className="atelier-block">
             <SectionTitle title={settings.home_launch_title?.trim() || "Prochaines sorties"} />
             <article className="editorial-card" onClick={() => go("launch")}>
               {launch.image && <img src={launch.image} alt="" />}
@@ -1533,7 +1634,7 @@ function Home({
           </section>
         )}
         {experiencesOn && experience && (
-          <section className="section">
+          <section className="atelier-block">
             <SectionTitle title={settings.home_experience_title?.trim() || "Vivre le parfum autrement"} />
             <article className="editorial-card" onClick={() => go("experiences")}>
               <video
@@ -1554,26 +1655,43 @@ function Home({
             </article>
           </section>
         )}
-        {/* Les univers à venir tiennent en une rangée d'icônes : un geste, pas un paragraphe */}
-        <section className="section home-worlds" aria-label="Univers VANORA">
-          {[
-            !(launch && launchOn) && { icon: "clock" as IconName, label: "Sorties", ready: false, open: () => setSoon("Prochaines sorties") },
-            !(experiencesOn && experience) && {
-              icon: "calendar" as IconName,
-              label: "Expériences",
-              ready: experiencesOn,
-              open: openOr(experiencesOn, "experiences", "Réservations"),
-            },
-            { icon: "medal" as IconName, label: "Cercle VIP", ready: vipOn, open: openOr(vipOn, "vip", "Cercle VIP") },
-          ]
-            .filter((w): w is { icon: IconName; label: string; ready: boolean; open: () => void } => Boolean(w))
-            .map((w) => (
-              <button key={w.label} className="home-world" onClick={w.open}>
-                <span className="home-world-ico"><Icon name={w.icon} size={22} /></span>
-                <b>{w.label}</b>
-                {!w.ready && <em>Bientôt</em>}
-              </button>
-            ))}
+          {/* Événements de la boutique : ouverts à tous, les places sont réservées aux membres du Cercle */}
+          {upcomingEvents.length > 0 && (
+            <div className="atelier-block atelier-events">
+              <h2 className="atelier-heading">Les événements VANORA</h2>
+              <div className="event-rail">
+                {upcomingEvents.map((event) => (
+                  <EventPoster key={event.id} event={event} onOpen={() => openEvent(event.id)} />
+                ))}
+              </div>
+            </div>
+          )}
+          {/* Ce qui n'est pas encore ouvert s'annonce sur une plaque ; Sorties et Cercle n'apparaissent qu'activés dans l'admin */}
+          <div className="home-worlds" aria-label="Univers VANORA">
+            {[
+              !(experiencesOn && experience) && {
+                icon: "calendar" as IconName,
+                label: "Réservez votre expérience olfactive en boutique",
+                ready: false,
+                open: () => setSoon("Expérience en boutique"),
+              },
+              upcomingEvents.length === 0 && {
+                icon: "star" as IconName,
+                label: "Les événements VANORA",
+                ready: false,
+                open: () => setSoon("Événements"),
+              },
+              vipOn && { icon: "medal" as IconName, label: "Le Cercle VIP", ready: true, open: () => go("vip") },
+            ]
+              .filter((w): w is { icon: IconName; label: string; ready: boolean; open: () => void } => Boolean(w))
+              .map((w) => (
+                <button key={w.label} className="home-world" onClick={w.open}>
+                  <span className="home-world-ico"><Icon name={w.icon} size={22} /></span>
+                  <b>{w.label}</b>
+                  {w.ready ? <Icon name="arrow" size={16} /> : <em>Bientôt disponible</em>}
+                </button>
+              ))}
+          </div>
         </section>
         {soon && (
           <p className="pdp-toast" role="status" key={soon}>
@@ -1725,11 +1843,7 @@ function ShopInsert({
             Choisir mes parfums <Icon name="arrow" size={15} />
           </span>
         </div>
-        <div className="insert-vials" aria-hidden="true">
-          {[0, 1, 2, 3, 4].map((x) => (
-            <i key={x} />
-          ))}
-        </div>
+        <KitFan />
       </article>
     )
   if (insert.kind === "gift")
@@ -1741,11 +1855,7 @@ function ShopInsert({
             Choisir un montant <Icon name="arrow" size={15} />
           </span>
         </div>
-        <div className="insert-gift-card" aria-hidden="true">
-          <span>Carte cadeau</span>
-          <img src="/vanora/logo-wordmark.png" alt="" />
-          <small>Parfums d’exception</small>
-        </div>
+        <GiftCardMini />
       </article>
     )
   if (insert.kind === "experience")
@@ -4905,6 +5015,7 @@ function Journal({
   openArticle: (id: string) => void
 }) {
   const [category, setCategory] = useState<JournalCategory | "all">("all")
+  const [kind, setKind] = useState<"articles" | "videos">("articles")
   const { settings } = useContent()
   if (journal.length === 0 || !journalOn(settings)) {
     return (
@@ -4919,9 +5030,13 @@ function Journal({
       </>
     )
   }
+  // Deux rayons : les articles à lire et les capsules à regarder (un article qui porte une vidéo)
+  const videos = journal.filter((a) => a.video)
+  const articles = journal.filter((a) => !a.video)
+  const showing = kind === "videos" && videos.length > 0 ? "videos" : articles.length > 0 ? "articles" : "videos"
   // Une rubrique vide n'est pas proposée
-  const tabs = journalCategories.filter((c) => c.key === "all" || journal.some((a) => a.category === c.key))
-  const list = journal.filter((a) => category === "all" || a.category === category)
+  const tabs = journalCategories.filter((c) => c.key === "all" || articles.some((a) => a.category === c.key))
+  const list = articles.filter((a) => category === "all" || a.category === category)
   return (
     <>
       <div className="journal-head">
@@ -4929,28 +5044,54 @@ function Journal({
         <h1>Journal</h1>
       </div>
       <main className="journal-page">
-        <div className="journal-tabs" role="tablist">
-          {tabs.map((c) => (
-            <button
-              key={c.key}
-              role="tab"
-              aria-selected={c.key === category}
-              onClick={() => setCategory(c.key)}
-            >
-              {c.label}
+        {videos.length > 0 && articles.length > 0 && (
+          <div className="journal-kinds" role="tablist" aria-label="Rayons du Journal">
+            <button role="tab" aria-selected={showing === "articles"} onClick={() => setKind("articles")}>
+              <Icon name="journal" size={17} /> Articles
             </button>
-          ))}
-        </div>
-        {/* Une grande ouverture, puis les articles à lire ; une nouvelle ouverture tous les cinq articles */}
-        <div className="journal-flow" key={category}>
-          {list.map((a, i) =>
-            i % 5 === 0 ? (
-              <JournalLead key={a.id} article={a} onOpen={openArticle} />
-            ) : (
-              <JournalRow key={a.id} article={a} onOpen={openArticle} />
-            ),
-          )}
-        </div>
+            <button role="tab" aria-selected={showing === "videos"} onClick={() => setKind("videos")}>
+              <Icon name="spark" size={17} /> Vidéos
+            </button>
+          </div>
+        )}
+        {showing === "videos" ? (
+          <div className="journal-videos">
+            {videos.map((a) => (
+              <article className="journal-video" key={a.id} onClick={() => openArticle(a.id)}>
+                <img src={a.image} alt="" loading="lazy" />
+                <span className="journal-video-play" aria-hidden="true" />
+                <div>
+                  <JournalMeta article={a} />
+                  <h2>{a.title}</h2>
+                  <p>{a.excerpt}</p>
+                </div>
+              </article>
+            ))}
+            <p className="journal-videos-more">D’autres capsules arrivent bientôt.</p>
+          </div>
+        ) : (
+          <>
+            {tabs.length > 2 && (
+              <div className="journal-tabs" role="tablist">
+                {tabs.map((c) => (
+                  <button key={c.key} role="tab" aria-selected={c.key === category} onClick={() => setCategory(c.key)}>
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* Une grande ouverture, puis les articles à lire ; une nouvelle ouverture tous les cinq articles */}
+            <div className="journal-flow" key={category}>
+              {list.map((a, i) =>
+                i % 5 === 0 ? (
+                  <JournalLead key={a.id} article={a} onOpen={openArticle} />
+                ) : (
+                  <JournalRow key={a.id} article={a} onOpen={openArticle} />
+                ),
+              )}
+            </div>
+          </>
+        )}
       </main>
     </>
   )
@@ -4991,7 +5132,7 @@ function Article({
         <h1>{article.title}</h1>
       </header>
       {article.video ? (
-        <video className="article-cover" src={article.video} poster={article.image} autoPlay muted loop playsInline />
+        <video className="article-cover" src={article.video} poster={article.image} controls playsInline preload="metadata" />
       ) : (
         <img className="article-cover" src={article.image} alt="" />
       )}
@@ -5248,7 +5389,7 @@ function Account({
   const giftOn = giftAmounts(shop).length > 0
   const vipOn =
     isOn(shop.feature_vip) &&
-    Boolean(vipEvents.length > 0 || shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip)
+    Boolean(shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip)
   const SOON = "Bientôt disponible"
   const tiles: { icon: IconName; label: string; note: string; ready: boolean; screen: Screen }[] = [
     {
@@ -5298,15 +5439,22 @@ function Account({
     },
   ]
   type AccountLine = { icon: IconName; label: string; note?: string; ready?: boolean; screen: Screen }
+  const seats = ordersState.tickets.reduce((n, t) => n + t.quantity, 0)
   const universe: AccountLine[] = [
+    ...(ordersState.tickets.length > 0 || upcomingOf(vipEvents).length > 0
+      ? [
+          {
+            icon: "star" as const,
+            label: "Mes invitations",
+            note: seats > 0 ? `${seats} place${seats > 1 ? "s" : ""}` : undefined,
+            screen: "tickets" as const,
+          },
+        ]
+      : []),
     { icon: "spark", label: "Trouver mon parfum", screen: "ai", ready: isOn(shop.feature_advisor) },
-    {
-      icon: "medal",
-      label: "Le Cercle VIP",
-      note: ordersState.vip?.vip ? "Membre" : undefined,
-      screen: "vip",
-      ready: vipOn,
-    },
+    ...(vipOn
+      ? [{ icon: "medal" as const, label: "Le Cercle VIP", note: ordersState.vip?.vip ? "Membre" : undefined, screen: "vip" as const }]
+      : []),
   ]
   const settings: AccountLine[] = [
     ...(signedIn ? [{ icon: "user" as const, label: "Mon profil et mon adresse", screen: "profile" as const }] : []),
@@ -5912,6 +6060,362 @@ function VipEventCard({ event, remaining }: { event: VipEvent; remaining: number
   )
 }
 
+// Événements à venir : sans date, un événement reste annoncé
+const upcomingOf = (events: VipEvent[]) => {
+  const now = new Date().toISOString()
+  return events.filter((e) => !e.starts_at || e.starts_at > now)
+}
+const eventDay = (iso: string) => ({
+  day: new Date(iso).toLocaleDateString("fr-FR", { day: "numeric" }),
+  month: new Date(iso).toLocaleDateString("fr-FR", { month: "short" }).replace(".", ""),
+})
+
+// Affiche d'un événement dans le carrousel de l'accueil
+function EventPoster({ event, onOpen }: { event: VipEvent; onOpen: () => void }) {
+  const date = event.starts_at ? eventDay(event.starts_at) : null
+  return (
+    <button className="event-poster" onClick={onOpen}>
+      {event.video ? (
+        <video src={event.video} poster={event.image ?? undefined} autoPlay muted loop playsInline />
+      ) : (
+        event.image && <img src={event.image} alt="" loading="lazy" />
+      )}
+      {date && (
+        <span className="event-stone" aria-hidden="true">
+          <b>{date.day}</b>
+          <small>{date.month}</small>
+        </span>
+      )}
+      <span className="event-poster-copy">
+        <small>{event.starts_at ? eventDate(event.starts_at) : (event.date_label ?? "Date à venir")}</small>
+        <b>{event.title}</b>
+        {event.location && <em>{event.location}</em>}
+      </span>
+    </button>
+  )
+}
+
+// Invitation : billet de travertin, talon détachable avec le code à présenter
+function TicketCard({ ticket, fresh = false, onOpen }: { ticket: EventTicket; fresh?: boolean; onOpen?: () => void }) {
+  const due = ticket.total_cents - ticket.amount_cents
+  return (
+    <article className={`ticket${fresh ? " is-fresh" : ""}`} onClick={onOpen}>
+      <div className="ticket-paper">
+        <div className="ticket-main">
+          <span className="ticket-kicker">
+            Invitation · {ticket.quantity} place{ticket.quantity > 1 ? "s" : ""}
+          </span>
+          <h3>{ticket.title}</h3>
+          {ticket.starts_at && <p>{eventDate(ticket.starts_at)}</p>}
+          {ticket.location && <p>{ticket.location}</p>}
+          {due > 0 && <p>{euro(due / 100)} à régler sur place</p>}
+        </div>
+        <div className="ticket-stub">
+          <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
+          <small>Code</small>
+          <b>{ticket.code}</b>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+// Page d'un événement : tout le monde lit le programme, seuls les membres du Cercle prennent une place
+function EventPage({ go, eventId }: { go: (s: Screen) => void; eventId: string | null }) {
+  const { settings, vipEvents, loaded } = useContent()
+  const { customer, vip, tickets } = useOrders()
+  const event = vipEvents.find((e) => e.id === eventId)
+  const [availability, setAvailability] = useState<Record<string, number | null>>({})
+  const [quantity, setQuantity] = useState(1)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [issued, setIssued] = useState<EventTicket | null>(null)
+  const [paid, setPaid] = useState(false)
+  useEffect(() => {
+    void fetchEventAvailability().then(setAvailability)
+  }, [tickets.length])
+  if (!event)
+    return (
+      <>
+        <Header title="Événement" onBack={() => go("home")} onNavigate={go} cart={false} />
+        <main className="page">
+          <p className="orders-message">{loaded ? "Cet événement n’est plus proposé." : "…"}</p>
+        </main>
+      </>
+    )
+  const isVip = Boolean(vip?.vip)
+  const remaining = availability[event.id]
+  const price = Number(event.price) || 0
+  const deposit = price > 0 ? Math.min(Number(event.deposit ?? price), price) : 0
+  const max = Math.max(1, Math.min(event.max_per_booking ?? 2, remaining ?? 99))
+  const full = remaining === 0
+  const closed = event.booking_open === false || (event.starts_at ? event.starts_at <= new Date().toISOString() : false)
+  const mine = tickets.filter((t) => t.event_id === event.id && t.status !== "annule")
+  const vipOn = isOn(settings.feature_vip) && Boolean(settings.vip_intro || settings.vip_threshold_euros)
+  const threshold = vip?.threshold_cents ?? (settings.vip_threshold_euros ? Math.round(settings.vip_threshold_euros * 100) : null)
+  const book = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      if (price > 0) {
+        if (await payVipTicket(event.id, quantity, customer?.email ?? "")) setPaid(true)
+      } else {
+        const code = await bookVipEvent(event.id, quantity)
+        tapFeedback()
+        setIssued({
+          id: code,
+          code,
+          event_id: event.id,
+          title: event.title,
+          starts_at: event.starts_at ?? null,
+          location: event.location ?? null,
+          quantity,
+          amount_cents: 0,
+          total_cents: 0,
+          status: "reserve",
+          created_at: new Date().toISOString(),
+        })
+      }
+      await refreshOrders()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "La réservation a échoué.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const date = event.starts_at ? eventDay(event.starts_at) : null
+  return (
+    <>
+      <Header title="Événement" onBack={() => go("home")} onNavigate={go} cart={false} />
+      <main className="event-page">
+        <section className="event-hero">
+          {event.video ? (
+            <video src={event.video} poster={event.image ?? undefined} autoPlay muted loop playsInline />
+          ) : (
+            event.image && <img src={event.image} alt="" />
+          )}
+          {date && (
+            <span className="event-stone" aria-hidden="true">
+              <b>{date.day}</b>
+              <small>{date.month}</small>
+            </span>
+          )}
+        </section>
+        <section className="event-sheet">
+          <span className="kicker">{event.starts_at ? eventDate(event.starts_at) : (event.date_label ?? "Date à venir")}</span>
+          <h1>{event.title}</h1>
+          <ul className="event-facts">
+            {event.location && (
+              <li>
+                <Icon name="map" size={17} /> {event.location}
+              </li>
+            )}
+            <li>
+              <Icon name="medal" size={17} />{" "}
+              {price > 0
+                ? `${euro(price)} par personne${deposit < price ? ` · acompte ${euro(deposit)} dans l’app` : ""}`
+                : "Offert aux membres du Cercle"}
+            </li>
+            {remaining != null && (
+              <li>
+                <Icon name="user" size={17} />{" "}
+                {full ? "Complet" : `${remaining} place${remaining > 1 ? "s" : ""} restante${remaining > 1 ? "s" : ""}`}
+              </li>
+            )}
+          </ul>
+          {event.description && (
+            <div className="event-text">
+              {event.description.split(/\n{2,}/).map((paragraph, i) => (
+                <p key={i}>{paragraph}</p>
+              ))}
+            </div>
+          )}
+          {mine.length > 0 && (
+            <div className="event-mine">
+              <h2>Votre invitation</h2>
+              {mine.map((t) => (
+                <TicketCard key={t.id} ticket={t} onOpen={() => go("tickets")} />
+              ))}
+            </div>
+          )}
+          {paid && (
+            <div className="inline-success">
+              <Icon name="check" />
+              <span>Votre billet est payé. Il arrive dans vos invitations.</span>
+            </div>
+          )}
+          {error && (
+            <p className="checkout-error" role="alert">
+              {error}
+            </p>
+          )}
+          {closed || full ? (
+            <p className="event-closed">{full ? "Cet événement est complet." : "Les réservations sont fermées."}</p>
+          ) : isVip ? (
+            <div className="event-book">
+              <div className="event-quantity" aria-label="Nombre de places">
+                <button type="button" aria-label="Une place de moins" onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
+                  <Icon name="minus" size={15} />
+                </button>
+                <span>
+                  {quantity} place{quantity > 1 ? "s" : ""}
+                </span>
+                <button type="button" aria-label="Une place de plus" onClick={() => setQuantity((q) => Math.min(max, q + 1))}>
+                  <Icon name="plus" size={15} />
+                </button>
+              </div>
+              {price > 0 && !inAppPayment ? (
+                <small>Le paiement se fait depuis l’app mobile.</small>
+              ) : (
+                <Button disabled={busy} onClick={() => void book()} icon="arrow">
+                  {busy
+                    ? "…"
+                    : price > 0
+                      ? `${deposit < price ? "Payer l’acompte" : "Payer"} ${euro(deposit * quantity)}`
+                      : mine.length > 0
+                        ? "Prendre d’autres places"
+                        : "Prendre ma place"}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="event-gate">
+              <span className="event-gate-seal">
+                <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
+              </span>
+              <b>Les places sont réservées aux membres du Cercle VANORA</b>
+              {!customer && backendMode !== "local" ? (
+                <>
+                  <p>Connectez-vous pour savoir si vous en faites partie.</p>
+                  <Button variant="light" onClick={() => go("auth")} icon="arrow">
+                    Se connecter
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    {threshold && vip && vip.spent_cents < threshold
+                      ? `Encore ${euro((threshold - vip.spent_cents) / 100)} d’achats pour rejoindre le Cercle, ou sur invitation de VANORA.`
+                      : "Le Cercle s’ouvre sur invitation de VANORA."}
+                  </p>
+                  {vipOn && (
+                    <Button variant="light" onClick={() => go("vip")} icon="arrow">
+                      Découvrir le Cercle
+                    </Button>
+                  )}
+                </>
+              )}
+              {backendMode === "local" && (
+                <button
+                  type="button"
+                  className="event-gate-preview"
+                  onClick={() => {
+                    localVip.set(true)
+                    void refreshOrders()
+                  }}
+                >
+                  Aperçu local : voir le parcours d’un membre
+                </button>
+              )}
+            </div>
+          )}
+          {isVip && backendMode === "local" && (
+            <button
+              type="button"
+              className="event-gate-preview is-dark"
+              onClick={() => {
+                localVip.set(false)
+                void refreshOrders()
+              }}
+            >
+              Aperçu local : revenir en simple client
+            </button>
+          )}
+        </section>
+      </main>
+      {issued && (
+        <div className="ticket-reveal" role="dialog" aria-modal="true" aria-label="Votre invitation">
+          <p className="ticket-reveal-title">Votre place est réservée</p>
+          <TicketCard ticket={issued} fresh />
+          <div className="ticket-reveal-actions">
+            <Button variant="light" onClick={() => go("tickets")} icon="arrow">
+              Voir mes invitations
+            </Button>
+            <button type="button" className="inline-link" onClick={() => setIssued(null)}>
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+// Mes invitations : les places prises aux événements de la boutique
+function Tickets({ go, openEvent }: { go: (s: Screen) => void; openEvent: (id: string) => void }) {
+  const { vipEvents } = useContent()
+  const { tickets } = useOrders()
+  const [cancelError, setCancelError] = useState<string | null>(null)
+  const now = new Date().toISOString()
+  const live = tickets.filter((t) => t.status !== "annule")
+  const upcoming = live.filter((t) => !t.starts_at || t.starts_at > now)
+  const past = live.filter((t) => t.starts_at && t.starts_at <= now)
+  const others = upcomingOf(vipEvents).filter((e) => !live.some((t) => t.event_id === e.id))
+  return (
+    <>
+      <Header title="Mes invitations" onBack={() => go("account")} onNavigate={go} cart={false} />
+      <main className="page tickets-page">
+        {live.length === 0 && (
+          <p className="orders-message">Vos places aux événements VANORA apparaîtront ici.</p>
+        )}
+        {cancelError && <p className="checkout-error">{cancelError}</p>}
+        {upcoming.map((t) => (
+          <div className="ticket-row" key={t.id}>
+            <TicketCard ticket={t} onOpen={() => openEvent(t.event_id)} />
+            {t.status === "reserve" && (
+              <button
+                className="inline-link"
+                onClick={async () => {
+                  if (!window.confirm("Libérer cette place ?")) return
+                  setCancelError(null)
+                  try {
+                    await cancelVipTicket(t.id)
+                    await refreshOrders()
+                  } catch (err) {
+                    setCancelError(err instanceof Error ? err.message : "L’annulation a échoué.")
+                  }
+                }}
+              >
+                Libérer cette place
+              </button>
+            )}
+          </div>
+        ))}
+        {past.length > 0 && (
+          <>
+            <SectionTitle title="Déjà vécus" />
+            {past.map((t) => (
+              <div className="ticket-row is-past" key={t.id}>
+                <TicketCard ticket={t} />
+              </div>
+            ))}
+          </>
+        )}
+        {others.length > 0 && (
+          <>
+            <SectionTitle title="À venir en boutique" />
+            <div className="event-rail">
+              {others.map((event) => (
+                <EventPoster key={event.id} event={event} onOpen={() => openEvent(event.id)} />
+              ))}
+            </div>
+          </>
+        )}
+      </main>
+    </>
+  )
+}
+
 function Vip({ go }: { go: (s: Screen) => void }) {
   const { settings, vipEvents, loaded } = useContent()
   const { customer, vip, tickets } = useOrders()
@@ -6056,24 +6560,7 @@ function GiftCard({
         onClick={() => setBack((b) => !b)}
       >
         <span className="vgc__body">
-          <span className="vgc__face vgc__face--front">
-            <span className="vgc__top">
-              <span className="vgc__label">Carte cadeau</span>
-              <span className="vgc__amount">{amount}</span>
-            </span>
-            <span className="vgc__brand">
-              <img
-                className="vgc__logo"
-                src="/vanora/logo-wordmark.png"
-                alt="Vanora"
-              />
-              <span className="vgc__tagline">Parfums d’exception</span>
-            </span>
-            <span className="vgc__bottom">
-              <span>Une attention. Mille possibilités.</span>
-              <span aria-hidden="true">↗</span>
-            </span>
-          </span>
+          <GiftCardFront amount={amount} />
           <span className="vgc__face vgc__face--back" aria-hidden="true">
             <span className="vgc__label">
               {to ? `Pour ${to}` : "L’art d’offrir"}
@@ -6426,7 +6913,7 @@ function AIAdvisor({
           <>
             <section className="ai-intro">
               <div className="ai-orbit">
-                <Icon name="spark" size={34} />
+                <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
               </div>
               <h1>Quelles matières vous attirent ?</h1>
               <p>Choisissez-en une ou plusieurs : nous cherchons dans tout le catalogue VANORA.</p>
@@ -7393,6 +7880,7 @@ type NavState = {
   collection: string
   query: string
   experienceId: string | null
+  eventId: string | null
   orderId: string | null
   preset: ShopPreset | null
 }
@@ -7604,6 +8092,7 @@ function App() {
     return () => clearTimeout(timer)
   }, [liveNotification])
   const [experienceId, setExperienceId] = useState<string | null>(null)
+  const [eventId, setEventId] = useState<string | null>(null)
   const [booking, setBooking] = useState<ConfirmedBooking | null>(null)
   const [orderId, setOrderId] = useState<string | null>(null)
   const [productHandle, setProductHandle] = useState(
@@ -7617,7 +8106,7 @@ function App() {
 
   // --- Navigation : chaque écran quitté est retenu avec sa position de défilement,
   // pour que « retour » ramène exactement là d'où l'on vient.
-  const nav: NavState = { screen, productHandle, articleId, collection, query, experienceId, orderId, preset }
+  const nav: NavState = { screen, productHandle, articleId, collection, query, experienceId, eventId, orderId, preset }
   const navRef = useRef(nav)
   navRef.current = nav
   const trail = useRef<(NavState & { scrollY: number })[]>([])
@@ -7629,6 +8118,7 @@ function App() {
     if (next.collection !== undefined) setCollection(next.collection)
     if (next.query !== undefined) setQuery(next.query)
     if (next.experienceId !== undefined) setExperienceId(next.experienceId)
+    if (next.eventId !== undefined) setEventId(next.eventId)
     if (next.orderId !== undefined) setOrderId(next.orderId)
     if (next.preset !== undefined) setPreset(next.preset)
   }
@@ -7685,6 +8175,7 @@ function App() {
   }
   const go = (next: Screen) => travel({ screen: next })
   const openOrder = (id: string) => travel({ screen: "order", orderId: id })
+  const openEvent = (id: string) => travel({ screen: "event", eventId: id })
   const openProduct: OpenProduct = (handle) => travel({ screen: "product", productHandle: handle })
   const openArticle = (id: string) => travel({ screen: "article", articleId: id })
   const chooseCollection = (handle: string) => {
@@ -7725,6 +8216,7 @@ function App() {
     home: (
       <Home
         go={go}
+        openEvent={openEvent}
         openProduct={openProduct}
         openCollection={openCollection}
         openPreset={openPreset}
@@ -7786,6 +8278,8 @@ function App() {
     onboarding: <Onboarding go={go} />,
     loyalty: <Loyalty go={go} />,
     vip: <Vip go={go} />,
+    event: <EventPage go={go} eventId={eventId} />,
+    tickets: <Tickets go={go} openEvent={openEvent} />,
     gift: <Gift go={go} />,
     discovery: <Discovery go={go} />,
     ai: <AIAdvisor go={go} openProduct={openProduct} />,

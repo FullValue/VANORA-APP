@@ -3,6 +3,7 @@ import { App as NativeApp } from "@capacitor/app"
 import { Capacitor } from "@capacitor/core"
 import type { User } from "@supabase/supabase-js"
 import {
+  backendMode,
   invokeFunction,
   fetchGiftCardForCheckout,
   fetchLoyalty,
@@ -370,6 +371,10 @@ export async function refreshOrders() {
         if (!accountChanged(who)) setOrdersState({ loyalty: null })
       },
     )
+  } else if (backendMode === "local") {
+    // Sans base : le statut de membre et les invitations d'essai vivent sur cet appareil
+    setOrdersState({ loyalty: null, launchAlerts: [], stockAlerts: [] })
+    void Promise.all([fetchMyVip(), fetchMyTickets()]).then(([vip, tickets]) => setOrdersState({ vip, tickets }))
   } else {
     setOrdersState({ loyalty: null, launchAlerts: [], vip: null, tickets: [], stockAlerts: [] })
   }

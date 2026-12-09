@@ -4,6 +4,7 @@ import { demoMode } from "../commerce/demoMode"
 import { demoAuth, demoFetch } from "../commerce/demo"
 import { createClient } from "@supabase/supabase-js"
 import { journal, type JournalArticle, type JournalBlock } from "../data/journal"
+import { localSeed } from "./localSeed"
 
 // Contenus gérés par Vanora. Trois modes :
 // - supabase : la vraie base, dès que les clés sont renseignées ;
@@ -392,16 +393,36 @@ function localRead<T>(table: TableName): T[] {
   } catch {
     // Stockage indisponible : on repart des valeurs initiales
   }
-  if (table === "settings") {
-    return [
-      {
-        id: 1,
-        shop_name: "VANORA Parfums",
-        address: "30 rue Henri Barbusse, Nanterre",
-      },
-    ] as T[]
+  // Cartes du carrousel créées par supabase/021_carrousel_accueil.sql sur une base neuve
+  if (table === "home_cards") {
+    const shopify = "https://cdn.shopify.com/s/files/1/0965/7149/0650/collections/"
+    return (
+      [
+        ["Bons plans", "Perfumeshots.jpg?v=1761672324", { promo: true }],
+        ["Nouveautés", "2025-08-27T185711.036.jpg?v=1761672261", { news: true }],
+        ["Hype du moment", "Fernando_Gomez.jpg?v=1756314071", { collections: ["nos-meilleures-ventes"] }],
+        ["Corps & soins", "2_a9231b2f-d10d-4802-a839-787ee40a1971.jpg?v=1763294175", { collections: ["produits-corps"] }],
+        ["Cheveux", "ELEMIS_PRO-COLLAGEN_TONING_MIST_-_Brume_visage.jpg?v=1763301280", { collections: ["brumes-corps-cheveux"] }],
+        ["Maison", "3_1c1524e7-3bf5-453c-92b3-50b6f70d07f3.jpg?v=1763304766", { collections: ["bougies-parfumees", "lessive"] }],
+      ] as const
+    ).map(([title, file, target], position) => ({
+      id: `local-${position}`,
+      name: title,
+      title,
+      subtitle: null,
+      image: `${shopify}${file}&width=900`,
+      text_position: "bas-gauche",
+      text_color: "#ffffff",
+      overlay: 45,
+      position,
+      published: true,
+      starts_at: null,
+      ends_at: null,
+      target,
+    })) as T[]
   }
-  return []
+  // Tout le reste part des contenus d'exemple : la preview montre l'app avec chaque rubrique activée
+  return import.meta.env.DEV ? (localSeed(table) as T[]) : []
 }
 function localWrite(table: TableName, rows: unknown[]) {
   localStorage.setItem(localKey(table), JSON.stringify(rows))
@@ -483,6 +504,9 @@ const byPosition = <T extends { position: number }>(rows: T[]) =>
 
 async function publicTable<T>(table: TableName, order = "position"): Promise<T[]> {
   if (backendMode === "local") {
+    // Journal du mode local : les articles et la capsule du site, tant que rien n'a été saisi dans l'admin
+    if (table === "articles" && localStorage.getItem(localKey(table)) === null)
+      return (await import("../data/journalSite.json")).default as unknown as T[]
     return localRead<T & { published?: boolean }>(table).filter((r) => r.published !== false)
   }
   if (!supabase) return []
@@ -909,7 +933,28 @@ const vipError = (message: string) =>
   vipMessages[Object.keys(vipMessages).find((k) => message.includes(k)) ?? ""] ??
   "Une erreur est survenue. Merci de réessayer."
 
+// --- Mode local : statut de membre et invitations gardés sur cet appareil, pour essayer le parcours
+const LOCAL_VIP_KEY = "vanora.dev.vip"
+const LOCAL_TICKETS_KEY = "vanora.dev.event_tickets"
+export const localVip = {
+  get: () => backendMode === "local" && localStorage.getItem(LOCAL_VIP_KEY) === "1",
+  set: (on: boolean) => (on ? localStorage.setItem(LOCAL_VIP_KEY, "1") : localStorage.removeItem(LOCAL_VIP_KEY)),
+}
+function localTickets(): EventTicket[] {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_TICKETS_KEY) ?? "[]")
+  } catch {
+    return []
+  }
+}
+const localSeatsTaken = (eventId: string) =>
+  localTickets()
+    .filter((t) => t.event_id === eventId && t.status !== "annule")
+    .reduce((n, t) => n + t.quantity, 0)
+
 export async function fetchMyVip(): Promise<VipStatus | null> {
+  if (backendMode === "local")
+    return { vip: localVip.get(), source: localVip.get() ? "manuel" : null, spent_cents: 0, threshold_cents: null }
   if (!supabase) return null
   const { data, error } = await supabase.rpc("my_vip")
   if (error) throw new Error(error.message)
@@ -917,6 +962,7 @@ export async function fetchMyVip(): Promise<VipStatus | null> {
 }
 
 export async function fetchMyTickets(): Promise<EventTicket[]> {
+  if (backendMode === "local") return localTickets().filter((t) => t.status !== "annule")
   if (!supabase) return []
   const { data, error } = await supabase.rpc("my_event_tickets")
   if (error) throw new Error(error.message)
@@ -924,6 +970,13 @@ export async function fetchMyTickets(): Promise<EventTicket[]> {
 }
 
 export async function fetchEventAvailability(): Promise<Record<string, number | null>> {
+  if (backendMode === "local")
+    return Object.fromEntries(
+      localRead<VipEvent>("vip_events").map((e) => [
+        e.id,
+        e.capacity == null ? null : Math.max(e.capacity - localSeatsTaken(e.id), 0),
+      ]),
+    )
   if (!supabase) return {}
   const { data, error } = await supabase.rpc("vip_event_availability")
   if (error) return {}
@@ -937,6 +990,29 @@ export async function fetchVipTeaser(): Promise<number> {
 }
 
 export async function bookVipEvent(eventId: string, quantity: number): Promise<string> {
+  if (backendMode === "local") {
+    const event = localRead<VipEvent>("vip_events").find((e) => e.id === eventId)
+    if (!localVip.get()) throw new Error(vipMessages.VIP_REQUIS)
+    if (!event || event.booking_open === false) throw new Error(vipMessages.EVENEMENT_INDISPONIBLE)
+    if (event.capacity != null && localSeatsTaken(eventId) + quantity > event.capacity) throw new Error(vipMessages.COMPLET)
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("")
+    const total = Math.round(Number(event.price ?? 0) * 100) * quantity
+    const ticket: EventTicket = {
+      id: crypto.randomUUID(),
+      code,
+      event_id: eventId,
+      title: event.title,
+      starts_at: event.starts_at ?? null,
+      location: event.location ?? null,
+      quantity,
+      amount_cents: 0,
+      total_cents: total,
+      status: "reserve",
+      created_at: new Date().toISOString(),
+    }
+    localStorage.setItem(LOCAL_TICKETS_KEY, JSON.stringify([...localTickets(), ticket]))
+    return code
+  }
   if (!supabase) throw new Error(vipMessages.CONNEXION_REQUISE)
   const { data, error } = await supabase.rpc("book_vip_event", { p_event: eventId, p_quantity: quantity })
   if (error) throw new Error(vipError(error.message))
@@ -944,6 +1020,13 @@ export async function bookVipEvent(eventId: string, quantity: number): Promise<s
 }
 
 export async function cancelVipTicket(id: string) {
+  if (backendMode === "local") {
+    localStorage.setItem(
+      LOCAL_TICKETS_KEY,
+      JSON.stringify(localTickets().map((t) => (t.id === id ? { ...t, status: "annule" } : t))),
+    )
+    return
+  }
   if (!supabase) return
   const { error } = await supabase.rpc("cancel_vip_ticket", { p_id: id })
   if (error) throw new Error(vipError(error.message))
