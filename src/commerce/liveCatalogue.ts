@@ -138,6 +138,8 @@ export function setCatalogueOverrides(
 
 const REFRESH_AFTER = 5 * 60 * 1000
 let version = 0
+// Numéro de version du catalogue (masquages, prix, réglages de l'admin) : sert de clé aux caches dérivés
+export const catalogueVersion = () => version
 let lastLoad = 0
 let loading = false
 const listeners = new Set<() => void>()

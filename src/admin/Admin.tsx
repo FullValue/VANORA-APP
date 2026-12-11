@@ -6,6 +6,7 @@ import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
 import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
 import catalogue from "../data/catalogue.json"
+import createursData from "../data/createurs.json"
 import visuels from "../data/visuels.json"
 import { NotificationCenter, type CenterItem, type NotificationCategory } from "../notifications/NotificationCenter"
 import {
@@ -60,6 +61,7 @@ import {
   type OrderStatus,
   type Launch,
   type MaisonOverride,
+  type CreatorOverride,
   type ProductOverride,
   type TeamMember,
   type Row,
@@ -185,7 +187,7 @@ const sections: Record<string, Section> = {
   Sorties: {
     table: "launches",
     title: "Prochaines sorties",
-    intro: "Les parfums à venir. Les clients peuvent demander à être prévenus.",
+    intro: "Les parfums à venir. La première sortie de la liste s’affiche sur l’accueil ; chacune a sa bannière sur la page « Prochaines sorties ». Les clients peuvent demander à être prévenus.",
     singular: "une sortie",
     defaults: { published: true, position: 0 },
     summary: (r) => String(r.title),
@@ -193,9 +195,17 @@ const sections: Record<string, Section> = {
     fields: [
       { key: "title", label: "Nom du parfum", required: true },
       { key: "brand", label: "Maison" },
+      { key: "kicker", label: "Surtitre de la bannière", help: "Par exemple : Avant-première. Vide : « Bientôt »." },
       { key: "expected_label", label: "Arrivée prévue", help: "Texte libre, par exemple : Janvier 2027" },
+      { key: "image", label: "Photo de la bannière", type: "image" },
+      { key: "video", label: "Film de la bannière (remplace la photo)", type: "video" },
       { key: "description", label: "Description", type: "textarea" },
-      { key: "image", label: "Photo", type: "image" },
+      { key: "notes", label: "Notes annoncées", help: "Séparées par des virgules, par exemple : Oud, Ambre, Vanille." },
+      {
+        key: "product_handle",
+        label: "Fiche du parfum, une fois arrivé",
+        help: "Son identifiant Shopify. Renseigné, le bouton « Me prévenir » devient « Voir le parfum ».",
+      },
       position,
       published,
     ],
@@ -203,7 +213,7 @@ const sections: Record<string, Section> = {
   "Événements VIP": {
     table: "vip_events",
     title: "Événements VIP",
-    intro: "Les rendez-vous privés, visibles et réservables uniquement par les membres du Cercle. Les inscrits se voient dans « Participants ».",
+    intro: "Les rendez-vous de la boutique : tout le monde les voit sur l’accueil, seuls les membres du Cercle peuvent y prendre une place. Les inscrits se voient dans « Participants ».",
     singular: "un événement",
     defaults: { published: true, position: 0, max_per_booking: 2, booking_open: true },
     summary: (r) => String(r.title),
@@ -323,23 +333,14 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "hero_subtitle", label: "Phrase d’accueil", help: "Sous « Bonjour » en haut de l’accueil." },
       { key: "home_explore_label", label: "Bouton « Explorer les parfums »" },
       { key: "home_advisor_label", label: "Bouton « Trouver mon parfum »" },
-      { key: "home_collection_title", label: "Titre de la sélection", help: "Par exemple : Nouveautés" },
-      {
-        key: "home_collection",
-        label: "Collection mise en avant",
-        type: "select",
-        options: catalogue.collections.map((c) => ({ value: c.handle, label: c.handle })),
-        help: "La collection Shopify présentée sous ce titre. Pour choisir les parfums un par un, indiquez une position sur l’accueil dans « Produits ».",
-      },
       { key: "home_promo_title", label: "Titre de la rangée promotions", help: "Par exemple : Promotions" },
-      { key: "home_maisons_title", label: "Titre du carrousel des logos", help: "Par exemple : Nos maisons d’exception" },
-      { key: "home_maisons_subtitle", label: "Titre des maisons", help: "Par exemple : Des créateurs singuliers" },
+      { key: "home_maisons_title", label: "Titre du bandeau des maisons", help: "Ce bandeau est masqué sur l’accueil pour le moment : ce titre n’est pas affiché." },
+      { key: "home_maisons_subtitle", label: "Titre de la page Créateurs", help: "Par exemple : Des créateurs singuliers" },
       { key: "home_gift_title", label: "Titre de la carte cadeau" },
       { key: "home_advisor_title", label: "Conseiller : titre" },
       { key: "home_advisor_text", label: "Conseiller : texte" },
       { key: "home_launch_title", label: "Titre des sorties" },
       { key: "home_experience_title", label: "Titre des expériences" },
-      { key: "home_journal_title", label: "Titre du journal" },
       { key: "onboarding_title", label: "Écran d’inscription : titre" },
       { key: "onboarding_subtitle", label: "Écran d’inscription : suite du titre" },
       { key: "onboarding_video", label: "Écran d’inscription : film", type: "video" },
@@ -2806,6 +2807,73 @@ function Maisons() {
   )
 }
 
+// Créateurs (parfumeurs) : ceux du site avec leur portrait, et ceux lus dans la ligne « Parfumeur » des fiches.
+// On y écrit leur histoire, on change leur portrait, ou on masque un nom saisi par erreur.
+function Creators() {
+  useCatalogueVersion()
+  const { rows, error, reload } = useRows<CreatorOverride>("creator_overrides")
+  const [editing, setEditing] = useState<string | null>(null)
+  const [query, setQuery] = useState("")
+  const names = useMemo(() => {
+    const all = new Set<string>()
+    for (const list of Object.values(createursData as Record<string, { name: string }[]>)) for (const c of list) all.add(c.name)
+    for (const p of catalogue.products as { perfumer?: string | null }[])
+      for (const n of (p.perfumer ?? "").split(/\s+et\s+|,|&|\//)) if (n.trim().length > 2) all.add(n.trim())
+    return [...all].sort((x, y) => x.localeCompare(y, "fr"))
+  }, [])
+  const fields: Field[] = [
+    { key: "bio", label: "Son histoire", type: "textarea", help: "Quelques lignes : son parcours, sa manière de composer. Affichée sur sa fiche." },
+    { key: "photo", label: "Portrait", type: "image", help: "Laissé vide, le portrait d’origine reste affiché (ou ses initiales s’il n’y en a pas)." },
+    { key: "hidden", label: "Masquer ce créateur", type: "bool", help: "Pour un nom saisi par erreur dans une fiche produit." },
+  ]
+  if (editing) {
+    return (
+      <div className="adm-panel">
+        <h2>{editing}</h2>
+        <Editor
+          fields={fields}
+          initial={rows?.find((r) => r.name === editing) ?? { name: editing, hidden: false }}
+          onCancel={() => setEditing(null)}
+          onSave={async (row) => {
+            await adminSave("creator_overrides", row)
+            await reload()
+            setEditing(null)
+          }}
+        />
+      </div>
+    )
+  }
+  const shown = names.filter((n) => n.toLowerCase().includes(query.trim().toLowerCase()))
+  return (
+    <>
+      <p className="adm-intro">
+        Les créateurs viennent des fiches produits. Écrivez ici leur histoire, changez leur portrait, ou masquez un nom
+        saisi par erreur.
+      </p>
+      {error && <p className="adm-error">{error}</p>}
+      <label className="adm-field">
+        <span>Chercher un créateur</span>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom" />
+      </label>
+      <div className="adm-panel adm-list">
+        {shown.map((name) => {
+          const rule = rows?.find((r) => r.name === name)
+          return (
+            <button key={name} onClick={() => setEditing(name)}>
+              <span>
+                <b>{name}</b>
+              </span>
+              <em className={rule?.hidden ? "" : "is-on"}>
+                {rule?.hidden ? "Masqué" : rule?.bio?.trim() ? "Histoire écrite" : "Sans histoire"}
+              </em>
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 function CustomerMessage({ customer }: { customer: AdminCustomer }) {
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
@@ -3251,7 +3319,7 @@ function TeamNotifications({
 
 const menu: { title: string; tabs: string[] }[] = [
   { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
-  { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Shopify"] },
+  { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Créateurs", "Shopify"] },
   { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
   { title: "Contenus", tabs: ["Carrousel d’accueil", "L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
   {
@@ -3369,6 +3437,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Clients" && <Customers onLoyalty={() => setTab("Fidélité clients")} />}
         {tab === "Produits" && <Products />}
         {tab === "Maisons" && <Maisons />}
+        {tab === "Créateurs" && <Creators />}
         {tab === "Équipe" && <Team />}
         {tab === "Shopify" && <ShopifyLinks />}
         {tab && settingsGroups[tab] && <SettingsPanel key={tab} group={tab} />}
@@ -3537,7 +3606,9 @@ function HomeCardsAdmin() {
                   <b>{card.title}</b>
                   <small>
                     {card.name && card.name !== card.title ? `${card.name} · ` : ""}
-                    {productsForTarget(card.target ?? {}).length > 0
+                    {card.target?.page === "createurs"
+                      ? "Ouvre la page des créateurs"
+                      : productsForTarget(card.target ?? {}).length > 0
                       ? `${productsForTarget(card.target ?? {}).length} produits`
                       : "Aucun produit pour l’instant : masquée sur l’accueil"}
                   </small>
@@ -3782,7 +3853,11 @@ function CardEditor({
           cards={[{ ...(blankCard as HomeCard), ...row, id: "apercu", title: row.title || "Titre de la carte" } as HomeCard]}
           onOpen={() => undefined}
         />
-        <small>{count} produit{count > 1 ? "s" : ""} dans la Boutique avec ces filtres.</small>
+        <small>
+          {target.page === "createurs"
+            ? "Cette carte ouvre la page des créateurs."
+            : `${count} produit${count > 1 ? "s" : ""} dans la Boutique avec ces filtres.`}
+        </small>
       </div>
 
       <section className="adm-panel adm-form">
@@ -3833,7 +3908,17 @@ function CardEditor({
       </section>
 
       <section className="adm-panel adm-form">
-        <h2>Destination dans la Boutique</h2>
+        <h2>Destination</h2>
+        <label className="adm-check">
+          <input
+            type="checkbox"
+            checked={target.page === "createurs"}
+            onChange={(e) => setTarget(e.target.checked ? { page: "createurs" } : {})}
+          />
+          Ouvrir la page des créateurs (au lieu de la Boutique)
+        </label>
+        {target.page !== "createurs" && (
+          <>
         <p className="adm-intro">
           Sans filtre, la carte ouvre tout le catalogue. Dans une même liste, un produit doit correspondre à l’un des
           choix ; entre les listes, à tous.
@@ -3881,6 +3966,8 @@ function CardEditor({
           <button type="button" className="adm-link" onClick={() => setTarget({})}>
             Retirer tous les filtres (tout le catalogue)
           </button>
+        )}
+          </>
         )}
       </section>
 

@@ -75,6 +75,11 @@ export type Launch = {
   description: string | null
   expected_label: string | null
   image: string | null
+  // Ajoutés par supabase/025_sorties_bannieres.sql : film de bannière, surtitre, notes, fiche du parfum une fois arrivé
+  video?: string | null
+  kicker?: string | null
+  notes?: string | null
+  product_handle?: string | null
   position: number
   published: boolean
 }
@@ -278,6 +283,14 @@ export type HomeCard = {
 export const cardLive = (c: HomeCard, now = new Date().toISOString()) =>
   c.published && (!c.starts_at || c.starts_at <= now) && (!c.ends_at || c.ends_at > now)
 
+// Créateur (parfumeur) retouché dans l'admin : son histoire, son portrait, ou masqué.
+// Ajouté par supabase/028_createurs_admin.sql ; la clé est le nom tel qu'il s'affiche dans l'app.
+export type CreatorOverride = {
+  name: string
+  bio: string | null
+  photo: string | null
+  hidden: boolean
+}
 export type MaisonOverride = {
   handle: string
   hidden: boolean
@@ -343,6 +356,7 @@ export type TableName =
   | "product_promotions"
   | "visual_overrides"
   | "favor_requests"
+  | "creator_overrides"
   | "event_tickets"
   | "coffret_formats"
   | "stock_alerts"
@@ -401,6 +415,8 @@ function localRead<T>(table: TableName): T[] {
         ["Bons plans", "Perfumeshots.jpg?v=1761672324", { promo: true }],
         ["Nouveautés", "2025-08-27T185711.036.jpg?v=1761672261", { news: true }],
         ["Hype du moment", "Fernando_Gomez.jpg?v=1756314071", { collections: ["nos-meilleures-ventes"] }],
+        // Ajoutée par supabase/024_carte_createurs.sql : ouvre la page des créateurs
+        ["Des créateurs singuliers", "../files/444D255F-C6B9-4723-89C9-2C911F29D2C1.webp?v=1785435802", { page: "createurs" }],
         ["Corps & soins", "2_a9231b2f-d10d-4802-a839-787ee40a1971.jpg?v=1763294175", { collections: ["produits-corps"] }],
         ["Cheveux", "ELEMIS_PRO-COLLAGEN_TONING_MIST_-_Brume_visage.jpg?v=1763301280", { collections: ["brumes-corps-cheveux"] }],
         ["Maison", "3_1c1524e7-3bf5-453c-92b3-50b6f70d07f3.jpg?v=1763304766", { collections: ["bougies-parfumees", "lessive"] }],
@@ -462,6 +478,7 @@ export type Content = {
   visualOverrides: VisualOverride[]
   coffretFormats: CoffretFormat[]
   homeCards: HomeCard[]
+  creatorOverrides: CreatorOverride[]
 }
 let content: Content = {
   loaded: false,
@@ -478,6 +495,7 @@ let content: Content = {
   visualOverrides: [],
   coffretFormats: [],
   homeCards: [],
+  creatorOverrides: [],
 }
 const listeners = new Set<() => void>()
 
@@ -525,7 +543,7 @@ export async function refreshContent() {
     return
   }
   try {
-    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats, homeCards] =
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats, homeCards, creatorOverrides] =
       await Promise.all([
         publicTable<Settings>("settings", "id"),
         publicTable<Experience>("experiences"),
@@ -546,6 +564,8 @@ export async function refreshContent() {
         publicTable<VisualOverride>("visual_overrides", "key").catch(() => []),
         publicTable<CoffretFormat>("coffret_formats").catch(() => []),
         publicTable<HomeCard>("home_cards").catch(() => []),
+        // Table ajoutée par 028 : absente d'une base plus ancienne, l'app garde simplement les créateurs d'origine
+        publicTable<CreatorOverride>("creator_overrides", "name").catch(() => []),
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
@@ -567,6 +587,7 @@ export async function refreshContent() {
       visualOverrides,
       coffretFormats: byPosition(coffretFormats),
       homeCards: byPosition(homeCards),
+      creatorOverrides,
     }
     // Gardé sur l'appareil : la prochaine ouverture affiche ces contenus sans attendre le réseau
     if (backendMode !== "local" && !demoMode) writeCache(CONTENT_CACHE, { content, articles: cachedArticles })
@@ -857,6 +878,13 @@ export async function lookupGiftCard(
   return data[0] ?? null
 }
 
+// Identifiant du client connecté, transmis au paiement Shopify pour retrouver sa commande ensuite
+export async function currentUserId(): Promise<string | null> {
+  if (!supabase) return null
+  const { data } = await supabase.auth.getSession()
+  return data.session?.user.id ?? null
+}
+
 export async function fetchMyOrders(): Promise<TrackedOrder[]> {
   if (!supabase) return []
   const { data, error } = await supabase.rpc("my_orders")
@@ -927,11 +955,40 @@ const vipMessages: Record<string, string> = {
   EVENEMENT_INDISPONIBLE: "Ce rendez-vous n’est plus ouvert à la réservation.",
   BILLET_PAYANT: "Ce rendez-vous se règle par paiement.",
   ANNULATION_IMPOSSIBLE: "Cette place ne peut plus être annulée dans l’app. Contactez VANORA.",
-  CONNEXION_REQUISE: "Connectez-vous pour réserver.",
+  CONNEXION_REQUISE: "Connectez-vous pour continuer.",
+  DEJA_MEMBRE: "Vous faites déjà partie du Cercle.",
+  DEMANDE_DEJA_ENVOYEE: "Votre demande est déjà entre les mains de VANORA.",
 }
 const vipError = (message: string) =>
   vipMessages[Object.keys(vipMessages).find((k) => message.includes(k)) ?? ""] ??
   "Une erreur est survenue. Merci de réessayer."
+
+// Demande d'accès au Cercle (supabase/026_demande_cercle.sql) : transmise à l'équipe, qui répond dans les notifications.
+// L'appareil retient qu'elle est partie, pour ne pas la proposer deux fois.
+const VIP_REQUEST_KEY = "vanora.vip.request"
+// Vrai si ce compte (et non un autre client du même téléphone) a fait sa demande depuis moins de 30 jours,
+// le délai après lequel le serveur en accepte une nouvelle
+export const vipRequestSent = (who: string) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIP_REQUEST_KEY) ?? "null") as { who?: string; at?: string } | null
+    if (!saved?.at || saved.who !== who) return false
+    return Date.now() - new Date(saved.at).getTime() < 30 * 24 * 3600 * 1000
+  } catch {
+    return false
+  }
+}
+export async function requestVipAccess(who: string, message = "") {
+  if (backendMode !== "local") {
+    if (!supabase) throw new Error("Cette demande n’est pas disponible pour le moment.")
+    const { error } = await supabase.rpc("request_vip_access", { p_message: message })
+    if (error && !error.message.includes("DEMANDE_DEJA_ENVOYEE")) throw new Error(vipError(error.message))
+  }
+  try {
+    localStorage.setItem(VIP_REQUEST_KEY, JSON.stringify({ who, at: new Date().toISOString() }))
+  } catch {
+    // Stockage indisponible : la demande est partie, elle sera simplement reproposée
+  }
+}
 
 // --- Mode local : statut de membre et invitations gardés sur cet appareil, pour essayer le parcours
 const LOCAL_VIP_KEY = "vanora.dev.vip"
@@ -1270,13 +1327,24 @@ export async function adminList<T>(table: TableName): Promise<T[]> {
   return data as T[]
 }
 
+// Colonne qui identifie une ligne : la plupart des tables ont un « id », les réglages par produit,
+// maison, visuel ou créateur se retrouvent par leur clé propre
+const rowKey = (table: TableName) =>
+  table === "product_overrides" || table === "maison_overrides" || table === "product_promotions"
+    ? "handle"
+    : table === "visual_overrides"
+      ? "key"
+      : table === "creator_overrides"
+        ? "name"
+        : "id"
+
 export async function adminSave(table: TableName, row: Row) {
   if (backendMode === "local") {
     const rows = localRead<Row>(table)
-    const id = row.id ?? crypto.randomUUID()
-    const exists = rows.some((r) => r.id === id)
-    const next = { ...row, id }
-    localWrite(table, exists ? rows.map((r) => (r.id === id ? next : r)) : [...rows, next])
+    const key = rowKey(table) as keyof Row
+    const next = key === "id" ? { ...row, id: row.id ?? crypto.randomUUID() } : row
+    const exists = rows.some((r) => r[key] === next[key])
+    localWrite(table, exists ? rows.map((r) => (r[key] === next[key] ? { ...r, ...next } : r)) : [...rows, next])
   } else {
     // Les réglages tiennent sur une seule ligne, créée à l'installation : on la modifie seulement
     const { error } =

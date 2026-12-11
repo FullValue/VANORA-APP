@@ -12,6 +12,8 @@ export type ShopTarget = {
   families?: string[]
   promo?: boolean
   news?: boolean
+  // La carte ouvre une page de l'app au lieu de la Boutique (les filtres sont alors ignorés)
+  page?: "createurs"
 }
 
 const fold = (text: string) =>

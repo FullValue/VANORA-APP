@@ -338,6 +338,22 @@ export function rememberBooking(code: string, email: string) {
   void refreshBookings()
 }
 
+// Retour de la page de paiement Shopify : la commande arrive par webhook quelques secondes après.
+// Si une commande plus récente que l'ouverture du paiement apparaît, le panier est vidé.
+export async function afterShopifyCheckout(clearCart: () => void) {
+  // Le paiement a été ouvert juste avant : une commande de la dernière demi-heure est celle-ci
+  const since = Date.now() - 30 * 60 * 1000
+  for (const wait of [0, 4000, 10000]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+    await refreshOrders()
+    const fresh = state.orders.some((o) => new Date(o.processedAt).getTime() >= since)
+    if (fresh) {
+      clearCart()
+      return
+    }
+  }
+}
+
 export async function refreshOrders() {
   const references = guestReferences()
   const who = state.customer?.email

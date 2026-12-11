@@ -80,20 +80,30 @@ async function resolveVariants(lines: CheckoutLine[]) {
   })
 }
 
-export async function createCheckoutUrl(lines: CheckoutLine[]): Promise<string> {
+// Client connecté dans l'app : son e-mail préremplit le paiement, et son identifiant suit la commande
+// (attribut caché « _vanora_user ») pour qu'elle apparaisse dans « Mes commandes » et donne des points.
+export type CheckoutBuyer = { email?: string | null; userId?: string | null }
+
+export async function createCheckoutUrl(lines: CheckoutLine[], buyer: CheckoutBuyer = {}): Promise<string> {
+  const input: Record<string, unknown> = { lines: await resolveVariants(lines) }
+  if (buyer.email) input.buyerIdentity = { email: buyer.email, countryCode: "FR" }
+  input.attributes = [
+    { key: "_vanora_app", value: "1" },
+    ...(buyer.userId ? [{ key: "_vanora_user", value: buyer.userId }] : []),
+  ]
   const data = await storefront<{
     cartCreate: {
       cart: { checkoutUrl: string } | null
       userErrors: { message: string }[]
     }
   }>(
-    `mutation CreateCart($lines: [CartLineInput!]!) @inContext(country: FR, language: FR) {
-      cartCreate(input: { lines: $lines }) {
+    `mutation CreateCart($input: CartInput!) @inContext(country: FR, language: FR) {
+      cartCreate(input: $input) {
         cart { checkoutUrl }
         userErrors { message }
       }
     }`,
-    { lines: await resolveVariants(lines) },
+    { input },
   )
   const { cart, userErrors } = data.cartCreate
   if (userErrors.length > 0) throw new Error(userErrors[0].message)

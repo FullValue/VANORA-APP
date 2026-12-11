@@ -54,8 +54,8 @@ const experiences = [
     location: address,
     price: null,
     payment_note: "Offert, sur réservation",
-    image: "/vanora/editorial/magistral-hero.jpg",
-    video: "/vanora/editorial/magistral-hero.mp4",
+    image: "/vanora/films/giardini-di-toscana.jpg",
+    video: "/vanora/films/giardini-di-toscana.mp4",
     max_participants: 2,
     position: 0,
     published: true,
@@ -111,7 +111,10 @@ const launches = [
     description:
       "Une nouvelle composition rejoint bientôt la collection. Demandez à être prévenu dès son arrivée en boutique.",
     expected_label: "Début d’année",
+    kicker: "Avant-première",
+    notes: "Bergamote, Iris, Bois de santal",
     image: "/vanora/films/les-eaux-primordiales.jpg",
+    video: "/vanora/films/les-eaux-primordiales.mp4",
     position: 0,
     published: true,
   },
@@ -130,12 +133,12 @@ const launches = [
 const eventDates = [inDays(9, 19), inDays(17, 15), inDays(30, 19, 30)]
 const vipEvents = [
   {
-    id: "exemple-soiree-magistral",
-    title: "Soirée découverte Maison Magistral",
+    id: "exemple-soiree-nouveautes",
+    title: "Soirée découverte des nouveautés",
     date_label: dateLabel(eventDates[0]),
     description:
-      "Une soirée en petit comité pour découvrir les créations de la maison, guidés par notre équipe.\n\nDégustation olfactive, échanges autour des matières et coupe de bienvenue.",
-    image: "/vanora/editorial/magistral-golden-boa.jpg",
+      "Une soirée en petit comité pour découvrir les dernières arrivées en boutique, guidés par notre équipe.\n\nDégustation olfactive, échanges autour des matières et coupe de bienvenue.",
+    image: "/vanora/films/plume-impression.jpg",
     starts_at: eventDates[0].toISOString(),
     location: address,
     capacity: 24,

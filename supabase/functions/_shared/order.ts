@@ -7,6 +7,30 @@ const money = (amount: number) => ({
   shopMoney: { amount: amount.toFixed(2), currencyCode: "EUR" },
 })
 
+// Jeton de l'API Admin de Shopify. Deux façons de le fournir dans les secrets Supabase :
+// - SHOPIFY_ADMIN_TOKEN : un jeton fixe (ancienne application personnalisée) ;
+// - SHOPIFY_CLIENT_ID et SHOPIFY_CLIENT_SECRET : l'identifiant et le secret d'une application du Dev Dashboard,
+//   installée sur la boutique. Shopify délivre alors un jeton valable 24 heures, redemandé avant son expiration.
+let issued: { token: string; until: number } | null = null
+async function shopifyAdminToken(): Promise<string | null> {
+  const fixed = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
+  if (fixed) return fixed
+  const id = Deno.env.get("SHOPIFY_CLIENT_ID")
+  const secret = Deno.env.get("SHOPIFY_CLIENT_SECRET")
+  const domain = Deno.env.get("SHOPIFY_STORE_DOMAIN")
+  if (!id || !secret || !domain) return null
+  if (issued && issued.until > Date.now() + 60_000) return issued.token
+  const res = await fetch(`https://${domain}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: id, client_secret: secret }),
+  })
+  if (!res.ok) throw new Error(`Shopify a refusé de délivrer un jeton (${res.status})`)
+  const body = await res.json()
+  issued = { token: String(body.access_token), until: Date.now() + Number(body.expires_in ?? 3600) * 1000 }
+  return issued.token
+}
+
 async function createShopifyOrder(
   // deno-lint-ignore no-explicit-any
   payload: any,
@@ -56,7 +80,7 @@ async function createShopifyOrder(
     // Le coffret découverte n'existe pas dans Shopify : il devient une ligne libre, à son prix
     lineItems: lines.map((l: { merchandiseId: string | null; quantity: number; title: string; unitPrice?: number }) =>
       l.merchandiseId
-        ? // Prix normal fixé par l'app (sans la réduction Shopify), pour que la commande corresponde au paiement
+        ? // Prix de vente lu chez Shopify au moment du paiement, pour que la commande corresponde au montant payé
           { variantId: l.merchandiseId, quantity: l.quantity, ...(l.unitPrice ? { priceSet: money(l.unitPrice) } : {}) }
         : { title: l.title, quantity: l.quantity, priceSet: money(l.unitPrice ?? 0), requiresShipping: true },
     ),
@@ -99,7 +123,7 @@ async function createShopifyOrder(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Shopify-Access-Token": Deno.env.get("SHOPIFY_ADMIN_TOKEN")!,
+        "X-Shopify-Access-Token": (await shopifyAdminToken())!,
       },
       body: JSON.stringify({
         query: `mutation CreateOrder($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
@@ -204,7 +228,7 @@ export async function finishOrder(
     const { data: shop } = await db.from("settings").select("email").eq("id", 1).maybeSingle()
     if (shop?.email) await sendQuietly(newOrderEmail(claimed, code, shop.email))
   }
-  const order = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
+  const order = (await shopifyAdminToken())
     ? await createShopifyOrder(
         claimed.payload,
         claimed.amount_cents,

@@ -331,6 +331,7 @@ export const demoFetch = async (input: RequestInfo | URL, init: RequestInit = {}
         : name === "favorites" || name === "stock_alerts" ? ["user_id", "handle"]
         : name === "visual_overrides" ? ["key"]
         : ["product_overrides", "maison_overrides", "product_promotions"].includes(name) ? ["handle"]
+        : name === "creator_overrides" ? ["name"]
         : ["id"]
       for (const row of Array.isArray(body) ? body : [body]) {
         const old = rows.find((r) => key.every((k) => row[k] != null && r[k] === row[k]))

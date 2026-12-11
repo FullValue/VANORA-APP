@@ -220,8 +220,16 @@ export async function payInApp(
   return null
 }
 
-// Sans Stripe configuré, le paiement passe par la page sécurisée de la boutique
-export async function openExternalCheckout(url: string) {
-  if (Capacitor.isNativePlatform()) await Browser.open({ url })
-  else window.location.assign(url)
+// Paiement des parfums sur la page sécurisée de la boutique Shopify. Dans l'app mobile, elle s'ouvre
+// par-dessus l'app ; à sa fermeture, onClose permet de vérifier si la commande est passée.
+export async function openExternalCheckout(url: string, onClose?: () => void) {
+  if (Capacitor.isNativePlatform()) {
+    if (onClose) {
+      const listener = await Browser.addListener("browserFinished", () => {
+        void listener.remove()
+        onClose()
+      })
+    }
+    await Browser.open({ url, presentationStyle: "popover" })
+  } else window.location.assign(url)
 }

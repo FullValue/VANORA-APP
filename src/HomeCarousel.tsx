@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { HomeCard } from "./backend"
 
 // Carrousel d'accueil : cartes plein cadre, défilement au doigt et lecture automatique en boucle.
@@ -12,12 +12,15 @@ export function HomeCarousel({
   seconds = 5,
   onOpen,
   preview = false,
+  media,
 }: {
   cards: HomeCard[]
   autoplay?: boolean
   seconds?: number
   onOpen: (card: HomeCard) => void
   preview?: boolean
+  // Visuel animé à la place de l'image, pour les cartes qui en ont un (créateurs)
+  media?: (card: HomeCard) => ReactNode
 }) {
   const track = useRef<HTMLDivElement>(null)
   const [index, setIndex] = useState(0)
@@ -111,7 +114,9 @@ export function HomeCarousel({
               tabIndex={copy ? -1 : undefined}
               style={{ color: card.text_color || "#ffffff" }}
             >
-              {card.image ? (
+              {media?.(card) ? (
+                media(card)
+              ) : card.image ? (
                 <img
                   src={card.image}
                   alt=""

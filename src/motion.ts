@@ -5,7 +5,7 @@ import { flushSync } from "react-dom"
 
 export type NavDirection = "forward" | "back" | "tab"
 
-type Transition = { finished: Promise<void>; skipTransition: () => void }
+type Transition = { finished: Promise<void>; ready?: Promise<void>; skipTransition: () => void }
 type TransitionDocument = Document & {
   startViewTransition?: (update: () => void) => Transition
 }
@@ -82,6 +82,8 @@ export function screenTransition(
     }
   })
   running = transition
+  // Une transition interrompue par la suivante rejette aussi « ready » : sans conséquence, on l'ignore
+  void transition.ready?.catch(() => {})
   void transition.finished
     .catch(() => {})
     .then(() => {
@@ -97,7 +99,7 @@ export function screenTransition(
 // Les blocs sous la ligne de flottaison montent doucement quand ils entrent à l'écran.
 // Ceux déjà visibles ne sont jamais masqués : la transition d'écran suffit.
 const REVEAL =
-  ".section-heading, .product-card, .editorial-card, .journal-row, .journal-lead, .maison-card, .olfactory > .eyebrow, .olfactory > h2, .olfactory-visual, .olfactory-character, .product-facts, .pdp-services, .same-house-seal, .experience-list article, .reward-card, .account-tiles button, .insert, .launch-card, .stone-ticket, .private-event, .niche, .atelier-advisor, .home-world, .event-poster"
+  ".section-heading, .product-card, .editorial-card, .journal-row, .journal-lead, .maison-card, .olfactory > .eyebrow, .olfactory > h2, .olfactory-visual, .olfactory-character, .product-facts, .pdp-services, .same-house-seal, .experience-list article, .reward-card, .account-tiles button, .insert, .launch-card, .stone-ticket, .private-event, .niche, .atelier-advisor, .circle-pass, .createur-row, .createur-words blockquote, .reco, .circle-perks li, .circle-door, .launch-card, .home-world, .event-poster"
 
 let observer: IntersectionObserver | null = null
 const seen = new WeakSet<Element>()

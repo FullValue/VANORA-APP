@@ -152,9 +152,10 @@ async function variantIds(lines: Line[]) {
       (nodes.length === 1 ? nodes[0] : null)
     if (!match) throw new Refusal(`Le format ${line.variant} de ${product.title} n’est plus disponible.`)
     if (!match.availableForSale) throw new Refusal(`${product.title} (${line.variant}) est épuisé.`)
-    // Pas de promotion venue de Shopify dans l'app : le prix barré redevient le prix de vente.
-    // Les promotions se règlent dans l'admin Vanora (product_promotions).
-    const unitPrice = Math.max(Number(match.price?.amount ?? 0), Number(match.compareAtPrice?.amount ?? 0))
+    // Le client paie le prix de vente de Shopify, promotion Shopify comprise (prix barré), comme sur le site
+    // et comme l'app l'affiche (src/commerce/mergeCatalogue.ts). Les promotions de l'admin Vanora
+    // (product_promotions) s'appliquent ensuite sur ce prix.
+    const unitPrice = Number(match.price?.amount ?? 0)
     return { merchandiseId: match.id as string, quantity: line.quantity, title: product.title as string, unitPrice }
   })
 }
