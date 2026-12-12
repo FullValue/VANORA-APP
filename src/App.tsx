@@ -495,6 +495,9 @@ function Button({
   )
 }
 
+// Nombre d'une pastille : au-delà de 99, « 99+ » pour rester lisible
+const badgeText = (value: string | number) => (Number(value) > 99 ? "99+" : String(value))
+
 function IconButton({
   icon,
   label,
@@ -516,7 +519,7 @@ function IconButton({
       <Icon name={icon} />
       {badge && (
         <span className="badge" key={badge}>
-          {badge}
+          {badgeText(badge)}
         </span>
       )}
     </button>
@@ -1069,6 +1072,77 @@ function GiftPocket({ amount }: { amount?: string }) {
       <i className="spark" />
     </span>
   )
+}
+
+// Bande en boucle qui avance seule (de droite à gauche) et se fait défiler au doigt.
+// Le contenu est doublé : passé la moitié, on revient d'une moitié en arrière, sans que cela se voie.
+// Le doigt met l'avance en pause ; elle reprend doucement deux secondes après le dernier geste.
+function useLoopScroll(ref: { current: HTMLElement | null }, count: number) {
+  useEffect(() => {
+    const el = ref.current
+    if (!el || count === 0) return
+    const SPEED = 26 // px par seconde
+    let raf = 0
+    let last = 0
+    let pos = el.scrollLeft
+    let speed = 0
+    let holdUntil = 0
+    let touching = false
+    const half = () => el.scrollWidth / 2
+    const wrap = () => {
+      const h = half()
+      if (h <= 0) return
+      if (el.scrollLeft >= h) el.scrollLeft -= h
+      else if (el.scrollLeft <= 0) el.scrollLeft += h
+      pos = el.scrollLeft
+    }
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick)
+      const dt = last ? Math.min(t - last, 48) : 16
+      last = t
+      if (touching || t < holdUntil || document.hidden) {
+        speed = 0
+        pos = el.scrollLeft
+        return
+      }
+      speed += (SPEED - speed) * Math.min(1, dt / 700)
+      pos += (speed * dt) / 1000
+      el.scrollLeft = pos
+      if (el.scrollLeft >= half()) wrap()
+    }
+    const hold = () => {
+      touching = true
+    }
+    const release = () => {
+      touching = false
+      holdUntil = performance.now() + 2000
+    }
+    // Défilement du doigt, de la molette ou de l'inertie : on suit, et on boucle aux deux bouts
+    const scrolled = () => {
+      if (touching || performance.now() < holdUntil) {
+        holdUntil = Math.max(holdUntil, performance.now() + 2000)
+        wrap()
+      }
+    }
+    el.addEventListener("pointerdown", hold, { passive: true })
+    el.addEventListener("touchstart", hold, { passive: true })
+    window.addEventListener("pointerup", release, { passive: true })
+    el.addEventListener("touchend", release, { passive: true })
+    el.addEventListener("touchcancel", release, { passive: true })
+    el.addEventListener("wheel", release, { passive: true })
+    el.addEventListener("scroll", scrolled, { passive: true })
+    if (!reducedMotion()) raf = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(raf)
+      el.removeEventListener("pointerdown", hold)
+      el.removeEventListener("touchstart", hold)
+      window.removeEventListener("pointerup", release)
+      el.removeEventListener("touchend", release)
+      el.removeEventListener("touchcancel", release)
+      el.removeEventListener("wheel", release)
+      el.removeEventListener("scroll", scrolled)
+    }
+  }, [ref, count])
 }
 
 // Objets du bas de l'accueil : chacun suit le défilement (--p va de 0 à 1 pendant sa traversée de l'écran)
@@ -1781,6 +1855,8 @@ function Home({
   )
   const { count: cartCount } = useCart()
   const families = useMemo(() => familyShelf(), [])
+  const familiesRef = useRef<HTMLDivElement>(null)
+  useLoopScroll(familiesRef, families.length)
   const atelier = useRef<HTMLElement>(null)
   useScrollProgress(atelier)
   const openSearch = useContext(SearchContext)
@@ -1904,9 +1980,9 @@ function Home({
         {families.length > 0 && (
           <section className="section home-families">
             <SectionTitle title="Votre famille olfactive" />
-            {/* Les bulles défilent en continu, de droite à gauche */}
-            <div className="hf-viewport">
-              <div className="hf-track" style={{ ["--hf-duration" as string]: `${families.length * 4.4}s` }}>
+            {/* Les bulles défilent en continu de droite à gauche ; le doigt peut les faire défiler à tout moment */}
+            <div className="hf-viewport" ref={familiesRef}>
+              <div className="hf-track">
                 {[0, 1].map((pass) => (
                   <div className="hf-set" key={pass} aria-hidden={pass === 1}>
                     {families.map((f, i) => (
@@ -3898,7 +3974,7 @@ function Product({
             </span>
             {cart.count > 0 && (
               <span className="badge" key={cart.count}>
-                {cart.count}
+                {badgeText(cart.count)}
               </span>
             )}
           </button>
