@@ -1,5 +1,5 @@
 import { HomeCarousel } from "./HomeCarousel"
-import { familyShelf, productsForTarget, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
+import { familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   createContext,
@@ -212,10 +212,7 @@ function euro(value: number) {
   })
 }
 
-const isNew = (handle: string) =>
-  catalogue.collections
-    .find((c) => c.handle === "nouveautes")
-    ?.products.includes(handle) ?? false
+const isNew = (handle: string) => isNewProduct(handle)
 
 function toCard(p: CatalogueProduct) {
   const discount = discountOf(p)
@@ -1253,9 +1250,11 @@ const carteCreateurs = () => {
 
 // Portrait en noir et blanc, sans effet de pellicule
 function FilmFrame({ src, crop }: { src: string; crop?: boolean }) {
+  // Portrait demandé assez grand pour rester net sur un écran Retina (jusqu'à la pleine largeur)
+  const sharp = src.replace(/([?&]width=)\d+/, "$11500")
   return (
     <span className={crop ? "film is-crop" : "film"}>
-      <img src={src} alt="" loading="lazy" />
+      <img src={sharp} alt="" loading="lazy" decoding="async" />
     </span>
   )
 }
@@ -1428,6 +1427,11 @@ function Createurs({ onOpen, large = false }: { onOpen: (name: string) => void; 
 function CreateursPage({ go, openCreateur }: { go: (s: Screen) => void; openCreateur: (name: string) => void }) {
   const { settings } = useContent()
   const fiches = fichesCreateurs()
+  const [query, setQuery] = useState("")
+  const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const shown = fiches.filter(
+    (f) => !query.trim() || fold([f.name, ...f.maisons.map((m) => m.title)].join(" ")).includes(fold(query.trim())),
+  )
   return (
     <>
       <Header title="Créateurs" onBack={() => go("home")} onNavigate={go} />
@@ -1438,23 +1442,41 @@ function CreateursPage({ go, openCreateur }: { go: (s: Screen) => void; openCrea
         </div>
         <Createurs large onOpen={openCreateur} />
         <SectionTitle title="Tous les créateurs" />
-        <div className="createur-index">
-          {fiches.map((f) => (
-            <button className="createur-row" key={f.name} onClick={() => openCreateur(f.name)}>
-              <span className="createur-row-photo">
-                {f.photo ? <FilmFrame src={blurOf(f.photo)} crop={f.crop} /> : <i>{initialsOf(f.name)}</i>}
+        <label className="createur-search">
+          <Icon name="search" size={17} />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Un parfumeur, une maison"
+            aria-label="Chercher un créateur"
+          />
+        </label>
+        <div className="createur-grid">
+          {shown.map((f) => (
+            <button className="createur-tile" key={f.name} onClick={() => openCreateur(f.name)}>
+              <span className={f.photo ? "createur-tile-photo" : "createur-tile-photo is-bottle"}>
+                {f.photo ? (
+                  <FilmFrame src={f.photo} crop={f.crop} />
+                ) : productByHandle.get(f.products[0]?.handle ?? "")?.images[0] ? (
+                  // Sans portrait : un de ses parfums, posé sur le travertin, avec ses initiales gravées
+                  <>
+                    <img src={sizedImage(productByHandle.get(f.products[0].handle)!.images[0], 480)} alt="" loading="lazy" />
+                    <i>{initialsOf(f.name)}</i>
+                  </>
+                ) : (
+                  <i>{initialsOf(f.name)}</i>
+                )}
               </span>
-              <span className="createur-row-copy">
-                <b>{f.name}</b>
-                <small>{f.maisons.map((m) => m.title).join(" · ")}</small>
-              </span>
+              <b>{f.name}</b>
+              <small>{f.maisons.map((m) => m.title).join(" · ")}</small>
               <em>
-                {f.products.length} création{f.products.length > 1 ? "s" : ""}
+                {f.products.length} parfum{f.products.length > 1 ? "s" : ""} chez VANORA
               </em>
-              <Icon name="arrow" size={16} />
             </button>
           ))}
         </div>
+        {shown.length === 0 && <p className="orders-message">Aucun créateur ne correspond à cette recherche.</p>}
       </main>
     </>
   )
@@ -1885,11 +1907,10 @@ function Home({
         .sort((a, b) => Number(a.points) - Number(b.points))[0]
     : undefined
   // Parfums en promotion, que la remise vienne de Shopify (prix barré) ou de l'admin Vanora
-  const promoted = catalogue.products
-    // Un produit offert (prix à 0 €) n'est pas une promotion à mettre en avant
-    .filter((p) => p.available && p.price > 0 && discountOf(p))
-    .slice(0, 12)
-    .map(toCard)
+  // Un produit offert (prix à 0 €) n'est pas une promotion à mettre en avant
+  const promotedAll = catalogue.products.filter((p) => p.available && p.price > 0 && discountOf(p))
+  const promoCount = promotedAll.length
+  const promoted = promotedAll.slice(0, 12).map(toCard)
   return (
     <>
       <main>
@@ -2014,6 +2035,22 @@ function Home({
               {promoted.map((p) => (
                 <ProductCard key={p.handle} product={p} onClick={() => openProduct(p.handle)} />
               ))}
+              {/* En bout de rangée : une plaque de travertin « SALE » qui ouvre toutes les promotions */}
+              <button
+                className="promo-more"
+                onClick={() => openPreset({ title: settings.home_promo_title?.trim() || "Promotions", target: { promo: true } })}
+              >
+                <span className="promo-more-word" aria-hidden="true">SALE</span>
+                <span className="promo-more-copy">
+                  <b>Toutes les promotions</b>
+                  <small>
+                    {promoCount} parfum{promoCount > 1 ? "s" : ""}
+                  </small>
+                </span>
+                <span className="promo-more-go">
+                  <Icon name="arrow" size={17} />
+                </span>
+              </button>
             </div>
           </section>
         )}
@@ -2668,7 +2705,8 @@ function Shop({
     shopMemory = { key: memoryKey, limit, family, brand, maxPrice, inStock, sort, concentration, size }
   })
   const unfiltered = preset ? productsForTarget(preset.target) : query ? searchProducts(query) : productsIn(collection)
-  const familyOf = (p: CatalogueProduct) => p.family?.split(" ")[0] ?? ""
+  // Première famille de la fiche, sans la ponctuation saisie par erreur (« Floriental, »)
+  const familyOf = (p: CatalogueProduct) => (p.family?.split(" ")[0] ?? "").replace(/[,.;:]+$/, "")
   const familyOptions = [...new Set(unfiltered.map(familyOf).filter(Boolean))].sort()
   const brandOptions = [...new Set(unfiltered.map((p) => p.brand).filter(Boolean))].sort()
   const concentrationOptions = [...new Set(unfiltered.map(concentrationOf).filter(Boolean))].sort()
@@ -2697,6 +2735,17 @@ function Shop({
             ? 0
             : Number(b.available) - Number(a.available),
     )
+  // Filtres en cours, affichés sous la barre : un toucher en retire un
+  const sortLabel = sort === "asc" ? "Prix croissant" : sort === "desc" ? "Prix décroissant" : ""
+  const activeFilters = [
+    family && { label: family, clear: () => setFamily("") },
+    brand && { label: brand, clear: () => setBrand("") },
+    concentration && { label: concentration, clear: () => setConcentration("") },
+    size && { label: size, clear: () => setSize("") },
+    maxPrice && { label: `Moins de ${maxPrice} €`, clear: () => setMaxPrice("") },
+    inStock && { label: "Disponibles", clear: () => setInStock(false) },
+    sortLabel && { label: sortLabel, clear: () => setSort("") },
+  ].filter(Boolean) as { label: string; clear: () => void }[]
   const resetFilters = () => {
     setFamily("")
     setBrand("")
@@ -2764,6 +2813,8 @@ function Shop({
             </button>
           </div>
         )}
+        {/* Catégories, nombre de résultats et filtres : la barre reste en haut pendant le défilement */}
+        <div className="shop-bar">
         <div className="category-row">
           {query && (
             <button
@@ -2791,9 +2842,23 @@ function Shop({
           <span>
             {list.length} référence{list.length > 1 ? "s" : ""}
           </span>
-          <button onClick={() => setFilter(true)}>
-            <Icon name="filter" size={18} /> Filtrer
+          <button className={activeFilters.length ? "filter-open is-on" : "filter-open"} onClick={() => setFilter(true)}>
+            <Icon name="filter" size={17} /> Filtrer
+            {activeFilters.length > 0 && <i>{activeFilters.length}</i>}
           </button>
+        </div>
+        {activeFilters.length > 0 && (
+          <div className="filter-chips">
+            {activeFilters.map((f) => (
+              <button key={f.label} onClick={f.clear} aria-label={`Retirer ${f.label}`}>
+                {f.label} <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            <button className="filter-chips-clear" onClick={resetFilters}>
+              Tout effacer
+            </button>
+          </div>
+        )}
         </div>
         <div className="product-grid">
           {list.slice(0, limit).map((p, i) => {
@@ -2856,17 +2921,46 @@ function Shop({
                   onClick={() => setFilter(false)}
                 />
               </div>
-              <label className="filter-row">
-                <span>Famille olfactive</span>
-                <select value={family} onChange={(e) => setFamily(e.target.value)}>
-                  <option value="">Toutes</option>
-                  {familyOptions.map((x) => (
-                    <option key={x} value={x}>
-                      {x}
-                    </option>
+              <div className="filter-group">
+                <span>Trier</span>
+                <div className="filter-pills">
+                  {[
+                    ["", "Pertinence"],
+                    ["asc", "Prix croissant"],
+                    ["desc", "Prix décroissant"],
+                  ].map(([value, label]) => (
+                    <button key={value} className={sort === value ? "is-on" : ""} onClick={() => setSort(value)}>
+                      {label}
+                    </button>
                   ))}
-                </select>
-              </label>
+                </div>
+              </div>
+              {familyOptions.length > 0 && (
+                <div className="filter-group">
+                  <span>Famille olfactive</span>
+                  <div className="filter-pills">
+                    {familyOptions.map((x) => (
+                      <button key={x} className={family === x ? "is-on" : ""} onClick={() => setFamily(family === x ? "" : x)}>
+                        {x}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="filter-group">
+                <span>Prix maximum</span>
+                <div className="filter-pills">
+                  {[50, 100, 150, 200, 300].map((x) => (
+                    <button
+                      key={x}
+                      className={maxPrice === String(x) ? "is-on" : ""}
+                      onClick={() => setMaxPrice(maxPrice === String(x) ? "" : String(x))}
+                    >
+                      {x} €
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label className="filter-row">
                 <span>Maison</span>
                 <select value={brand} onChange={(e) => setBrand(e.target.value)}>
@@ -2900,32 +2994,9 @@ function Shop({
                   ))}
                 </select>
               </label>
-              <label className="filter-row">
-                <span>Prix maximum</span>
-                <select value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)}>
-                  <option value="">Tous</option>
-                  {[50, 100, 150, 200, 300].map((x) => (
-                    <option key={x} value={x}>
-                      {x} €
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="filter-row">
-                <span>Trier</span>
-                <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                  <option value="">Par défaut</option>
-                  <option value="asc">Prix croissant</option>
-                  <option value="desc">Prix décroissant</option>
-                </select>
-              </label>
-              <label className="filter-row">
+              <label className="filter-row filter-switch">
                 <span>Disponibles uniquement</span>
-                <input
-                  type="checkbox"
-                  checked={inStock}
-                  onChange={(e) => setInStock(e.target.checked)}
-                />
+                <input type="checkbox" role="switch" checked={inStock} onChange={(e) => setInStock(e.target.checked)} />
               </label>
               <div className="sheet-actions">
                 <button onClick={resetFilters} className="reset">
@@ -8853,6 +8924,8 @@ function App() {
   const isVip = Boolean(useOrders().vip?.vip)
   // Appliqué pendant le rendu : les pages créateurs lisent ces retouches dès ce passage
   if (creatorOverrides !== creatorRows) setCreatorOverrides(creatorRows)
+  const { settings: appSettings } = useContent()
+  setNewBadgeDays(appSettings.new_badge_days)
   useEffect(() => {
     applyVisualOverrides(visualOverrides)
     setCatalogueOverrides(productOverrides, maisonOverrides, promotions, isVip)

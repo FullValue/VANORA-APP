@@ -201,6 +201,8 @@ export type Settings = {
   onboarding_video?: string | null
   home_carousel_autoplay?: boolean
   home_carousel_seconds?: number | null
+  // Ajouté par supabase/030_badge_nouveau.sql
+  new_badge_days?: number | null
 }
 
 // Une fonction n'est coupée que si Vanora l'a décidé

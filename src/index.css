@@ -92,7 +92,7 @@ h1 { font-size: clamp(2rem, 9vw, 2.65rem); line-height: .98; letter-spacing: -.0
 h2 { font-size: 1.65rem; line-height: 1.08; letter-spacing: -.04em; font-weight: 500; }
 h3 { font-size: 1rem; line-height: 1.3; font-weight: 600; }
 
-.app { width: 100%; margin: 0 auto; min-height: 100vh; min-height: 100dvh; background: var(--white); position: relative; overflow: hidden; padding-bottom: 120px; }
+.app { width: 100%; margin: 0 auto; min-height: 100vh; min-height: 100dvh; background: var(--white); position: relative; overflow: hidden; overflow: clip; padding-bottom: 120px; }
 .header { height: 70px; background: rgba(255,255,255,.96); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; position: relative; z-index: 30; border-bottom: 1px solid rgba(48,39,31,.07); }
 .wordmark { border: 0; background: transparent; padding: 10px 0; }
 .wordmark img { width: 104px; height: auto; }
@@ -2600,3 +2600,48 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @media (prefers-reduced-motion: reduce) { .circle-pass::after { animation: none; } }
 /* Billets empilés sur la page du Cercle */
 .ticket-list { display: grid; gap: 10px; }
+/* Tous les créateurs : recherche, puis une grille de portraits */
+.createur-search { display: flex; align-items: center; gap: 10px; margin: -6px 0 16px; padding: 0 14px; border-radius: 14px; color: var(--muted); background: #f7f4ef; }
+.createur-search input { flex: 1; margin: 0; padding: 13px 0; border: 0; background: none; font-size: 16px; }
+.createur-search input:focus { outline: none; }
+.createur-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 12px; }
+.createur-tile { display: grid; gap: 4px; padding: 0; border: 0; background: none; text-align: left; color: var(--ink); -webkit-tap-highlight-color: transparent; transition: transform .35s var(--ease-spring); }
+.createur-tile:active { transform: scale(.97); }
+.createur-tile-photo { position: relative; display: block; aspect-ratio: 4 / 5; margin-bottom: 6px; border-radius: 18px; overflow: hidden; background: #ebe6df; }
+.createur-tile-photo i { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 34px; font-weight: 500; letter-spacing: -.04em; color: rgba(84,65,45,.72); background: #ede6d8 var(--vanora-travertine) center / cover; text-shadow: 0 1px 0 rgba(255,255,255,.85), 0 -1px 0 rgba(60,40,20,.25); box-shadow: inset 0 0 0 1px rgba(150,120,80,.2); }
+.createur-tile b { font-size: 15px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
+.createur-tile small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.createur-tile em { font-size: 11.5px; font-style: normal; font-weight: 600; color: #8a6a3f; }
+/* Fin de la rangée des promotions : une plaque de travertin, « SALE » gravé de travers */
+.promo-more { flex: 0 0 200px; position: relative; overflow: hidden; display: grid; align-content: end; min-height: 330px; padding: 18px; border: 0; border-radius: 4px; text-align: left; color: var(--brown); background: #ede6d8 var(--vanora-travertine) center / cover; box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(150,120,80,.22); scroll-snap-align: start; -webkit-tap-highlight-color: transparent; transition: transform .35s var(--ease-spring); }
+.promo-more:active { transform: scale(.98); }
+.promo-more-word { position: absolute; left: 50%; top: 40%; font-size: 76px; font-weight: 700; line-height: 1; letter-spacing: .02em; color: rgba(84,65,45,.78); transform: translate(-50%, -50%) rotate(-14deg); filter: url(#vanora-engraving); white-space: nowrap; }
+.promo-more-copy { position: relative; display: grid; gap: 3px; padding-right: 46px; }
+.promo-more-copy b { font-size: 17px; font-weight: 600; letter-spacing: -.03em; }
+.promo-more-copy small { font-size: 12.5px; color: #6b5a47; }
+.promo-more-go { position: absolute; right: 16px; bottom: 18px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: #f6efe2; background: linear-gradient(135deg, #4c3b29, #2a2018); box-shadow: inset 0 1px 0 rgba(255,236,200,.3); }
+/* Boutique : catégories et filtres collés en haut pendant le défilement */
+.shop-bar { position: sticky; top: 0; z-index: 40; margin: 0 -20px 16px; padding: calc(8px + env(safe-area-inset-top)) 20px 0; background: rgba(255,255,255,.92); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 1px 0 rgba(48,39,31,.07); }
+.shop-bar .category-row { margin: 0 -20px 4px; padding: 2px 20px 8px; }
+.shop-bar .category { min-height: 36px; font-size: 12.5px; font-weight: 500; }
+.shop-bar .catalog-toolbar { height: 44px; margin: 0; border-top: 0; font-size: 12.5px; color: var(--muted); }
+.filter-open { position: relative; padding: 7px 12px !important; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink); background: #f3efe8 !important; }
+.filter-open.is-on { color: #f6efe2; background: linear-gradient(135deg, #4c3b29, #2a2018) !important; }
+.filter-open i { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-style: normal; font-size: 10.5px; font-weight: 700; color: #2a2018; background: #f0d79e; }
+.filter-chips { display: flex; gap: 7px; overflow-x: auto; margin: 0 -20px; padding: 0 20px 10px; scrollbar-width: none; }
+.filter-chips::-webkit-scrollbar { display: none; }
+.filter-chips button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: #3a2d1b; background: #ede6d8 var(--vanora-travertine) center / 260px auto; box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 1px rgba(150,120,80,.24); white-space: nowrap; }
+.filter-chips button span { opacity: .6; }
+.filter-chips .filter-chips-clear { background: none; box-shadow: none; text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+.filter-group { display: grid; gap: 10px; padding: 14px 0; border-bottom: 1px solid rgba(48,39,31,.08); }
+.filter-group > span { font-size: 13px; font-weight: 600; }
+.filter-pills { display: flex; flex-wrap: wrap; gap: 7px; }
+.filter-pills button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; font-size: 13px; color: var(--ink); background: #f3efe8; transition: background .2s, color .2s; }
+.filter-pills button.is-on { color: #f6efe2; background: linear-gradient(135deg, #4c3b29, #2a2018); }
+.filter-switch input { appearance: none; -webkit-appearance: none; position: relative; width: 46px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 14px; background: #ddd6cb; transition: background .25s; flex: none; }
+.filter-switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .25s var(--ease-spring); }
+.filter-switch input:checked { background: #4c3b29; }
+.filter-switch input:checked::after { transform: translateX(18px); }
+.createur-tile-photo.is-bottle { background: linear-gradient(rgba(255,252,245,.55), rgba(255,252,245,.55)), #ede6d8 var(--vanora-travertine) center / cover; box-shadow: inset 0 0 0 1px rgba(150,120,80,.2); }
+.createur-tile-photo.is-bottle img { position: absolute; inset: 12% 14% 18%; width: 72%; height: 70%; object-fit: contain; mix-blend-mode: multiply; }
+.createur-tile-photo.is-bottle i { inset: auto 10px 8px auto; display: block; width: auto; font-size: 20px; background: none; box-shadow: none; }

@@ -9,6 +9,7 @@ export type LiveProduct = {
   description: string
   availableForSale: boolean
   isGiftCard: boolean
+  publishedAt?: string
   tags: string[]
   images: { nodes: { url: string }[] }
   variants: {
@@ -75,6 +76,8 @@ export function mergeLiveProducts(catalogue: Catalogue, live: LiveProduct[]) {
       description: remote.description,
       collections: remote.collections.nodes.map((c) => c.handle),
       tags: remote.tags ?? [],
+      // Date de mise en ligne dans Shopify : sert au badge « Nouveau »
+      ...(remote.publishedAt ? { publishedAt: remote.publishedAt } : {}),
     }
     const existing = known.get(remote.handle)
     if (existing) {
@@ -119,7 +122,7 @@ export const liveProductsQuery = `query LiveProducts($after: String) {
   products(first: 250, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      handle title vendor productType description availableForSale isGiftCard tags
+      handle title vendor productType description availableForSale isGiftCard tags publishedAt
       images(first: 10) { nodes { url } }
       variants(first: 100) { nodes { title availableForSale price { amount } compareAtPrice { amount } } }
       collections(first: 30) { nodes { handle } }

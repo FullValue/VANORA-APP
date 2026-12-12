@@ -334,6 +334,12 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "home_explore_label", label: "Bouton « Explorer les parfums »" },
       { key: "home_advisor_label", label: "Bouton « Trouver mon parfum »" },
       { key: "home_promo_title", label: "Titre de la rangée promotions", help: "Par exemple : Promotions" },
+      {
+        key: "new_badge_days",
+        label: "Durée du badge « Nouveau » (jours)",
+        type: "number",
+        help: "Un parfum de la collection Shopify « Nouveautés » garde le badge tant qu’il a été mis en ligne il y a moins de ce nombre de jours. Vide : 45 jours.",
+      },
       { key: "home_maisons_title", label: "Titre du bandeau des maisons", help: "Ce bandeau est masqué sur l’accueil pour le moment : ce titre n’est pas affiché." },
       { key: "home_maisons_subtitle", label: "Titre de la page Créateurs", help: "Par exemple : Des créateurs singuliers" },
       { key: "home_gift_title", label: "Titre de la carte cadeau" },

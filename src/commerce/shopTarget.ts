@@ -50,8 +50,21 @@ const inFamily = (p: CatalogueProduct, label: string) => {
   return Boolean(f) && (FAMILIES.find((x) => x.label === label)?.stems ?? [fold(label)]).some((s) => f.includes(s))
 }
 
-export const isNewProduct = (handle: string) =>
-  catalogue.collections.find((c) => c.handle === "nouveautes")?.products.includes(handle) ?? false
+// « Nouveau » : dans la collection Shopify « Nouveautés » ET mis en ligne depuis moins de N jours
+// (réglage « Durée du badge Nouveau » de l'admin, 45 jours par défaut). Un parfum ancien resté dans la
+// collection perd donc son badge tout seul.
+let newBadgeDays = 45
+export const setNewBadgeDays = (days: number | null | undefined) => {
+  newBadgeDays = days && days > 0 ? days : 45
+}
+export const isNewProduct = (handle: string) => {
+  const inCollection = catalogue.collections.find((c) => c.handle === "nouveautes")?.products.includes(handle) ?? false
+  if (!inCollection) return false
+  const product = catalogue.products.find((p) => p.handle === handle) as { publishedAt?: string; createdAt?: string } | undefined
+  const since = product?.publishedAt ?? product?.createdAt
+  if (!since) return true
+  return Date.now() - new Date(since).getTime() < newBadgeDays * 24 * 3600 * 1000
+}
 
 export const targetIsEmpty = (t: ShopTarget) =>
   !t.types?.length && !t.collections?.length && !t.brands?.length && !t.tags?.length && !t.families?.length && !t.promo && !t.news
