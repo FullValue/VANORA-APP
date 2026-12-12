@@ -1,5 +1,5 @@
 import { HomeCarousel } from "./HomeCarousel"
-import { familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
+import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   createContext,
@@ -1455,18 +1455,8 @@ function CreateursPage({ go, openCreateur }: { go: (s: Screen) => void; openCrea
         <div className="createur-grid">
           {shown.map((f) => (
             <button className="createur-tile" key={f.name} onClick={() => openCreateur(f.name)}>
-              <span className={f.photo ? "createur-tile-photo" : "createur-tile-photo is-bottle"}>
-                {f.photo ? (
-                  <FilmFrame src={f.photo} crop={f.crop} />
-                ) : productByHandle.get(f.products[0]?.handle ?? "")?.images[0] ? (
-                  // Sans portrait : un de ses parfums, posé sur le travertin, avec ses initiales gravées
-                  <>
-                    <img src={sizedImage(productByHandle.get(f.products[0].handle)!.images[0], 480)} alt="" loading="lazy" />
-                    <i>{initialsOf(f.name)}</i>
-                  </>
-                ) : (
-                  <i>{initialsOf(f.name)}</i>
-                )}
+              <span className="createur-tile-photo">
+                {f.photo ? <FilmFrame src={f.photo} crop={f.crop} /> : <i>{initialsOf(f.name)}</i>}
               </span>
               <b>{f.name}</b>
               <small>{f.maisons.map((m) => m.title).join(" · ")}</small>
@@ -2649,8 +2639,8 @@ function sizeOf(label: string) {
 let shopMemory: {
   key: string
   limit: number
-  family: string
-  brand: string
+  family: string[]
+  brand: string[]
   maxPrice: string
   inStock: boolean
   sort: string
@@ -2694,8 +2684,10 @@ function Shop({
   const memoryKey = preset ? `p:${JSON.stringify(preset)}` : query ? `q:${query}` : `c:${collection}`
   const [memory] = useState(() => (shopMemory?.key === memoryKey ? shopMemory : null))
   const [limit, setLimit] = useState(memory?.limit ?? 24)
-  const [family, setFamily] = useState(memory?.family ?? "")
-  const [brand, setBrand] = useState(memory?.brand ?? "")
+  // Plusieurs familles et plusieurs maisons peuvent être cochées à la fois
+  const [family, setFamily] = useState<string[]>(memory?.family ?? [])
+  const [brand, setBrand] = useState<string[]>(memory?.brand ?? [])
+  const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value])
   const [maxPrice, setMaxPrice] = useState(memory?.maxPrice ?? "")
   const [inStock, setInStock] = useState(memory?.inStock ?? false)
   const [sort, setSort] = useState(memory?.sort ?? "")
@@ -2705,20 +2697,22 @@ function Shop({
     shopMemory = { key: memoryKey, limit, family, brand, maxPrice, inStock, sort, concentration, size }
   })
   const unfiltered = preset ? productsForTarget(preset.target) : query ? searchProducts(query) : productsIn(collection)
-  // Première famille de la fiche, sans la ponctuation saisie par erreur (« Floriental, »)
-  const familyOf = (p: CatalogueProduct) => (p.family?.split(" ")[0] ?? "").replace(/[,.;:]+$/, "")
-  const familyOptions = [...new Set(unfiltered.map(familyOf).filter(Boolean))].sort()
+  // Familles proposées : les noms propres de la liste de référence, seulement celles présentes dans la sélection
+  const familyOptions = [...new Set(unfiltered.flatMap(familiesOf))].sort((a, b) => a.localeCompare(b, "fr"))
   const brandOptions = [...new Set(unfiltered.map((p) => p.brand).filter(Boolean))].sort()
   const concentrationOptions = [...new Set(unfiltered.map(concentrationOf).filter(Boolean))].sort()
   const sizeOptions = [...new Set(unfiltered.flatMap((p) => p.variants.map((v) => sizeOf(v.label))).filter(Boolean))].sort(
     (a, b) => parseFloat(a) - parseFloat(b),
   )
-  const filtersActive = Boolean(family || brand || maxPrice || inStock || sort || concentration || size)
+  const filtersActive = Boolean(family.length || brand.length || maxPrice || inStock || sort || concentration || size)
+  // Jauge de prix : du moins cher au plus cher de la sélection, par pas de 5 €
+  const priceCeil = Math.max(5, Math.ceil(Math.max(0, ...unfiltered.map((p) => p.price)) / 5) * 5)
+  const priceFloor = Math.floor(Math.min(priceCeil, ...unfiltered.map((p) => p.price)) / 5) * 5
   const list = unfiltered
     .filter(
       (p) =>
-        (!family || familyOf(p) === family) &&
-        (!brand || p.brand === brand) &&
+        (family.length === 0 || familiesOf(p).some((f) => family.includes(f))) &&
+        (brand.length === 0 || brand.includes(p.brand)) &&
         (!maxPrice || p.price <= Number(maxPrice)) &&
         (!inStock || p.available) &&
         (!concentration || concentrationOf(p) === concentration) &&
@@ -2738,8 +2732,8 @@ function Shop({
   // Filtres en cours, affichés sous la barre : un toucher en retire un
   const sortLabel = sort === "asc" ? "Prix croissant" : sort === "desc" ? "Prix décroissant" : ""
   const activeFilters = [
-    family && { label: family, clear: () => setFamily("") },
-    brand && { label: brand, clear: () => setBrand("") },
+    ...family.map((x) => ({ label: x, clear: () => setFamily((l) => l.filter((y) => y !== x)) })),
+    ...brand.map((x) => ({ label: x, clear: () => setBrand((l) => l.filter((y) => y !== x)) })),
     concentration && { label: concentration, clear: () => setConcentration("") },
     size && { label: size, clear: () => setSize("") },
     maxPrice && { label: `Moins de ${maxPrice} €`, clear: () => setMaxPrice("") },
@@ -2747,8 +2741,8 @@ function Shop({
     sortLabel && { label: sortLabel, clear: () => setSort("") },
   ].filter(Boolean) as { label: string; clear: () => void }[]
   const resetFilters = () => {
-    setFamily("")
-    setBrand("")
+    setFamily([])
+    setBrand([])
     setMaxPrice("")
     setInStock(false)
     setSort("")
@@ -2940,7 +2934,7 @@ function Shop({
                   <span>Famille olfactive</span>
                   <div className="filter-pills">
                     {familyOptions.map((x) => (
-                      <button key={x} className={family === x ? "is-on" : ""} onClick={() => setFamily(family === x ? "" : x)}>
+                      <button key={x} className={family.includes(x) ? "is-on" : ""} onClick={() => setFamily((l) => toggle(l, x))}>
                         {x}
                       </button>
                     ))}
@@ -2948,30 +2942,38 @@ function Shop({
                 </div>
               )}
               <div className="filter-group">
-                <span>Prix maximum</span>
-                <div className="filter-pills">
-                  {[50, 100, 150, 200, 300].map((x) => (
-                    <button
-                      key={x}
-                      className={maxPrice === String(x) ? "is-on" : ""}
-                      onClick={() => setMaxPrice(maxPrice === String(x) ? "" : String(x))}
-                    >
-                      {x} €
-                    </button>
-                  ))}
-                </div>
+                <span className="filter-price-head">
+                  Prix maximum
+                  <b>{maxPrice ? `Jusqu’à ${maxPrice} €` : "Tous les prix"}</b>
+                </span>
+                <input
+                  className="filter-range"
+                  type="range"
+                  min={priceFloor}
+                  max={priceCeil}
+                  step={5}
+                  value={maxPrice ? Number(maxPrice) : priceCeil}
+                  style={{ ["--fill" as string]: `${(((maxPrice ? Number(maxPrice) : priceCeil) - priceFloor) / Math.max(priceCeil - priceFloor, 1)) * 100}%` }}
+                  onChange={(e) => setMaxPrice(Number(e.target.value) >= priceCeil ? "" : e.target.value)}
+                  aria-label="Prix maximum"
+                />
+                <span className="filter-range-ends">
+                  <small>{priceFloor} €</small>
+                  <small>{priceCeil} €</small>
+                </span>
               </div>
-              <label className="filter-row">
-                <span>Maison</span>
-                <select value={brand} onChange={(e) => setBrand(e.target.value)}>
-                  <option value="">Toutes</option>
-                  {brandOptions.map((x) => (
-                    <option key={x} value={x}>
-                      {x}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {brandOptions.length > 0 && (
+                <div className="filter-group">
+                  <span>Maisons</span>
+                  <div className="filter-pills">
+                    {brandOptions.map((x) => (
+                      <button key={x} className={brand.includes(x) ? "is-on" : ""} onClick={() => setBrand((l) => toggle(l, x))}>
+                        {x}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <label className="filter-row">
                 <span>Concentration</span>
                 <select value={concentration} onChange={(e) => setConcentration(e.target.value)}>

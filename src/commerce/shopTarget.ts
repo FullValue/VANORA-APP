@@ -57,6 +57,9 @@ let newBadgeDays = 45
 export const setNewBadgeDays = (days: number | null | undefined) => {
   newBadgeDays = days && days > 0 ? days : 45
 }
+// Familles reconnues d'un parfum, sous leur nom propre (fautes de saisie et doublons regroupés)
+export const familiesOf = (p: CatalogueProduct) => FAMILIES.filter((f) => inFamily(p, f.label)).map((f) => f.label)
+
 export const isNewProduct = (handle: string) => {
   const inCollection = catalogue.collections.find((c) => c.handle === "nouveautes")?.products.includes(handle) ?? false
   if (!inCollection) return false

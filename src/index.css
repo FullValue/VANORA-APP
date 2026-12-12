@@ -2642,6 +2642,14 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .filter-switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: transform .25s var(--ease-spring); }
 .filter-switch input:checked { background: #4c3b29; }
 .filter-switch input:checked::after { transform: translateX(18px); }
-.createur-tile-photo.is-bottle { background: linear-gradient(rgba(255,252,245,.55), rgba(255,252,245,.55)), #ede6d8 var(--vanora-travertine) center / cover; box-shadow: inset 0 0 0 1px rgba(150,120,80,.2); }
-.createur-tile-photo.is-bottle img { position: absolute; inset: 12% 14% 18%; width: 72%; height: 70%; object-fit: contain; mix-blend-mode: multiply; }
-.createur-tile-photo.is-bottle i { inset: auto 10px 8px auto; display: block; width: auto; font-size: 20px; background: none; box-shadow: none; }
+/* Jauge de prix du filtre */
+.filter-price-head { display: flex; justify-content: space-between; align-items: baseline; }
+.filter-price-head b { font-size: 13px; font-weight: 600; color: #8a6a3f; }
+.filter-range { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 0; padding: 0; border: 0; background: none; }
+.filter-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #4c3b29 var(--fill, 100%), #e3dccf var(--fill, 100%)); }
+.filter-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11px; border-radius: 50%; background: #ede6d8 var(--vanora-travertine) center / 120px auto; box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 0 0 1px rgba(150,120,80,.35), 0 4px 10px rgba(48,34,16,.35); }
+.filter-range::-moz-range-track { height: 4px; border-radius: 2px; background: #e3dccf; }
+.filter-range::-moz-range-progress { height: 4px; border-radius: 2px; background: #4c3b29; }
+.filter-range::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #ede6d8 var(--vanora-travertine) center / 120px auto; box-shadow: 0 0 0 1px rgba(150,120,80,.35), 0 4px 10px rgba(48,34,16,.35); }
+.filter-range-ends { display: flex; justify-content: space-between; margin-top: -4px; color: var(--muted); }
+.filter-range-ends small { font-size: 11.5px; }
