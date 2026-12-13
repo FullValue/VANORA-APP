@@ -7305,8 +7305,11 @@ const shopGiftVariants = () =>
   shopifyConfigured
     ? (productByHandle.get(SHOP_GIFT_HANDLE)?.variants ?? []).filter((v) => v.available && v.price > 0)
     : []
+// L'interrupteur « Vente de cartes cadeaux » du back-office commande la vente dans tous les cas.
 const giftAmounts = (settings: Pick<Settings, "gift_cards_enabled" | "gift_card_amounts">) =>
-  shopGiftVariants().length > 0
+  !settings.gift_cards_enabled
+    ? []
+    : shopGiftVariants().length > 0
     ? shopGiftVariants().map((v) => v.price)
     : settings.gift_cards_enabled
     ? String(settings.gift_card_amounts ?? "")
@@ -7411,7 +7414,7 @@ function Gift({ go }: { go: (s: Screen) => void }) {
   const { settings, loaded } = useContent()
   const { customer, giftCards } = useOrders()
   useCatalogueVersion()
-  const shopGift = shopGiftVariants()
+  const shopGift = settings.gift_cards_enabled ? shopGiftVariants() : []
   const viaShopify = shopGift.length > 0
   const amounts = giftAmounts(settings)
   const [amount, setAmount] = useState<number | null>(null)

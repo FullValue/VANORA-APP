@@ -411,7 +411,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
   "Vente de cartes": {
     intro: "Les cartes vendues dans l’app. Les cartes déjà émises restent utilisables si la vente est coupée.",
     fields: [
-      { key: "gift_cards_enabled", label: "Vendre des cartes cadeaux dans l’app", type: "bool" },
+      { key: "gift_cards_enabled", label: "Vendre des cartes cadeaux dans l’app", type: "bool", help: "Si la carte cadeau Vanora existe dans Shopify, ses montants et son paiement viennent de Shopify ; les montants ci-dessous servent sinon." },
       {
         key: "gift_card_amounts",
         label: "Montants proposés (€)",
