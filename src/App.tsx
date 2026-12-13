@@ -1075,99 +1075,49 @@ function GiftPocket({ amount }: { amount?: string }) {
 // Le contenu est doublé : passé la moitié, on revient d'une moitié en arrière, sans que cela se voie.
 // Le doigt met l'avance en pause ; elle reprend doucement deux secondes après le dernier geste.
 // Les bulles apparaissent une seule fois quand la rangée arrive à l'écran ; ensuite rien ne bouge tout seul
-// Tapis roulant des familles : la piste (deux copies de la rangée) avance par une animation que la carte graphique
-// exécute seule. Le doigt ne fait qu'avancer ou reculer cette animation : aucune position de défilement n'est touchée.
-function useMarquee(ref: { current: HTMLElement | null }, count: number) {
+// Avancée automatique de la roue : une bulle toutes les 2,6 s, par un seul défilement doux (comme un geste).
+// Rien n'écrit la position en continu : le défilement natif reste maître, sans conflit possible avec le doigt.
+function useStepper(ref: { current: HTMLElement | null }, count: number) {
   useEffect(() => {
-    const viewport = ref.current
-    const track = viewport?.querySelector<HTMLElement>(".hf-track")
-    const firstSet = track?.firstElementChild as HTMLElement | null
-    if (!viewport || !track || !firstSet || count === 0 || !track.animate) return
-    const SPEED = 28 // px par seconde
-    let anim: Animation | null = null
-    let half = 0
-    const build = () => {
-      const keep = anim ? Number(anim.currentTime ?? 0) / Math.max(1, half) : 0
-      anim?.cancel()
-      half = firstSet.getBoundingClientRect().width
-      if (half <= 0) return
-      const duration = (half / SPEED) * 1000
-      anim = track.animate([{ transform: "translate3d(0,0,0)" }, { transform: `translate3d(${-half}px,0,0)` }], {
-        duration,
-        iterations: Infinity,
-        easing: "linear",
-      })
-      anim.currentTime = keep * half
-      if (reducedMotion() || !visible) anim.pause()
-    }
-    // Hors écran ou application en arrière-plan : la piste s'arrête
+    const rail = ref.current
+    if (!rail || count < 2 || reducedMotion()) return
+    const STEP_MS = 2600
+    const IDLE_MS = 5000
+    let holdUntil = 0
+    let ourScrollUntil = 0
     let visible = true
-    const seen = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting
-      if (!anim || held) return
-      if (visible && !reducedMotion()) anim.play()
-      else anim.pause()
-    })
-    seen.observe(viewport)
-
-    // Glisser au doigt : on déplace le temps de l'animation, toujours ramené dans un tour complet
-    let held = false
-    let startX = 0
-    let startTime = 0
-    let moved = 0
-    let resume = 0
-    const duration = () => (half / SPEED) * 1000
-    const down = (e: PointerEvent) => {
-      if (!anim || half <= 0) return
-      held = true
-      moved = 0
-      startX = e.clientX
-      startTime = Number(anim.currentTime ?? 0)
-      window.clearTimeout(resume)
-      anim.pause()
+    const hold = () => {
+      holdUntil = performance.now() + IDLE_MS
     }
-    const move = (e: PointerEvent) => {
-      if (!held || !anim) return
-      const dx = e.clientX - startX
-      moved = Math.max(moved, Math.abs(dx))
-      const d = duration()
-      const t = (((startTime - (dx / half) * d) % d) + d) % d
-      anim.currentTime = t
+    // Un défilement qui ne vient pas de nous vient de la personne : on se retire
+    const scrolled = () => {
+      if (performance.now() > ourScrollUntil) hold()
     }
-    const up = () => {
-      if (!held) return
-      held = false
-      window.clearTimeout(resume)
-      resume = window.setTimeout(() => {
-        if (anim && visible && !reducedMotion()) anim.play()
-      }, 1600)
-    }
-    // Un glissement n'ouvre pas la famille sous le doigt
-    const click = (e: MouseEvent) => {
-      if (moved > 8) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-      moved = 0
-    }
-    viewport.addEventListener("pointerdown", down)
-    window.addEventListener("pointermove", move, { passive: true })
-    window.addEventListener("pointerup", up)
-    window.addEventListener("pointercancel", up)
-    viewport.addEventListener("click", click, true)
-    const resized = new ResizeObserver(() => build())
-    resized.observe(firstSet)
-    build()
+    const seen = new IntersectionObserver(([entry]) => (visible = entry.isIntersecting), { threshold: 0.5 })
+    seen.observe(rail)
+    const timer = window.setInterval(() => {
+      if (!visible || document.hidden || performance.now() < holdUntil) return
+      const items = [...rail.children] as HTMLElement[]
+      const center = rail.scrollLeft + rail.clientWidth / 2
+      const current = items.reduce((best, el, i) => {
+        const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - center)
+        return d < best.d ? { i, d } : best
+      }, { i: 0, d: Infinity }).i
+      const next = items[current + 1] ?? items[0]
+      ourScrollUntil = performance.now() + 1200
+      rail.scrollBy({ left: next.offsetLeft + next.offsetWidth / 2 - center, behavior: "smooth" })
+    }, STEP_MS)
+    rail.addEventListener("pointerdown", hold, { passive: true })
+    rail.addEventListener("touchstart", hold, { passive: true })
+    rail.addEventListener("wheel", hold, { passive: true })
+    rail.addEventListener("scroll", scrolled, { passive: true })
     return () => {
-      anim?.cancel()
+      window.clearInterval(timer)
       seen.disconnect()
-      resized.disconnect()
-      window.clearTimeout(resume)
-      viewport.removeEventListener("pointerdown", down)
-      window.removeEventListener("pointermove", move)
-      window.removeEventListener("pointerup", up)
-      window.removeEventListener("pointercancel", up)
-      viewport.removeEventListener("click", click, true)
+      rail.removeEventListener("pointerdown", hold)
+      rail.removeEventListener("touchstart", hold)
+      rail.removeEventListener("wheel", hold)
+      rail.removeEventListener("scroll", scrolled)
     }
   }, [ref, count])
 }
@@ -1920,7 +1870,7 @@ function Home({
   const families = useMemo(() => familyShelf(), [])
   const familiesRef = useRef<HTMLDivElement>(null)
   useRevealOnce(familiesRef)
-  useMarquee(familiesRef, families.length)
+  useStepper(familiesRef, families.length)
   const atelier = useRef<HTMLElement>(null)
   useScrollProgress(atelier)
   const openSearch = useContext(SearchContext)
@@ -2043,30 +1993,30 @@ function Home({
         {families.length > 0 && (
           <section className="section home-families">
             <SectionTitle title="Votre famille olfactive" />
-            {/* Tapis roulant : la rangée avance seule et se fait glisser au doigt. Ce n'est pas une zone de défilement,
-                rien ne peut donc entrer en conflit avec le défilement de la page ni faire disparaître une bulle. */}
+            {/* Roue olfactive : vraie zone de défilement (doigt, pavé tactile, molette), calée sur la bulle du centre.
+                L'avancée automatique fait un pas de temps en temps et s'efface dès que la personne fait défiler elle-même. */}
             <div className="hf-viewport" ref={familiesRef}>
-              <div className="hf-track">
-                {[0, 1].map((pass) => (
-                  <div className="hf-set" key={pass} aria-hidden={pass === 1 || undefined}>
-                    {families.map((f, i) => (
-                      <button
-                        key={f.label}
-                        className="hf"
-                        tabIndex={pass === 1 ? -1 : undefined}
-                        style={{ ["--c1" as string]: f.color, ["--i" as string]: String(Math.min(i, 5)), ["--d" as string]: String(i % 5) }}
-                        onClick={() => openPreset({ title: f.label, target: { families: [f.label] } })}
-                      >
-                        <span className="hf-orb" aria-hidden="true">
-                          <img src={f.image} alt="" loading={i < 5 ? "eager" : "lazy"} decoding="async" draggable={false} />
-                        </span>
-                        <b>{f.label}</b>
-                        <small>{f.notes}</small>
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
+              {families.map((f, i) => (
+                <button
+                  key={f.label}
+                  className="hf"
+                  style={{ ["--c1" as string]: f.color, ["--i" as string]: String(Math.min(i, 5)), ["--d" as string]: String(i % 5) }}
+                  onClick={(e) => {
+                    // Une bulle sur le côté vient d'abord au centre ; celle du centre ouvre la famille
+                    const el = e.currentTarget
+                    const rail = el.parentElement!
+                    const offset = el.offsetLeft + el.offsetWidth / 2 - (rail.scrollLeft + rail.clientWidth / 2)
+                    if (Math.abs(offset) > el.offsetWidth / 2) rail.scrollBy({ left: offset, behavior: "smooth" })
+                    else openPreset({ title: f.label, target: { families: [f.label] } })
+                  }}
+                >
+                  <span className="hf-orb" aria-hidden="true">
+                    <img src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
+                  </span>
+                  <b>{f.label}</b>
+                  <small>{f.notes}</small>
+                </button>
+              ))}
             </div>
           </section>
         )}
