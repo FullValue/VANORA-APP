@@ -8,7 +8,7 @@ const apiVersion: string = env.VITE_SHOPIFY_API_VERSION || "2026-10"
 
 export const shopifyConfigured = Boolean(domain)
 
-export type CheckoutLine = { handle: string; variant: string; quantity: number }
+export type CheckoutLine = { handle: string; variant: string; quantity: number; attributes?: { key: string; value: string }[] }
 
 export async function storefront<T>(
   query: string,
@@ -76,7 +76,7 @@ async function resolveVariants(lines: CheckoutLine[]) {
     if (!match.availableForSale) {
       throw new Error(`${product.title} (${line.variant}) est épuisé.`)
     }
-    return { merchandiseId: match.id, quantity: line.quantity }
+    return { merchandiseId: match.id, quantity: line.quantity, ...(line.attributes?.length ? { attributes: line.attributes } : {}) }
   })
 }
 

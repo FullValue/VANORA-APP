@@ -7297,8 +7297,18 @@ function GiftCard({
 const journalOn = (settings: Pick<Settings, "feature_journal">) => isOn(settings.feature_journal) && journal.length > 0
 
 // Montants réglés par Vanora dans l'admin ; sans montant, l'offre reste masquée
+// Carte cadeau du site (produit Shopify « carte-cadeau-vanora ») : en vente par défaut, avec les montants
+// réglés dans Shopify, payée sur la page de paiement Shopify qui émet le code et l'envoie par e-mail.
+// Sans ce produit, on revient aux cartes de l'app (montants et activation dans le back-office).
+const SHOP_GIFT_HANDLE = "carte-cadeau-vanora"
+const shopGiftVariants = () =>
+  shopifyConfigured
+    ? (productByHandle.get(SHOP_GIFT_HANDLE)?.variants ?? []).filter((v) => v.available && v.price > 0)
+    : []
 const giftAmounts = (settings: Pick<Settings, "gift_cards_enabled" | "gift_card_amounts">) =>
-  settings.gift_cards_enabled
+  shopGiftVariants().length > 0
+    ? shopGiftVariants().map((v) => v.price)
+    : settings.gift_cards_enabled
     ? String(settings.gift_card_amounts ?? "")
         .split(/[^0-9]+/)
         .map(Number)
@@ -7400,6 +7410,9 @@ function GiftPurchased({ checkoutId, email }: { checkoutId: string; email: strin
 function Gift({ go }: { go: (s: Screen) => void }) {
   const { settings, loaded } = useContent()
   const { customer, giftCards } = useOrders()
+  useCatalogueVersion()
+  const shopGift = shopGiftVariants()
+  const viaShopify = shopGift.length > 0
   const amounts = giftAmounts(settings)
   const [amount, setAmount] = useState<number | null>(null)
   const [email, setEmail] = useState(customer?.email ?? "")
@@ -7452,6 +7465,31 @@ function Gift({ go }: { go: (s: Screen) => void }) {
                     setBusy(true)
                     setError(null)
                     try {
+                      if (viaShopify) {
+                        const variant = shopGift.find((v) => v.price === chosen)!
+                        const to = offered ? recipientEmail.trim() : ""
+                        const url = await createCheckoutUrl(
+                          [
+                            {
+                              handle: SHOP_GIFT_HANDLE,
+                              variant: variant.label,
+                              quantity: 1,
+                              // Destinataire renseigné : Shopify lui envoie la carte avec le message
+                              attributes: to
+                                ? [
+                                    { key: "__shopify_send_gift_card_to_recipient", value: "on" },
+                                    { key: "Recipient email", value: to },
+                                    ...(recipientName.trim() ? [{ key: "Recipient name", value: recipientName.trim() }] : []),
+                                    ...(message.trim() ? [{ key: "Message", value: message.trim() }] : []),
+                                  ]
+                                : [],
+                            },
+                          ],
+                          { email: email.trim() || customer?.email, userId: await currentUserId() },
+                        )
+                        await openExternalCheckout(url)
+                        return
+                      }
                       const checkoutId = await buyGiftCard({
                         amount: chosen,
                         address: { email, firstName, lastName },
@@ -7586,7 +7624,7 @@ function Gift({ go }: { go: (s: Screen) => void }) {
                         {error}
                       </p>
                     )}
-                    {inAppPayment ? (
+                    {viaShopify || inAppPayment ? (
                       <Button type="submit" disabled={busy} icon="arrow">
                         {busy ? "Préparation…" : `Payer ${euro(chosen)}`}
                       </Button>
@@ -7594,7 +7632,9 @@ function Gift({ go }: { go: (s: Screen) => void }) {
                       <p className="orders-message">L’achat d’une carte cadeau se fait depuis l’app mobile.</p>
                     )}
                     <p className="legal">
-                      Le code s’affiche ici après le paiement et vous est envoyé par e-mail. Il s’utilise dans l’app VANORA, pas sur le site.
+                      {viaShopify
+                        ? "Paiement sécurisé par Shopify. Le code est envoyé par e-mail après le paiement ; il s’utilise sur le site et au paiement Shopify depuis l’app."
+                        : "Le code s’affiche ici après le paiement et vous est envoyé par e-mail. Il s’utilise dans l’app VANORA, pas sur le site."}
                     </p>
                   </div>
                 </form>
