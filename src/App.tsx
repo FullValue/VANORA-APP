@@ -1951,7 +1951,7 @@ function Home({
                 <button
                   key={f.label}
                   className="hf"
-                  style={{ ["--c1" as string]: f.color, ["--i" as string]: String(Math.min(i, 5)) }}
+                  style={{ ["--c1" as string]: f.color, ["--i" as string]: String(Math.min(i, 5)), ["--d" as string]: String(i % 5) }}
                   onClick={() => openPreset({ title: f.label, target: { families: [f.label] } })}
                 >
                   <span className="hf-orb" aria-hidden="true">
