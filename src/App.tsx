@@ -1990,9 +1990,9 @@ function Home({
             />
           </section>
         )}
-        {families.length > 0 && (
+        {isOn(settings.feature_families_home) && families.length > 0 && (
           <section className="section home-families">
-            <SectionTitle title="Votre famille olfactive" />
+            <SectionTitle title={settings.home_families_title?.trim() || "Votre famille olfactive"} />
             {/* Roue olfactive : vraie zone de défilement (doigt, pavé tactile, molette), calée sur la bulle du centre.
                 L'avancée automatique fait un pas de temps en temps et s'efface dès que la personne fait défiler elle-même. */}
             <div className="hf-viewport" ref={familiesRef}>

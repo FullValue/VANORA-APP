@@ -173,6 +173,8 @@ export type Settings = {
   feature_refunds?: boolean
   feature_favors?: boolean
   feature_promotions_home?: boolean
+  feature_families_home?: boolean
+  home_families_title?: string | null
   home_explore_label?: string | null
   home_advisor_label?: string | null
   home_new_eyebrow?: string | null

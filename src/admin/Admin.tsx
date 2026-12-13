@@ -334,6 +334,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "home_explore_label", label: "Bouton « Explorer les parfums »" },
       { key: "home_advisor_label", label: "Bouton « Trouver mon parfum »" },
       { key: "home_promo_title", label: "Titre de la rangée promotions", help: "Par exemple : Promotions" },
+      { key: "home_families_title", label: "Titre de la rangée des familles olfactives", help: "Par exemple : Votre famille olfactive" },
       {
         key: "new_badge_days",
         label: "Durée du badge « Nouveau » (jours)",
@@ -362,6 +363,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "feature_refunds", label: "Bouton de demande de remboursement", type: "bool" },
       { key: "feature_favors", label: "Bouton « Demander une faveur » dans les favoris", type: "bool" },
       { key: "feature_promotions_home", label: "Rangée des promotions sur l’accueil", type: "bool" },
+      { key: "feature_families_home", label: "Rangée des familles olfactives sur l’accueil", type: "bool" },
       { key: "feature_advisor", label: "Conseiller olfactif", type: "bool" },
       { key: "feature_journal", label: "Journal", type: "bool" },
       { key: "feature_experiences", label: "Expériences et réservations", type: "bool" },
