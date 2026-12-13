@@ -48,7 +48,12 @@ type Catalogue = {
 // Même largeur que l'export : assez nette pour la fiche produit, sans télécharger l'original
 const sized = (url: string) => `${url}${url.includes("?") ? "&" : "?"}width=720`
 
-export function mergeLiveProducts(catalogue: Catalogue, live: LiveProduct[]) {
+// Un article à 0 € (cadeau « offert » réservé à une commande sur le site) n'est jamais vendu seul dans l'app :
+// on écarte ses formats gratuits, et le produit disparaît s'il n'en reste aucun.
+const sellable = (v: { price: { amount: string } }) => Number(v.price.amount) > 0
+
+export function mergeLiveProducts(catalogue: Catalogue, liveAll: LiveProduct[]) {
+  const live = liveAll.filter((p) => p.variants.nodes.some(sellable))
   const liveHandles = new Set(live.map((p) => p.handle))
   const known = new Map(catalogue.products.map((p) => [p.handle, p]))
 
@@ -56,7 +61,7 @@ export function mergeLiveProducts(catalogue: Catalogue, live: LiveProduct[]) {
     // Promotion faite dans Shopify (prix barré) : l'app affiche le prix réduit et l'ancien prix, comme le site.
     // Même règle que le paiement (supabase/functions/checkout). Une promotion réglée dans l'admin Vanora
     // s'applique ensuite sur ce prix.
-    const variants: Variant[] = remote.variants.nodes.map((v) => {
+    const variants: Variant[] = remote.variants.nodes.filter(sellable).map((v) => {
       const price = Number(v.price.amount)
       const compareAt = v.compareAtPrice ? Number(v.compareAtPrice.amount) : 0
       return { label: v.title, price, compareAt: compareAt > price ? compareAt : null, available: v.availableForSale }

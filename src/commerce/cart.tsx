@@ -184,7 +184,8 @@ function useCartState() {
       }
       const product = productByHandle.get(entry.handle)
       const variant = product?.variants.find((v) => v.label === entry.variant)
-      if (!product || !variant) return []
+      // Jamais d'article à 0 € dans un panier (cadeaux « offert » du site)
+      if (!product || !variant || !(variant.price > 0)) return []
       return [
         {
           ...entry,

@@ -2066,7 +2066,7 @@ function Home({
                 </small>
               </span>
             </button>
-            <button className="niche niche-gift" onClick={openOr(gift, "gift", "Carte cadeau")}>
+            <button className="niche niche-gift" onClick={() => go("gift")}>
               <span className="niche-well">
                 <GiftPocket amount={gift ? euro(Math.min(...giftAmounts(settings))) : undefined} />
               </span>
@@ -7431,7 +7431,7 @@ function Gift({ go }: { go: (s: Screen) => void }) {
         ) : (
           <>
             {loaded && amounts.length === 0 && (
-              <p className="orders-message">Les cartes cadeaux ne sont pas en vente pour le moment.</p>
+              <p className="orders-message">Bientôt disponible : la vente de cartes cadeaux n’est pas encore ouverte. Vous pouvez déjà vérifier le solde d’une carte reçue.</p>
             )}
             {chosen !== null && (
               <>
