@@ -2003,6 +2003,13 @@ function LoyaltyMembers() {
       setError("Le scan n’a pas abouti. Saisissez le numéro de membre.")
     }
   }
+  // Arrivée par le raccourci de l'accueil : l'appareil photo s'ouvre tout de suite
+  useEffect(() => {
+    if (!adminEntry.scan) return
+    adminEntry.scan = false
+    if (Capacitor.isNativePlatform()) void scan()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const setStatus = async (id: string, status: "utilisee" | "annulee") => {
     setError(null)
     try {
@@ -3336,9 +3343,12 @@ const menu: { title: string; tabs: string[] }[] = [
   },
 ]
 
+// Raccourci « Scanner une carte » de l'accueil : ouvre directement la fidélité clients et l'appareil photo
+export const adminEntry = { scan: false }
+
 export default function Admin({ onExit }: { onExit: () => void }) {
   const [session, setSession] = useState<AdminSession | undefined>(undefined)
-  const [tab, setTab] = useState<string | null>(null)
+  const [tab, setTab] = useState<string | null>(adminEntry.scan ? "Fidélité clients" : null)
   const notifications = useTeamNotifications()
   const unreadTeam = notifications.rows.filter((n) => !n.read_at).length
   useEffect(() => {

@@ -32,7 +32,7 @@ import {
 } from "./data/journal"
 import qrcode from "qrcode-generator"
 import { addLoyaltyCardToWallet, walletKind } from "./commerce/wallet"
-import Admin from "./admin/Admin"
+import Admin, { adminEntry } from "./admin/Admin"
 import {
   NotificationCenter,
   NotificationToast,
@@ -1798,6 +1798,19 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
   )
 }
 
+// Compte de l'équipe VANORA connecté : donne accès aux raccourcis d'administration
+function useIsAdmin() {
+  const email = useOrders().customer?.email
+  const [admin, setAdmin] = useState(false)
+  useEffect(() => {
+    adminSession().then(
+      (session) => setAdmin(Boolean(session)),
+      () => setAdmin(false),
+    )
+  }, [email])
+  return admin
+}
+
 function Home({
   go,
   openEvent,
@@ -1852,6 +1865,7 @@ function Home({
   // Parfums en promotion, que la remise vienne de Shopify (prix barré) ou de l'admin Vanora
   // Un produit offert (prix à 0 €) n'est pas une promotion à mettre en avant
   const promotedAll = catalogue.products.filter((p) => p.available && p.price > 0 && discountOf(p))
+  const isAdmin = useIsAdmin()
   const promoCount = promotedAll.length
   const promoted = promotedAll.slice(0, 12).map(toCard)
   return (
@@ -1864,6 +1878,16 @@ function Home({
               <img src="/vanora/logo-wordmark.png" alt="VANORA" />
             </button>
             <div className="home-top-actions">
+              {isAdmin && (
+                <IconButton
+                  icon="scan"
+                  label="Scanner une carte de fidélité"
+                  onClick={() => {
+                    adminEntry.scan = true
+                    go("admin")
+                  }}
+                />
+              )}
               <IconButton
                 icon="search"
                 label="Rechercher"
