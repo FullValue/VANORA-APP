@@ -124,10 +124,12 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
             onClick={() => (i === index ? onOpen(f.label) : goTo(i))}
             aria-label={i === index ? `Ouvrir la famille ${f.label}` : `Voir : ${f.label}`}
           >
-            <span className="fp-media" aria-hidden="true">
-              {/* Bichromie dans la couleur de la famille ; la photo se colore quand l'affiche arrive au centre */}
-              <img className="fp-duo" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
-              <img className="fp-true" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
+            <span className="fp-orb" aria-hidden="true">
+              <span className="fp-media" aria-hidden="true">
+                {/* Bichromie dans la couleur de la famille ; la photo se colore quand l'affiche arrive au centre */}
+                <img className="fp-duo" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
+                <img className="fp-true" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
+              </span>
             </span>
             <span className="fp-name" aria-hidden="true" style={{ ["--len" as string]: String([...f.label].length) }}>
               {[...f.label].map((ch, k) => (
