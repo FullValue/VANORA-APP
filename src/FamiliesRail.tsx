@@ -119,28 +119,27 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
         {families.map((f, i) => (
           <button
             key={f.label}
-            className={i === index ? "fr-strip is-active" : "fr-strip"}
+            className={i === index ? "fp is-active" : "fp"}
             style={{ ["--c1" as string]: f.color }}
             onClick={() => (i === index ? onOpen(f.label) : goTo(i))}
             aria-label={i === index ? `Ouvrir la famille ${f.label}` : `Voir : ${f.label}`}
           >
-            <span className="fr-paper" aria-hidden="true">
-              <span className="fr-photo">
-                <img src={f.image} alt="" loading={i < 5 ? "eager" : "lazy"} decoding="async" draggable={false} />
-              </span>
-              <span className="fr-dip" />
-              <span className="fr-name">{f.label}</span>
+            <span className="fp-media" aria-hidden="true">
+              {/* Bichromie dans la couleur de la famille ; la photo se colore quand l'affiche arrive au centre */}
+              <img className="fp-duo" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
+              <img className="fp-true" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
             </span>
+            <span className="fp-no" aria-hidden="true">N°{String(i + 1).padStart(2, "0")}</span>
+            <span className="fp-name" aria-hidden="true" style={{ ["--len" as string]: String([...f.label].length) }}>
+              {[...f.label].map((ch, k) => (
+                <span key={k} style={{ ["--k" as string]: String(k) }}>
+                  {ch}
+                </span>
+              ))}
+            </span>
+            <span className="fp-notes" aria-hidden="true">{f.notes}</span>
           </button>
         ))}
-      </div>
-      <div className="fr-caption" aria-live="polite">
-        <span className="fr-line">
-          <b key={`n-${index}`}>{active.label}</b>
-        </span>
-        <span className="fr-line">
-          <small key={`s-${index}`}>{active.notes}</small>
-        </span>
       </div>
       <div className="hc-thread fr-thread" aria-hidden="true">
         <span className="hc-count">
