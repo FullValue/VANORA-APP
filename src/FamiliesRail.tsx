@@ -129,7 +129,6 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
               <img className="fp-duo" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
               <img className="fp-true" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
             </span>
-            <span className="fp-no" aria-hidden="true">N°{String(i + 1).padStart(2, "0")}</span>
             <span className="fp-name" aria-hidden="true" style={{ ["--len" as string]: String([...f.label].length) }}>
               {[...f.label].map((ch, k) => (
                 <span key={k} style={{ ["--k" as string]: String(k) }}>
