@@ -13,7 +13,6 @@ const STEP_SECONDS = 3.2
 
 export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen: (label: string) => void }) {
   const track = useRef<HTMLDivElement>(null)
-  const bar = useRef<HTMLElement>(null)
   const progress = useRef(0)
   const idleTimer = useRef(0)
   const frame = useRef(0)
@@ -86,7 +85,6 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
 
   useEffect(() => {
     progress.current = 0
-    if (bar.current) bar.current.style.transform = "scaleX(0)"
   }, [index, round])
 
   useEffect(() => {
@@ -97,7 +95,6 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
     const tick = (now: number) => {
       progress.current = Math.min(1, progress.current + (now - last) / (STEP_SECONDS * 1000))
       last = now
-      if (bar.current) bar.current.style.transform = `scaleX(${progress.current})`
       if (progress.current >= 1 && !asked) {
         asked = true
         goTo(index + 1 < families.length ? index + 1 : 0)
@@ -146,15 +143,6 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
             </span>
           </button>
         ))}
-      </div>
-      <div className="hc-thread fr-thread" aria-hidden="true">
-        <span className="hc-bars">
-          {families.map((f, i) => (
-            <span key={f.label} className={i < index ? "is-done" : ""} onClick={() => goTo(i)}>
-              {i === index && !reduced && <i ref={bar} />}
-            </span>
-          ))}
-        </span>
       </div>
     </div>
   )
