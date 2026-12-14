@@ -2078,22 +2078,45 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 /* Carrousel d'accueil : cartes plein cadre, la suivante affleure à droite */
 .home-carousel { padding: 40px 0 8px; }
 .hc { position: relative; }
-.hc-track { display: flex; gap: 20px; overflow-x: auto; padding: 0 20px; scroll-padding: 0 20px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.hc-track { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 6px 32px 10px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .hc-track::-webkit-scrollbar { display: none; }
-.hc-card { position: relative; flex: 0 0 calc(100% - 64px); aspect-ratio: 4 / 5; max-height: 62vh; border: 0; padding: 0; border-radius: 22px; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; background: #e9e1d3; text-align: left; cursor: pointer; transition: transform .45s var(--ease-spring); -webkit-user-select: none; user-select: none; }
-.hc-card:active { transform: scale(.985); }
-.hc-card img, .hc-stone { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hc-card { position: relative; flex: 0 0 calc(100% - 64px); aspect-ratio: 4 / 5; max-height: 62vh; border: 0; padding: 0; border-radius: 22px; overflow: hidden; scroll-snap-align: center; scroll-snap-stop: always; background: #e9e1d3; text-align: left; cursor: pointer; isolation: isolate; box-shadow: 0 24px 40px -30px rgba(48,39,31,.7); -webkit-user-select: none; user-select: none; }
+.hc-media { position: absolute; inset: 0; display: block; overflow: hidden; }
+.hc-media > img, .hc-stone { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .hc-stone { background: radial-gradient(120% 90% at 30% 20%, #f4ede1 0%, #e2d5bf 55%, #cdbb9c 100%); }
+/* Carte active : très lent travelling dans la photo pendant que le fil se remplit */
+.hc-media > img { transform: scale(1.04); transition: transform 1.2s cubic-bezier(.22,1,.36,1); }
+.hc-card.is-active .hc-media > img { animation: hc-drift 9s ease-out both; }
+@keyframes hc-drift { from { transform: scale(1.04); } to { transform: scale(1.14) translate3d(-1.5%, -1%, 0); } }
 .hc-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top, rgba(28,22,16,calc(var(--hc-shade) * .85)) 0%, rgba(28,22,16,calc(var(--hc-shade) * .35)) 38%, rgba(28,22,16,0) 66%); }
 .hc-haut-gauche .hc-shade, .hc-haut-centre .hc-shade { background: linear-gradient(to bottom, rgba(28,22,16,calc(var(--hc-shade) * .85)) 0%, rgba(28,22,16,calc(var(--hc-shade) * .35)) 38%, rgba(28,22,16,0) 66%); }
 .hc-centre .hc-shade { background: rgba(28,22,16,calc(var(--hc-shade) * .5)); }
 .hc-copy { position: absolute; left: 22px; right: 22px; bottom: 24px; display: grid; gap: 6px; }
+/* Titre révélé ligne à ligne, comme glissé hors d'un cache */
+.hc-line { display: block; overflow: hidden; padding-bottom: .08em; }
+.hc-line > * { display: block; transform: translate3d(0, 110%, 0); transition: transform .9s cubic-bezier(.22,1,.36,1); }
+.hc-card.is-active .hc-line > * { transform: none; transition-delay: .12s; }
+.hc-card.is-active .hc-line + .hc-line > * { transition-delay: .24s; }
 .hc-copy b { font-size: 31px; line-height: 1.02; font-weight: 600; letter-spacing: -.045em; text-wrap: balance; }
 .hc-copy small { font-size: 14px; line-height: 1.35; font-weight: 500; opacity: .88; text-wrap: pretty; }
 .hc-haut-gauche .hc-copy, .hc-haut-centre .hc-copy { top: 24px; bottom: auto; }
 .hc-haut-centre .hc-copy, .hc-bas-centre .hc-copy, .hc-centre .hc-copy { text-align: center; justify-items: center; }
 .hc-centre .hc-copy { top: 50%; bottom: auto; transform: translateY(-50%); }
-/* Carte créateurs : portraits qui alternent, chacun flouté derrière le logo de sa maison avant de se révéler */
+/* Profondeur et parallaxe pilotées par la position de défilement (le navigateur calcule, aucun script) */
+@supports (animation-timeline: view()) {
+  .hc-card { animation: hc-depth linear both; animation-timeline: view(inline); animation-range: cover; }
+  @keyframes hc-depth {
+    0% { transform: scale(.88) rotate(1.2deg); filter: saturate(.75) brightness(.92); }
+    50% { transform: none; filter: none; }
+    100% { transform: scale(.88) rotate(-1.2deg); filter: saturate(.75) brightness(.92); }
+  }
+  .hc-media { animation: hc-parallax linear both; animation-timeline: view(inline); animation-range: cover; }
+  @keyframes hc-parallax {
+    from { transform: translate3d(-16%, 0, 0) scale(1.18); }
+    to { transform: translate3d(16%, 0, 0) scale(1.18); }
+  }
+}
+.hc-card:active { scale: .985; transition: scale .2s ease; }
 .hc-rotor, .hc-rotor-slide { position: absolute; inset: 0; display: block; overflow: hidden; }
 .hc-rotor { background: #2a2018; isolation: isolate; }
 .hc-rotor-slide.is-current { animation: rotor-in .45s ease both; }
@@ -2109,11 +2132,24 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @keyframes rotor-veil { 0%, 30% { opacity: 1; } 56%, 100% { opacity: 0; } }
 @keyframes rotor-mark { 0% { opacity: 0; transform: scale(.96); } 12%, 30% { opacity: 1; transform: none; } 52%, 100% { opacity: 0; transform: scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .hc-rotor-slide.is-current, .hc-rotor-slide.is-current * { animation: none; } }
-.hc-dots { display: flex; justify-content: center; gap: 6px; margin-top: 14px; }
-.hc-dots i { width: 5px; height: 5px; border-radius: 3px; background: #d8cfc0; transition: width .45s var(--ease-out), background-color .3s ease; }
-.hc-dots i.is-on { width: 18px; background: #8a6f52; }
+/* Fil automatique : compteur et barres, celle de la carte active se remplit */
+.hc-thread { display: flex; align-items: center; gap: 14px; margin: 12px 32px 0; color: var(--ink); }
+.hc-count { display: inline-flex; align-items: baseline; gap: 4px; font-variant-numeric: tabular-nums; overflow: hidden; }
+.hc-count b { font-size: 15px; font-weight: 600; letter-spacing: -.02em; animation: hc-count .6s cubic-bezier(.22,1,.36,1) both; }
+.hc-count i { font-style: normal; font-size: 11px; color: var(--muted, #8a8076); }
+@keyframes hc-count { from { transform: translate3d(0, 100%, 0); opacity: 0; } to { transform: none; opacity: 1; } }
+.hc-bars { flex: 1; display: flex; gap: 5px; }
+.hc-bars > span { position: relative; flex: 1; height: 2px; border-radius: 2px; background: rgba(48,39,31,.14); overflow: hidden; cursor: pointer; }
+.hc-bars > span::after { content: ""; position: absolute; inset: -8px 0; }
+.hc-bars > span.is-done { background: var(--ink); }
+.hc-bars i { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(0); will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+  .hc-card, .hc-media, .hc-card.is-active .hc-media > img, .hc-count b { animation: none; }
+  .hc-line > * { transform: none; transition: none; }
+}
 @media (min-width: 600px) { .hc-card { flex-basis: min(calc(100% - 64px), 520px); } }
-.hc--preview .hc-track { padding: 0; scroll-padding: 0; }
+.hc--preview .hc-track { padding: 0 6%; }
+.hc--preview .hc-thread { margin: 10px 6% 0; }
 .hc--preview .hc-card { flex-basis: 88%; max-height: 420px; }
 
 /* Filtres d'une carte du carrousel, visibles et retirables dans la Boutique */
