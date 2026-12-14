@@ -2732,3 +2732,38 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .bottom-sheet .filter-row select { font-size: 15px; }
 .filter-range::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -13px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 .filter-range::-moz-range-thumb { width: 30px; height: 30px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
+
+/* --- Votre famille olfactive : éventail de mouillettes --- */
+.fr { margin: 0 -20px; }
+.fr-track { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 26px calc(50% - 46px) 6px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.fr-track::-webkit-scrollbar { display: none; }
+.fr-strip { flex: 0 0 92px; height: 236px; padding: 0; border: 0; background: none; scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; transform-origin: 50% 100%; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+/* La mouillette : bande de papier, photo en haut, pointe trempée dans la couleur de la famille */
+.fr-paper { position: relative; display: block; width: 100%; height: 100%; background: #fbf8f2; clip-path: polygon(0 0, 100% 0, 100% 86%, 50% 100%, 0 86%); filter: drop-shadow(0 14px 14px rgba(48,39,31,.22)); }
+.fr-photo { position: absolute; left: 6px; right: 6px; top: 6px; height: 58%; overflow: hidden; border-radius: 2px; }
+.fr-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transform: scale(1.15); }
+.fr-dip { position: absolute; left: 0; right: 0; bottom: 0; height: 40%; background: linear-gradient(to top, var(--c1) 0%, color-mix(in srgb, var(--c1) 70%, transparent) 45%, transparent 100%); opacity: .9; transition: height .9s cubic-bezier(.22,1,.36,1); }
+.fr-strip.is-active .fr-dip { height: 48%; }
+.fr-name { position: absolute; left: 0; right: 0; top: calc(58% + 14px); text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: rgba(48,39,31,.8); }
+/* Éventail piloté par la position de défilement (le navigateur calcule, aucun script) */
+@supports (animation-timeline: view()) {
+  .fr-strip { animation: fr-fan linear both; animation-timeline: view(inline); animation-range: cover; }
+  @keyframes fr-fan {
+    0% { transform: translate3d(0, 18px, 0) rotate(-9deg) scale(.86); opacity: .55; }
+    50% { transform: translate3d(0, -10px, 0) rotate(0) scale(1.06); opacity: 1; }
+    100% { transform: translate3d(0, 18px, 0) rotate(9deg) scale(.86); opacity: .55; }
+  }
+  .fr-photo img { animation: fr-parallax linear both; animation-timeline: view(inline); animation-range: cover; }
+  @keyframes fr-parallax { from { transform: translate3d(-12%, 0, 0) scale(1.25); } to { transform: translate3d(12%, 0, 0) scale(1.25); } }
+}
+.fr-strip:active { scale: .97; transition: scale .2s ease; }
+/* Légende de la mouillette du centre, révélée à chaque changement */
+.fr-caption { display: grid; justify-items: center; gap: 2px; margin: 14px 20px 0; text-align: center; min-height: 52px; }
+.fr-line { display: block; overflow: hidden; }
+.fr-line > * { display: block; animation: fr-rise .7s cubic-bezier(.22,1,.36,1) both; }
+.fr-line + .fr-line > * { animation-delay: .08s; }
+.fr-caption b { font-size: 24px; font-weight: 600; letter-spacing: -.035em; line-height: 1.1; }
+.fr-caption small { font-size: 13px; color: var(--muted, #8a8076); }
+@keyframes fr-rise { from { transform: translate3d(0, 105%, 0); } to { transform: none; } }
+.fr-thread { margin: 12px 52px 0; }
+@media (prefers-reduced-motion: reduce) { .fr-strip, .fr-photo img, .fr-line > * { animation: none; } }

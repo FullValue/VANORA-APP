@@ -1,4 +1,5 @@
 import { HomeCarousel } from "./HomeCarousel"
+import { FamiliesRail } from "./FamiliesRail"
 import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
@@ -1075,53 +1076,6 @@ function GiftPocket({ amount }: { amount?: string }) {
 // Le contenu est doublé : passé la moitié, on revient d'une moitié en arrière, sans que cela se voie.
 // Le doigt met l'avance en pause ; elle reprend doucement deux secondes après le dernier geste.
 // Les bulles apparaissent une seule fois quand la rangée arrive à l'écran ; ensuite rien ne bouge tout seul
-// Avancée automatique de la roue : une bulle toutes les 2,6 s, par un seul défilement doux (comme un geste).
-// Rien n'écrit la position en continu : le défilement natif reste maître, sans conflit possible avec le doigt.
-function useStepper(ref: { current: HTMLElement | null }, count: number) {
-  useEffect(() => {
-    const rail = ref.current
-    if (!rail || count < 2 || reducedMotion()) return
-    const STEP_MS = 2600
-    const IDLE_MS = 5000
-    let holdUntil = 0
-    let ourScrollUntil = 0
-    let visible = true
-    const hold = () => {
-      holdUntil = performance.now() + IDLE_MS
-    }
-    // Un défilement qui ne vient pas de nous vient de la personne : on se retire
-    const scrolled = () => {
-      if (performance.now() > ourScrollUntil) hold()
-    }
-    const seen = new IntersectionObserver(([entry]) => (visible = entry.isIntersecting), { threshold: 0.5 })
-    seen.observe(rail)
-    const timer = window.setInterval(() => {
-      if (!visible || document.hidden || performance.now() < holdUntil) return
-      const items = [...rail.children] as HTMLElement[]
-      const center = rail.scrollLeft + rail.clientWidth / 2
-      const current = items.reduce((best, el, i) => {
-        const d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - center)
-        return d < best.d ? { i, d } : best
-      }, { i: 0, d: Infinity }).i
-      const next = items[current + 1] ?? items[0]
-      ourScrollUntil = performance.now() + 1200
-      rail.scrollBy({ left: next.offsetLeft + next.offsetWidth / 2 - center, behavior: "smooth" })
-    }, STEP_MS)
-    rail.addEventListener("pointerdown", hold, { passive: true })
-    rail.addEventListener("touchstart", hold, { passive: true })
-    rail.addEventListener("wheel", hold, { passive: true })
-    rail.addEventListener("scroll", scrolled, { passive: true })
-    return () => {
-      window.clearInterval(timer)
-      seen.disconnect()
-      rail.removeEventListener("pointerdown", hold)
-      rail.removeEventListener("touchstart", hold)
-      rail.removeEventListener("wheel", hold)
-      rail.removeEventListener("scroll", scrolled)
-    }
-  }, [ref, count])
-}
-
 function useRevealOnce(ref: { current: HTMLElement | null }) {
   useEffect(() => {
     const el = ref.current
@@ -1868,9 +1822,6 @@ function Home({
   )
   const { count: cartCount } = useCart()
   const families = useMemo(() => familyShelf(), [])
-  const familiesRef = useRef<HTMLDivElement>(null)
-  useRevealOnce(familiesRef)
-  useStepper(familiesRef, families.length)
   const atelier = useRef<HTMLElement>(null)
   useScrollProgress(atelier)
   const openSearch = useContext(SearchContext)
@@ -1993,31 +1944,7 @@ function Home({
         {isOn(settings.feature_families_home) && families.length > 0 && (
           <section className="section home-families">
             <SectionTitle title={settings.home_families_title?.trim() || "Votre famille olfactive"} />
-            {/* Roue olfactive : vraie zone de défilement (doigt, pavé tactile, molette), calée sur la bulle du centre.
-                L'avancée automatique fait un pas de temps en temps et s'efface dès que la personne fait défiler elle-même. */}
-            <div className="hf-viewport" ref={familiesRef}>
-              {families.map((f, i) => (
-                <button
-                  key={f.label}
-                  className="hf"
-                  style={{ ["--c1" as string]: f.color, ["--i" as string]: String(Math.min(i, 5)), ["--d" as string]: String(i % 5) }}
-                  onClick={(e) => {
-                    // Une bulle sur le côté vient d'abord au centre ; celle du centre ouvre la famille
-                    const el = e.currentTarget
-                    const rail = el.parentElement!
-                    const offset = el.offsetLeft + el.offsetWidth / 2 - (rail.scrollLeft + rail.clientWidth / 2)
-                    if (Math.abs(offset) > el.offsetWidth / 2) rail.scrollBy({ left: offset, behavior: "smooth" })
-                    else openPreset({ title: f.label, target: { families: [f.label] } })
-                  }}
-                >
-                  <span className="hf-orb" aria-hidden="true">
-                    <img src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
-                  </span>
-                  <b>{f.label}</b>
-                  <small>{f.notes}</small>
-                </button>
-              ))}
-            </div>
+            <FamiliesRail families={families} onOpen={(label) => openPreset({ title: label, target: { families: [label] } })} />
           </section>
         )}
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
