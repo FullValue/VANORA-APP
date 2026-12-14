@@ -100,13 +100,11 @@ export function HomeCarousel({
   }, [cards.length])
 
   const duration = Math.min(Math.max(seconds, 2), 15)
-  const bar = useRef<HTMLElement>(null)
   const progress = useRef(0)
 
   // Nouvelle carte au centre, ou reprise après un contact : le fil repart de zéro
   useEffect(() => {
     progress.current = 0
-    if (bar.current) bar.current.style.transform = "scaleX(0)"
   }, [index, round])
 
   // Le fil avance image par image tant qu'il tourne ; plein, la carte suivante glisse au centre
@@ -118,7 +116,6 @@ export function HomeCarousel({
     const tick = (now: number) => {
       progress.current = Math.min(1, progress.current + (now - last) / (duration * 1000))
       last = now
-      if (bar.current) bar.current.style.transform = `scaleX(${progress.current})`
       if (progress.current >= 1 && !asked) {
         asked = true
         goTo(index + 1 < cards.length ? index + 1 : 0)
@@ -178,18 +175,10 @@ export function HomeCarousel({
         })}
       </div>
       {many && (
-        <div className="hc-thread" aria-hidden="true">
-          <span className="hc-count">
-            <b key={index}>{String(index + 1).padStart(2, "0")}</b>
-            <i>/ {String(cards.length).padStart(2, "0")}</i>
-          </span>
-          <span className="hc-bars">
-            {cards.map((card, i) => (
-              <span key={card.id} className={i < index ? "is-done" : ""} onClick={() => goTo(i)}>
-                {i === index && autoplay && !reduced && <i ref={bar} />}
-              </span>
-            ))}
-          </span>
+        <div className="hc-dots" aria-hidden="true">
+          {cards.map((card, i) => (
+            <i key={card.id} className={i === index ? "is-on" : ""} onClick={() => goTo(i)} />
+          ))}
         </div>
       )}
     </div>

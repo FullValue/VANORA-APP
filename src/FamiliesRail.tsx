@@ -142,10 +142,6 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
         ))}
       </div>
       <div className="hc-thread fr-thread" aria-hidden="true">
-        <span className="hc-count">
-          <b key={index}>{String(index + 1).padStart(2, "0")}</b>
-          <i>/ {String(families.length).padStart(2, "0")}</i>
-        </span>
         <span className="hc-bars">
           {families.map((f, i) => (
             <span key={f.label} className={i < index ? "is-done" : ""} onClick={() => goTo(i)}>
