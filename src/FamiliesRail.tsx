@@ -25,11 +25,17 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
   const running = families.length > 1 && !reduced && !held && visible
 
+  // Rangée calée à gauche (comme le titre) : la famille active est celle alignée sur le bord gauche
+  const EDGE = 20
   const goTo = (i: number) => {
     const el = track.current
     const item = el?.children[i] as HTMLElement | undefined
     if (!el || !item) return
-    el.scrollTo({ left: item.offsetLeft + item.offsetWidth / 2 - el.clientWidth / 2, behavior: "smooth" })
+    const max = el.scrollWidth - el.clientWidth
+    const target = Math.min(Math.max(0, item.offsetLeft - EDGE), max)
+    // Les dernières bulles ne peuvent pas venir au bord : on les active sans bouger la rangée
+    if (Math.abs(target - el.scrollLeft) < 2) setIndex(i)
+    else el.scrollTo({ left: target, behavior: "smooth" })
   }
 
   const onScroll = () => {
@@ -37,18 +43,18 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
     frame.current = requestAnimationFrame(() => {
       const el = track.current
       if (!el) return
-      const center = el.scrollLeft + el.clientWidth / 2
+      const edge = el.scrollLeft + EDGE
       let best = 0
       let gap = Infinity
       Array.from(el.children).forEach((child, i) => {
-        const c = child as HTMLElement
-        const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - center)
+        const d = Math.abs((child as HTMLElement).offsetLeft - edge)
         if (d < gap) {
           gap = d
           best = i
         }
       })
-      setIndex((current) => (current === best ? current : best))
+      const atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2
+      setIndex((current) => (atEnd && current >= best ? current : best))
     })
   }
 
@@ -138,7 +144,6 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
                 </span>
               ))}
             </span>
-            <span className="fp-notes" aria-hidden="true">{f.notes}</span>
           </button>
         ))}
       </div>
