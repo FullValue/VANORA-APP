@@ -1799,14 +1799,23 @@ function Discovery({ go }: { go: (s: Screen) => void }) {
 }
 
 // Compte de l'équipe VANORA connecté : donne accès aux raccourcis d'administration
+// Jamais en démonstration, et seulement si le compte admin est bien celui qui est connecté dans l'app
 function useIsAdmin() {
   const email = useOrders().customer?.email
   const [admin, setAdmin] = useState(false)
   useEffect(() => {
+    setAdmin(false)
+    if (demoMode || !email) return
+    let current = true
     adminSession().then(
-      (session) => setAdmin(Boolean(session)),
-      () => setAdmin(false),
+      (session) => {
+        if (current) setAdmin(Boolean(session) && session!.email.toLowerCase() === email.toLowerCase())
+      },
+      () => current && setAdmin(false),
     )
+    return () => {
+      current = false
+    }
   }, [email])
   return admin
 }
@@ -6085,15 +6094,8 @@ function Account({
   const favoriteCount = useFavorites().length
   const { settings: shop, vipEvents } = useContent()
   const signedIn = ordersState.status === "ready"
-  const [isAdmin, setIsAdmin] = useState(false)
-  // L'accès administrateur apparaît dès qu'un compte de l'équipe est connecté
-  const accountEmail = ordersState.customer?.email
-  useEffect(() => {
-    adminSession().then(
-      (session) => setIsAdmin(Boolean(session)),
-      () => setIsAdmin(false),
-    )
-  }, [accountEmail])
+  // L'accès administrateur n'apparaît que pour un compte de l'équipe réellement connecté
+  const isAdmin = useIsAdmin()
   const displayName =
     [ordersState.customer?.firstName, ordersState.customer?.lastName].filter(Boolean).join(" ") || null
   const activeOrder = ordersState.orders.find((o) => orderProgress(o).active)

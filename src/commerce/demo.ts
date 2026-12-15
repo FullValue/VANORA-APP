@@ -69,7 +69,8 @@ function seed() {
   seeded = true
   db.notifications = []
   db.checkouts = []
-  db.admins = [{ user_id: USER }]
+  // La démonstration montre l'app d'un client : jamais l'accès administrateur
+  db.admins = []
   db.favorites = []
   db.carts = []
   db.loyalty = [{ at: daysAgo(20), label: "Points d’exemple", points: 120 }]
