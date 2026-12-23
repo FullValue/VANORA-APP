@@ -74,3 +74,13 @@ Restent aussi :
 - Texte d'accès à la caméra (carte bancaire et QR code de fidélité), langue française.
 - App réglée pour iPhone uniquement : pas de captures iPad à fournir, pas de revue sur iPad.
 - Chiffrement déclaré standard : pas de question d'export à chaque version.
+
+## Le Cercle VANORA V2 (cahier des charges)
+
+1. Base : exécuter `supabase/032_cercle_v2.sql` dans l'éditeur SQL (idempotent). Le Cercle reste **désactivé** : les clients gardent l'ancienne carte.
+2. Fonctions serveur : déployer `cercle` (avec vérification JWT) et `shopify-orders` (`--no-verify-jwt`).
+3. Shopify, application reliée à `SHOPIFY_ADMIN_TOKEN` ou `SHOPIFY_CLIENT_ID` : autorisations `read_orders`, `read_customers`, `write_customers`, `read_discounts`, `write_discounts`.
+4. Webhooks Shopify vers `https://ccwtjmkejpcbeihnoynr.supabase.co/functions/v1/shopify-orders` : `orders/create`, `orders/updated`, `orders/cancelled`, `refunds/create`, signés avec `SHOPIFY_WEBHOOK_SECRET`.
+5. Recette (voir `supabase/tests/cercle_recette.sql`, 33 cas), puis **Administration › Le Cercle V2 › Mettre en service**. Seuls les achats payés après cette date comptent.
+
+Hors de l'app (Shopify Basic) : Shopify ne contrôle que le minimum de sous-total du bon. Les autres règles (base « hors remise », bon refusé si une promo publique est dans le panier) sont appliquées par l'app ; sur le site et en caisse, le vendeur et le registre les rattrapent (ligne « à vérifier », 0 point). L'intégration native à l'app Shopify POS et une app de précommandes sont à prévoir à part.
