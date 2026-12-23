@@ -5,7 +5,10 @@
 // de cette fonction : « Création de commande », « Mise à jour de commande », « Annulation de commande ».
 // Secret : SHOPIFY_WEBHOOK_SECRET (la clé affichée sous la liste des webhooks dans Shopify).
 // Déploiement : supabase functions deploy shopify-orders --no-verify-jwt
+// Le Cercle VANORA : chaque ligne payée est rangée dans le registre de fidélité avec son motif ; ajouter aussi
+// le webhook « Création de remboursement » pour inverser les lignes retournées.
 import { createClient } from "npm:@supabase/supabase-js@2"
+import { syncMemberCodes } from "../_shared/cercle.ts"
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
 
@@ -28,16 +31,38 @@ type ShopifyOrder = {
   email?: string | null
   contact_email?: string | null
   created_at: string
+  processed_at?: string | null
   cancelled_at?: string | null
+  financial_status?: string | null
+  source_name?: string | null
+  discount_codes?: { code: string }[]
+  discount_applications?: { type: string; code?: string | null; title?: string | null }[]
   total_price: string
   tags?: string
   note_attributes?: { name: string; value: string }[]
-  line_items: { title: string; variant_title?: string | null; quantity: number }[]
+  line_items: {
+    id: number
+    variant_id?: number | null
+    title: string
+    variant_title?: string | null
+    quantity: number
+    price: string
+    gift_card?: boolean
+    properties?: { name: string; value: string }[]
+    discount_allocations?: { amount: string; discount_application_index: number }[]
+  }[]
   shipping_lines?: { title: string; price: string }[]
   shipping_address?: { first_name?: string; last_name?: string; zip?: string; city?: string } | null
   billing_address?: { first_name?: string; last_name?: string } | null
   fulfillment_status?: string | null
-  fulfillments?: { status?: string; shipment_status?: string | null; tracking_number?: string | null; tracking_company?: string | null }[]
+  fulfillments?: {
+    status?: string
+    shipment_status?: string | null
+    tracking_number?: string | null
+    tracking_company?: string | null
+    created_at?: string
+    updated_at?: string
+  }[]
 }
 
 type Status = "confirmee" | "preparation" | "expediee" | "livree" | "annulee"
@@ -52,18 +77,116 @@ function statusOf(order: ShopifyOrder): Status {
   return "confirmee"
 }
 
+const cents = (amount: string | number | null | undefined) => Math.round(Number(amount ?? 0) * 100)
+const PAID = ["paid", "partially_refunded", "refunded"]
+
+// Membre de la commande : compte de l'app transmis au panier, sinon e-mail du client (site, caisse)
+async function memberOf(order: ShopifyOrder): Promise<string | null> {
+  const fromApp = order.note_attributes?.find((a) => a.name === "_vanora_user")?.value
+  if (fromApp) return fromApp
+  const email = (order.email || order.contact_email || "").trim().toLowerCase()
+  if (!email) return null
+  const { data } = await db.rpc("cercle_user_by_email", { p_email: email })
+  return (data as string | null) ?? null
+}
+
+// Lignes de la commande pour le registre : le motif de chaque remise vient du décompte Shopify
+async function toCercle(order: ShopifyOrder) {
+  if (!PAID.includes(order.financial_status ?? "paid") && !order.cancelled_at) return
+  const userId = await memberOf(order)
+  if (!userId) return
+  const apps = order.discount_applications ?? []
+  const tags = (order.tags ?? "").split(",").map((t) => t.trim())
+  const channel = order.source_name === "pos"
+    ? "boutique"
+    : order.note_attributes?.some((a) => a.name === "_vanora_app" && a.value === "1") || tags.includes("app-vanora")
+      ? "app"
+      : "web"
+  // Remise du produit : livraison constatée, sinon expédition + quelques jours d'acheminement, retrait au départ
+  const shipments = (order.fulfillments ?? []).filter((f) => f.status === "success")
+  const delivered = shipments.find((f) => f.shipment_status === "delivered")
+  const fulfilledAt = delivered?.updated_at
+    ?? (shipments[0]?.created_at
+      ? new Date(new Date(shipments[0].created_at).getTime() + (order.shipping_address ? 5 : 0) * 86_400_000).toISOString()
+      : null)
+  const { error } = await db.rpc("cercle_ingest_order", {
+    p_order: {
+      order_ref: order.name,
+      user_id: userId,
+      channel,
+      paid_at: order.processed_at ?? order.created_at,
+      fulfilled_at: fulfilledAt,
+      cancelled: Boolean(order.cancelled_at),
+      discount_codes: (order.discount_codes ?? []).map((d) => d.code),
+      lines: order.line_items.map((l) => ({
+        line_ref: String(l.id),
+        variant_ref: l.variant_id ? `gid://shopify/ProductVariant/${l.variant_id}` : null,
+        title: l.variant_title ? `${l.title} – ${l.variant_title}` : l.title,
+        quantity: l.quantity,
+        price_cents: cents(l.price),
+        gift_card: Boolean(l.gift_card),
+        properties: Object.fromEntries((l.properties ?? []).map((p) => [p.name, p.value])),
+        allocations: (l.discount_allocations ?? []).map((a) => {
+          const app = apps[a.discount_application_index]
+          return {
+            cents: cents(a.amount),
+            kind: app?.type === "discount_code" ? "code" : app?.type ?? "manual",
+            code: app?.code ?? null,
+          }
+        }),
+      })),
+    },
+  })
+  if (error) throw new Error(error.message)
+  await syncMemberCodes(db, userId).catch((e) => console.error("codes du Cercle", e))
+}
+
+// Remboursement : seules les lignes retournées sont inversées
+async function refundToCercle(refund: { refund_line_items?: { line_item_id: number; quantity: number }[] }) {
+  const users = new Set<string>()
+  for (const item of refund.refund_line_items ?? []) {
+    const { data: line } = await db.from("cercle_lines").select("order_ref, user_id").eq("line_ref", String(item.line_item_id)).maybeSingle()
+    if (!line) continue
+    const { error } = await db.rpc("cercle_return_line", { p_order: line.order_ref, p_line: String(item.line_item_id), p_quantity: item.quantity })
+    if (error) throw new Error(error.message)
+    users.add(line.user_id)
+  }
+  for (const u of users) await syncMemberCodes(db, u).catch((e) => console.error("codes du Cercle", e))
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 })
   const body = await req.text()
   if (!(await signedByShopify(body, req.headers.get("x-shopify-hmac-sha256") ?? ""))) {
     return new Response("Signature invalide", { status: 401 })
   }
+  // Une notification relancée par Shopify n'a jamais de second effet
+  const eventId = req.headers.get("x-shopify-webhook-id")
+  const topic = req.headers.get("x-shopify-topic") ?? ""
+  if (eventId) {
+    const { data: seen } = await db.from("cercle_webhook_events").select("id").eq("id", eventId).maybeSingle()
+    if (seen) return new Response("déjà traitée")
+  }
+  const done = async (message: string) => {
+    if (eventId) await db.rpc("cercle_first_delivery", { p_id: eventId, p_topic: topic })
+    return new Response(message)
+  }
+  try {
+    if (topic === "refunds/create") {
+      await refundToCercle(JSON.parse(body))
+      return await done("remboursement pris en compte")
+    }
+    await toCercle(JSON.parse(body) as ShopifyOrder)
+  } catch (e) {
+    console.error("Le Cercle", e)
+    return new Response("registre indisponible", { status: 500 })
+  }
   const order = JSON.parse(body) as ShopifyOrder
   // Commandes payées dans l'app par Stripe et recopiées dans Shopify : déjà enregistrées
-  if ((order.tags ?? "").split(",").map((t) => t.trim()).includes("app-vanora")) return new Response("déjà connue")
+  if ((order.tags ?? "").split(",").map((t) => t.trim()).includes("app-vanora")) return await done("déjà connue")
   const email = (order.email || order.contact_email || "").trim().toLowerCase()
   const amountCents = Math.round(Number(order.total_price) * 100)
-  if (!email || !(amountCents > 0)) return new Response("ignorée")
+  if (!email || !(amountCents > 0)) return await done("ignorée")
 
   const attribute = (name: string) => order.note_attributes?.find((a) => a.name === name)?.value ?? null
   const userId = attribute("_vanora_user")
@@ -114,7 +237,7 @@ Deno.serve(async (req) => {
       })
       .eq("id", created.id)
     if (codeError) return new Response("enregistrement impossible", { status: 500 })
-    return new Response("enregistrée")
+    return await done("enregistrée")
   }
 
   // Commande déjà connue : seul un changement d'état (expédition, livraison, annulation) est repris
@@ -127,5 +250,5 @@ Deno.serve(async (req) => {
   }
   const { error: updateError } = await db.from("checkouts").update(update).eq("id", existing.id)
   if (updateError) return new Response("mise à jour impossible", { status: 500 })
-  return new Response("mise à jour")
+  return await done("mise à jour")
 })

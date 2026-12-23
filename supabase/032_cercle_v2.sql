@@ -1240,3 +1240,30 @@ begin
   execute 'grant execute on function cercle_public_variants() to anon';
 end;
 $$;
+
+-- --- Liens avec Shopify (fonctions serveur uniquement)
+alter table cercle_vouchers add column if not exists shopify_deactivated boolean not null default false;
+
+-- Membre retrouvé par l'e-mail de la commande (site, caisse)
+create or replace function cercle_user_by_email(p_email text) returns uuid
+language sql stable security definer set search_path = public as $$
+  select u.id from auth.users u where lower(u.email) = lower(trim(p_email)) limit 1
+$$;
+revoke all on function cercle_user_by_email(text) from public, anon, authenticated;
+revoke all on function cercle_tier(uuid, timestamptz) from public, anon;
+grant execute on function cercle_tier(uuid, timestamptz) to authenticated;
+
+-- Rapprochement quotidien : points arrivés à échéance et anniversaires, chaque nuit à 3 h 15 (si pg_cron est activé)
+do $$
+begin
+  perform cron.unschedule('cercle-quotidien');
+exception when others then null;
+end;
+$$;
+do $$
+begin
+  perform cron.schedule('cercle-quotidien', '15 2 * * *', 'select cercle_settle_all()');
+exception when others then
+  raise notice 'pg_cron indisponible : la validation se fait à chaque ouverture de la carte et depuis l''administration';
+end;
+$$;

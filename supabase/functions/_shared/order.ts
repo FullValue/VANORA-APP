@@ -12,7 +12,7 @@ const money = (amount: number) => ({
 // - SHOPIFY_CLIENT_ID et SHOPIFY_CLIENT_SECRET : l'identifiant et le secret d'une application du Dev Dashboard,
 //   installée sur la boutique. Shopify délivre alors un jeton valable 24 heures, redemandé avant son expiration.
 let issued: { token: string; until: number } | null = null
-async function shopifyAdminToken(): Promise<string | null> {
+export async function shopifyAdminToken(): Promise<string | null> {
   const fixed = Deno.env.get("SHOPIFY_ADMIN_TOKEN")
   if (fixed) return fixed
   const id = Deno.env.get("SHOPIFY_CLIENT_ID")
