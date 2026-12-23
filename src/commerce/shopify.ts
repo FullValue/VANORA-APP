@@ -82,7 +82,13 @@ async function resolveVariants(lines: CheckoutLine[]) {
 
 // Client connecté dans l'app : son e-mail préremplit le paiement, et son identifiant suit la commande
 // (attribut caché « _vanora_user ») pour qu'elle apparaisse dans « Mes commandes » et donne des points.
-export type CheckoutBuyer = { email?: string | null; userId?: string | null }
+export type CheckoutBuyer = {
+  email?: string | null
+  userId?: string | null
+  // Le Cercle : codes nominatifs choisis au panier et échantillons transmis à la préparation
+  discountCodes?: string[]
+  attributes?: { key: string; value: string }[]
+}
 
 export async function createCheckoutUrl(lines: CheckoutLine[], buyer: CheckoutBuyer = {}): Promise<string> {
   const input: Record<string, unknown> = { lines: await resolveVariants(lines) }
@@ -90,7 +96,9 @@ export async function createCheckoutUrl(lines: CheckoutLine[], buyer: CheckoutBu
   input.attributes = [
     { key: "_vanora_app", value: "1" },
     ...(buyer.userId ? [{ key: "_vanora_user", value: buyer.userId }] : []),
+    ...(buyer.attributes ?? []),
   ]
+  if (buyer.discountCodes?.length) input.discountCodes = buyer.discountCodes
   const data = await storefront<{
     cartCreate: {
       cart: { checkoutUrl: string } | null

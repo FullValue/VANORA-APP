@@ -607,7 +607,7 @@ begin
     perform cercle_notify(
       p_user,
       case when v_issued > 1 then v_issued || ' nouveaux bons sont disponibles' else 'Votre bon est disponible' end,
-      'Utilisable dès ' || (r.voucher_min_cents / 100) || ' € sur la sélection éligible. Retrouvez-le sur votre carte.'
+      'Retrouvez-le sur votre carte du Cercle.'
     );
   end if;
 end;
@@ -1266,4 +1266,65 @@ begin
 exception when others then
   raise notice 'pg_cron indisponible : la validation se fait à chaque ouverture de la carte et depuis l''administration';
 end;
+$$;
+
+-- --- QR code temporaire du membre, lu en boutique : valable cinq minutes, jamais réutilisable après
+create table if not exists cercle_passes (
+  token text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  expires_at timestamptz not null
+);
+alter table cercle_passes enable row level security;
+
+create or replace function my_cercle_pass() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_token text := 'VC-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 16));
+  v_until timestamptz := now() + interval '5 minutes';
+begin
+  if auth.uid() is null then
+    raise exception 'CONNEXION_REQUISE';
+  end if;
+  delete from cercle_passes where user_id = auth.uid() or expires_at < now() - interval '1 day';
+  insert into cercle_passes (token, user_id, expires_at) values (v_token, auth.uid(), v_until);
+  return jsonb_build_object('token', v_token, 'expires_at', v_until);
+end;
+$$;
+
+-- Le vendeur scanne : le QR doit être récent, il renvoie le numéro de carte du membre
+create or replace function admin_cercle_pass(p_token text) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  v_user uuid;
+begin
+  if not is_admin() then
+    raise exception 'ACCES_REFUSE';
+  end if;
+  select user_id into v_user from cercle_passes where token = upper(trim(p_token)) and expires_at > now();
+  if v_user is null then
+    raise exception 'QR_EXPIRE';
+  end if;
+  return member_code(v_user);
+end;
+$$;
+revoke all on function my_cercle_pass() from public;
+grant execute on function my_cercle_pass() to authenticated;
+revoke all on function admin_cercle_pass(text) from public;
+grant execute on function admin_cercle_pass(text) to authenticated;
+
+-- --- Statut VIP de toute l'app (événements, promotions réservées) : une fois le Cercle V2 en service,
+-- il suit le rang du Cercle ; un statut forcé par VANORA dans l'administration reste prioritaire.
+create or replace function is_vip(p_user uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case
+    when p_user is null then false
+    when exists (select 1 from vip_overrides o where o.user_id = p_user)
+      then (select o.status = 'vip' from vip_overrides o where o.user_id = p_user)
+    when exists (select 1 from cercle_rules r where r.id = 1 and r.enabled)
+      then cercle_tier(p_user) = 'vip'
+    else coalesce((
+      select s.vip_threshold_euros is not null and vip_spent(p_user) >= round(s.vip_threshold_euros * 100)
+      from settings s where s.id = 1
+    ), false)
+  end
 $$;

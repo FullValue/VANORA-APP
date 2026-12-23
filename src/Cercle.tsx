@@ -1,0 +1,688 @@
+// Le Cercle VANORA : carte, statut, bons, cadeaux de passage, anniversaire, panier, fiche produit, espace VIP.
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react"
+import qrcode from "qrcode-generator"
+import {
+  availableSamples,
+  chooseGift,
+  dateFr,
+  eur,
+  giftsFor,
+  memberPass,
+  nextTierText,
+  preferOffer,
+  preferredOffer,
+  pts,
+  reasonLabel,
+  refreshCercle,
+  setBirthday,
+  tierLabel,
+  useCercle,
+  vipCodeFor,
+  voucherValueFor,
+  type Cercle,
+  type CercleGift,
+  type CercleGiftRight,
+  type CercleSample,
+  type CercleVoucher,
+  type VipOffer,
+} from "./commerce/cercle"
+
+const isUsable = (v: CercleVoucher) => v.status === "disponible" && new Date(v.expires_at) > new Date()
+
+function Qr({ value }: { value: string }) {
+  const qr = qrcode(0, "M")
+  qr.addData(value)
+  qr.make()
+  const size = qr.getModuleCount()
+  let path = ""
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`
+  return (
+    <svg className="qr-code" viewBox={`-2 -2 ${size + 4} ${size + 4}`} role="img" aria-label="QR code de votre carte">
+      <rect x="-2" y="-2" width={size + 4} height={size + 4} fill="#fff" />
+      <path d={path} fill="currentColor" />
+    </svg>
+  )
+}
+
+// --- Carte : statut, bon disponible, une seule barre vers le prochain bon
+export function CercleCard({ c, onOpen }: { c: Cercle; onOpen?: () => void }) {
+  const usable = c.vouchers.filter(isUsable)
+  const best = usable[0]
+  const tranche = c.rules.tranche_cents
+  const left = tranche - c.voucher_cents
+  const next = c.next_voucher_value_cents
+  return (
+    <button type="button" className={`cc-card is-${c.tier}`} onClick={onOpen} aria-label="Voir le détail de mon statut">
+      <span className="cc-card-top">
+        <small>Le Cercle VANORA</small>
+        <b>{tierLabel(c.tier)}</b>
+      </span>
+      {best ? (
+        <>
+          <strong className="cc-card-title">
+            {usable.length > 1 ? `${usable.length} bons sont disponibles` : `Votre bon de ${eur(best.value_cents)} est disponible`}
+          </strong>
+          <span className="cc-card-sub">
+            Dès {eur(c.rules.voucher_min_cents)} sur la sélection éligible · Voir les conditions et la date limite
+          </span>
+        </>
+      ) : (
+        <strong className="cc-card-title">
+          Plus que {pts(left)} points pour débloquer votre bon de {eur(next)}
+        </strong>
+      )}
+      <span className="cc-bar" aria-hidden="true">
+        <i style={{ width: `${Math.min(100, (c.voucher_cents / tranche) * 100)}%` }} />
+      </span>
+      <span className="cc-card-foot">
+        <b>{best ? `Encore ${pts(left)} points pour votre prochain bon` : "Vers votre prochain bon"}</b>
+        <span>
+          {pts(c.voucher_cents)} / {pts(tranche)}
+        </span>
+      </span>
+      {c.pending.voucher_cents + c.pending.status_cents > 0 && (
+        <span className="cc-card-pending">
+          {pts(Math.max(c.pending.voucher_cents, c.pending.status_cents))} points en attente de validation
+          {c.pending.next_validation ? ` · prévue le ${dateFr(c.pending.next_validation)}` : " · après la remise de votre commande"}
+        </span>
+      )}
+    </button>
+  )
+}
+
+// --- Espace complet de la carte
+export function CercleSpace({
+  c,
+  onShop,
+  onCart,
+  shopAddress,
+}: {
+  c: Cercle
+  onShop: () => void
+  onCart: () => void
+  shopAddress: string | null
+}) {
+  const [detail, setDetail] = useState(false)
+  const [picking, setPicking] = useState<CercleGiftRight | null>(null)
+  const [pass, setPass] = useState<{ token: string; expires_at: string } | null>(null)
+  const [passError, setPassError] = useState<string | null>(null)
+  const usable = c.vouchers.filter(isUsable)
+  const openRights = c.gifts.filter((g) => g.status === "ouvert")
+
+  // QR temporaire : renouvelé avant son expiration tant que l'écran est ouvert
+  useEffect(() => {
+    let timer = 0
+    const load = () =>
+      memberPass().then(
+        (p) => {
+          setPass(p)
+          setPassError(null)
+          timer = window.setTimeout(load, Math.max(30_000, new Date(p.expires_at).getTime() - Date.now() - 30_000))
+        },
+        (e) => setPassError(e instanceof Error ? e.message : "QR code indisponible."),
+      )
+    void load()
+    return () => clearTimeout(timer)
+  }, [])
+
+  const use = (code: string) => {
+    preferOffer(code)
+    onCart()
+  }
+
+  return (
+    <div className="cc-space">
+      <CercleCard c={c} onOpen={() => setDetail(true)} />
+      <p className="cc-rule">1 € au prix hors remise = 1 point.</p>
+
+      {openRights.map((g) => (
+        <section className="cc-gift-banner" key={g.id}>
+          <h2>{g.tier === "vip" ? "Bienvenue dans le Cercle VIP." : "Bienvenue dans le Cercle Silver."}</h2>
+          <p>Pour célébrer votre nouveau statut, choisissez votre cadeau dans la sélection qui vous est réservée.</p>
+          <button type="button" className="cc-primary" onClick={() => setPicking(g)}>
+            Choisir mon cadeau
+          </button>
+        </section>
+      ))}
+      {c.gifts
+        .filter((g) => g.status !== "ouvert")
+        .map((g) => (
+          <p className="cc-note" key={g.id}>
+            Cadeau {tierLabel(g.tier)} : {g.gift_title}
+            {g.status === "remis" ? " · remis" : g.delivery === "boutique" ? " · à retirer en boutique" : " · joint à votre prochain colis"}
+          </p>
+        ))}
+
+      {(usable.length > 0 || (c.birthday && c.birthday.status === "disponible")) && (
+        <section className="cc-block">
+          <h2>Mes avantages</h2>
+          {c.birthday && c.birthday.status === "disponible" && (
+            <article className="cc-offer">
+              <div>
+                <b>Anniversaire · −{c.birthday.rate} %</b>
+                <small>Sur les articles éligibles d’une commande, jusqu’au {dateFr(c.birthday.ends_at)} inclus</small>
+              </div>
+              <button type="button" disabled={!c.birthday.ready} onClick={() => use(c.birthday!.code)}>
+                {c.birthday.ready ? "Utiliser" : "Préparation…"}
+              </button>
+            </article>
+          )}
+          {usable.map((v) => (
+            <article className="cc-offer" key={v.id}>
+              <div>
+                <b>Bon de {eur(v.value_cents)}</b>
+                <small>
+                  Valable jusqu’au {dateFr(v.expires_at)} inclus · dès {eur(c.rules.voucher_min_cents)} de produits éligibles
+                </small>
+                <code>{v.code}</code>
+              </div>
+              <button type="button" disabled={!v.ready} onClick={() => use(v.code)}>
+                {v.ready ? "Utiliser" : "Préparation…"}
+              </button>
+            </article>
+          ))}
+          <p className="cc-fine">
+            Un seul avantage par commande, non cumulable avec une offre en cours ou le tarif VIP. Le bon est nominatif,
+            ni fractionnable, ni échangeable contre de l’argent. En boutique ou sur le site, donnez le code du bon.
+          </p>
+        </section>
+      )}
+
+      <section className="member-pass">
+        {pass ? <Qr value={pass.token} /> : <div className="qr-placeholder" />}
+        <b>{c.member_code}</b>
+        <small>{passError ?? "Présentez ce QR code en caisse. Il change toutes les cinq minutes."}</small>
+      </section>
+
+      {c.birth_day == null && <BirthdayForm />}
+
+      <section className="cc-block">
+        <h2>Mes achats</h2>
+        {c.history.length === 0 && <p className="cc-note">Vos achats apparaîtront ici, avec leurs points.</p>}
+        {c.history.map((h, i) => (
+          <article className="cc-line" key={`${h.order_ref}-${i}`}>
+            <div>
+              <b>{h.title || h.order_ref}</b>
+              <small>
+                {h.order_ref} · {reasonLabel[h.reason] ?? h.reason}
+                {h.returned ? " · retourné" : ""}
+              </small>
+            </div>
+            <span>
+              {h.status_cents > 0 ? `+${pts(h.status_cents)}` : "0"}
+              <small>{h.state === "valide" ? "validés" : h.validate_after ? `le ${dateFr(h.validate_after)}` : "en attente"}</small>
+            </span>
+          </article>
+        ))}
+      </section>
+
+      <button type="button" className="cc-link" onClick={onShop}>
+        Découvrir les parfums
+      </button>
+      {shopAddress && <p className="cc-fine">Votre carte vaut aussi à la boutique : {shopAddress}.</p>}
+
+      {detail && <StatusSheet c={c} onClose={() => setDetail(false)} />}
+      {picking && <GiftPicker right={picking} onClose={() => setPicking(null)} />}
+    </div>
+  )
+}
+
+// --- Détail du statut et conditions
+function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
+  const r = c.rules
+  const next = nextTierText(c)
+  const rows: [string, string, string, string][] = [
+    ["Accès sur 12 mois", "À l’inscription", `${pts(r.silver_cents)} points`, `${pts(r.vip_cents)} points et ${r.vip_days} jours d’achat distincts`],
+    [`Bon tous les ${pts(r.tranche_cents)} points`, eur(r.voucher_bronze_cents), eur(r.voucher_silver_cents), eur(r.voucher_vip_cents)],
+    ["Cadeau de passage", "—", "1 au choix", "1 au choix"],
+    ["Échantillons sur demande", `${r.samples.bronze} au choix`, `${r.samples.silver} au choix`, `${r.samples.vip} au choix`],
+    [`Anniversaire · ${r.birthday_days} jours`, `−${r.birthday.bronze} %`, `−${r.birthday.silver} %`, `−${r.birthday.vip} %`],
+    ["Avant-premières", "—", "Oui", "Oui"],
+    ["Précommandes privées", "—", "—", "Oui"],
+    ["Événements, masterclasses", "—", "—", "Sur invitation"],
+    ["Sélection privée", "—", "—", "Selon l’offre"],
+  ]
+  return (
+    <div className="cc-sheet" role="dialog" aria-modal="true" aria-label="Mon statut" onClick={onClose}>
+      <div className="cc-sheet-body" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="cc-close" onClick={onClose} aria-label="Fermer">
+          ×
+        </button>
+        <small className="cc-eyebrow">Mon statut</small>
+        <h2>{tierLabel(c.tier)}</h2>
+        <p>
+          {pts(c.status_cents)} points de statut sur douze mois · {c.days} jour{c.days > 1 ? "s" : ""} d’achat
+        </p>
+        {c.review_at && <p>Statut garanti jusqu’au {dateFr(c.review_at)}, date de sa révision.</p>}
+        {next && <p className="cc-next">{next}</p>}
+        <table className="cc-table">
+          <thead>
+            <tr>
+              <th>Privilège</th>
+              <th className={c.tier === "bronze" ? "is-mine" : ""}>Bronze</th>
+              <th className={c.tier === "silver" ? "is-mine" : ""}>Silver</th>
+              <th className={c.tier === "vip" ? "is-mine" : ""}>VIP</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row[0]}>
+                {row.map((cell, i) => (
+                  <td key={i}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h3>Les conditions</h3>
+        <ul className="cc-conditions">
+          <li>1 € payé au prix hors remise = 1 point, vers le statut et vers le prochain bon.</li>
+          <li>Les articles en promotion publique, la livraison, les cartes cadeaux et les cadeaux ne rapportent pas de points.</li>
+          <li>Un achat au tarif VIP compte uniquement pour le maintien du statut.</li>
+          <li>Les points sont validés {r.return_days} jours après la remise de la commande ; le reliquat vers le bon est conservé.</li>
+          <li>
+            Bon utilisable dès {eur(r.voucher_min_cents)} de produits éligibles, un par commande, valable six mois jusqu’à la fin
+            du dernier jour.
+          </li>
+          <li>Un seul avantage tarifaire par commande. L’anniversaire s’applique sans plafond, une fois par an, pendant {r.birthday_days} jours.</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+// --- Choisir mon cadeau : retrait en boutique ou ajout au prochain colis
+function GiftPicker({ right, onClose }: { right: CercleGiftRight; onClose: () => void }) {
+  const [gifts, setGifts] = useState<CercleGift[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    void giftsFor(right.tier).then(setGifts, () => setGifts([]))
+  }, [right.tier])
+  const inStock = (gifts ?? []).filter((g) => g.stock_boutique > 0 || g.stock_colis > 0)
+  const pick = async (g: CercleGift, delivery: "boutique" | "colis") => {
+    if (!window.confirm(`Choisir « ${g.title} » ${delivery === "boutique" ? "à retirer en boutique" : "dans votre prochain colis"} ?`)) return
+    setBusy(true)
+    setError(null)
+    try {
+      await chooseGift(right.id, g.id, delivery)
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Le choix n’a pas pu être enregistré.")
+      setGifts(await giftsFor(right.tier).catch(() => gifts))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="cc-sheet" role="dialog" aria-modal="true" aria-label="Choisir mon cadeau" onClick={onClose}>
+      <div className="cc-sheet-body" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="cc-close" onClick={onClose} aria-label="Fermer">
+          ×
+        </button>
+        <small className="cc-eyebrow">Cadeau {tierLabel(right.tier)}</small>
+        <h2>Choisir mon cadeau</h2>
+        {error && <p className="checkout-error">{error}</p>}
+        {gifts === null && <p className="cc-note">Chargement de la sélection…</p>}
+        {gifts !== null && inStock.length === 0 && (
+          <p className="cc-note">
+            La sélection est épuisée pour le moment. Votre droit reste actif : nous vous préviendrons dès le réassort.
+          </p>
+        )}
+        {inStock.map((g) => (
+          <article className="cc-gift" key={g.id}>
+            {g.image && <img src={g.image} alt="" />}
+            <div>
+              <b>{g.title}</b>
+              {g.description && <small>{g.description}</small>}
+              <span className="cc-gift-actions">
+                {g.stock_boutique > 0 && (
+                  <button type="button" disabled={busy} onClick={() => pick(g, "boutique")}>
+                    Retrait en boutique
+                  </button>
+                )}
+                {g.stock_colis > 0 && (
+                  <button type="button" disabled={busy} onClick={() => pick(g, "colis")}>
+                    Dans mon prochain colis
+                  </button>
+                )}
+              </span>
+            </div>
+          </article>
+        ))}
+        <p className="cc-fine">Le cadeau n’entre ni dans le minimum d’achat, ni dans les points, ni dans le seuil de livraison offerte.</p>
+      </div>
+    </div>
+  )
+}
+
+function BirthdayForm() {
+  const [day, setDay] = useState("")
+  const [month, setMonth] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await setBirthday(Number(day), Number(month))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Enregistrement impossible.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="cc-block cc-birthday">
+      <h2>Mon anniversaire</h2>
+      <p className="cc-note">Le jour et le mois suffisent. Une offre vous attendra chaque année pendant 30 jours.</p>
+      <div className="cc-birthday-fields">
+        <select value={day} onChange={(e) => setDay(e.target.value)} aria-label="Jour">
+          <option value="">Jour</option>
+          {Array.from({ length: 31 }, (_, i) => (
+            <option key={i + 1} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+        <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mois">
+          <option value="">Mois</option>
+          {months.map((m, i) => (
+            <option key={m} value={i + 1}>
+              {m}
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={!day || !month || busy} onClick={save}>
+          Enregistrer
+        </button>
+      </div>
+      {error && <p className="checkout-error">{error}</p>}
+    </section>
+  )
+}
+
+// --- Panier : une seule offre tarifaire, la meilleure proposée, le membre peut refuser
+export type CercleCartItem = {
+  key: string
+  title: string
+  variantId?: string
+  unitCents: number
+  quantity: number
+  giftCard?: boolean
+}
+
+export type CercleCheckout = { codes: string[]; attributes: { key: string; value: string }[] }
+
+type Option =
+  | { kind: "none"; saving: 0 }
+  | { kind: "voucher"; voucher: CercleVoucher; saving: number }
+  | { kind: "birthday"; code: string; rate: number; saving: number }
+  | { kind: "vip"; offers: VipOffer[]; saving: number }
+
+const optionKey = (o: Option) =>
+  o.kind === "voucher" ? o.voucher.code : o.kind === "birthday" ? o.code : o.kind
+
+export function CartCercle({
+  items,
+  controller,
+}: {
+  items: CercleCartItem[]
+  controller: MutableRefObject<(() => Promise<CercleCheckout>) | null>
+}) {
+  const { cercle: c, vip, publicVariants } = useCercle()
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [samples, setSamples] = useState<CercleSample[]>([])
+  const [picked, setPicked] = useState<string[]>([])
+
+  useEffect(() => {
+    void refreshCercle()
+  }, [])
+  useEffect(() => {
+    if (c && c.samples > 0) void availableSamples().then(setSamples, () => setSamples([]))
+  }, [c?.samples])
+
+  const analysis = useMemo(() => {
+    if (!c) return null
+    const isPublic = (i: CercleCartItem) => Boolean(i.variantId && publicVariants.has(i.variantId))
+    const hasPublic = items.some(isPublic)
+    const eligible = items.filter((i) => !i.giftCard && !isPublic(i))
+    const eligibleCents = eligible.reduce((s, i) => s + i.unitCents * i.quantity, 0)
+    const vipOf = (i: CercleCartItem) =>
+      vip.unlocked && i.variantId ? vip.offers.find((o) => o.variants.includes(i.variantId!)) : undefined
+    const options: Option[] = [{ kind: "none", saving: 0 }]
+    if (!hasPublic) {
+      // Bons : dès le minimum de produits autorisés, avant le bon et hors port
+      if (eligibleCents >= c.rules.voucher_min_cents) {
+        for (const v of c.vouchers.filter((x) => isUsable(x) && x.ready)) {
+          options.push({ kind: "voucher", voucher: v, saving: Math.min(v.value_cents, eligibleCents) })
+        }
+      }
+      if (c.birthday && c.birthday.status === "disponible" && c.birthday.ready && new Date(c.birthday.starts_at) <= new Date()) {
+        options.push({ kind: "birthday", code: c.birthday.code, rate: c.birthday.rate, saving: Math.round((eligibleCents * c.birthday.rate) / 100) })
+      }
+      const vipItems = eligible.filter(vipOf)
+      if (vipItems.length > 0) {
+        const offers = [...new Set(vipItems.map((i) => vipOf(i)!))]
+        options.push({
+          kind: "vip",
+          offers,
+          saving: vipItems.reduce((s, i) => s + Math.round((i.unitCents * i.quantity * vipOf(i)!.rate) / 100), 0),
+        })
+      }
+    }
+    // Meilleur total ; à égalité on préserve les bons, puis le bon qui expire en premier
+    const rank = (o: Option) => (o.kind === "voucher" ? 1 : 0)
+    const best = [...options].sort(
+      (a, b) =>
+        b.saving - a.saving ||
+        rank(a) - rank(b) ||
+        (a.kind === "voucher" && b.kind === "voucher" ? a.voucher.expires_at.localeCompare(b.voucher.expires_at) : 0),
+    )[0]
+    return { hasPublic, eligible, eligibleCents, options, best, vipOf }
+  }, [c, vip, publicVariants, items])
+
+  const selected: Option | undefined = analysis
+    ? analysis.options.find((o) => optionKey(o) === (chosen ?? preferredOffer() ?? optionKey(analysis.best))) ?? analysis.best
+    : undefined
+
+  const prepare = async (): Promise<CercleCheckout> => {
+    const attributes = picked.length > 0 ? [{ key: "_cercle_echantillons", value: picked.join(", ") }] : []
+    if (!selected || selected.kind === "none") return { codes: [], attributes }
+    if (selected.kind === "voucher") return { codes: [selected.voucher.code], attributes }
+    if (selected.kind === "birthday") return { codes: [selected.code], attributes }
+    try {
+      const codes = await Promise.all(selected.offers.map((o) => vipCodeFor(o.id)))
+      return { codes, attributes }
+    } catch {
+      // Service indisponible : l'avantage est suspendu et le nouveau total est confirmé par le membre
+      if (window.confirm("Votre tarif VIP est momentanément indisponible. Continuer au prix public ?")) return { codes: [], attributes }
+      throw new Error("Paiement annulé : réessayez dans un instant pour bénéficier de votre tarif VIP.")
+    }
+  }
+  controller.current = c ? prepare : null
+
+  if (!c || !analysis || !selected) return null
+
+  // Points prévus après validation, selon l'offre retenue
+  const project = () => {
+    let status = 0
+    let voucher = 0
+    const vipSel = selected.kind === "vip"
+    const ratio = selected.kind === "voucher" || selected.kind === "birthday"
+      ? Math.max(0, analysis.eligibleCents - selected.saving) / Math.max(1, analysis.eligibleCents)
+      : 1
+    for (const i of analysis.eligible) {
+      const offer = vipSel ? analysis.vipOf(i) : undefined
+      const gross = i.unitCents * i.quantity
+      if (offer) status += Math.round((gross * (100 - offer.rate)) / 100)
+      else {
+        status += Math.round(gross * ratio)
+        voucher += Math.round(gross * ratio)
+      }
+    }
+    return { status, voucher }
+  }
+  const p = project()
+  const optionLabel = (o: Option) =>
+    o.kind === "none"
+      ? "Sans avantage"
+      : o.kind === "voucher"
+        ? `Bon de ${eur(o.voucher.value_cents)} · jusqu’au ${dateFr(o.voucher.expires_at)}`
+        : o.kind === "birthday"
+          ? `Anniversaire −${o.rate} %`
+          : "Tarif VIP"
+
+  return (
+    <section className="cc-cart">
+      <h2>Le Cercle · {tierLabel(c.tier)}</h2>
+      {analysis.hasPublic && (
+        <p className="cc-note">
+          Un article de votre panier bénéficie déjà d’une offre et ne rapporte pas de points. Bons et tarifs du Cercle ne
+          s’appliquent pas à cette commande ; vos bons restent disponibles.
+        </p>
+      )}
+      {analysis.options.length > 1 && (
+        <div className="cc-options" role="radiogroup" aria-label="Avantage du Cercle">
+          {analysis.options.map((o) => (
+            <label key={optionKey(o)} className={optionKey(o) === optionKey(selected) ? "is-on" : ""}>
+              <input
+                type="radio"
+                name="cercle-offer"
+                checked={optionKey(o) === optionKey(selected)}
+                onChange={() => {
+                  setChosen(optionKey(o))
+                  preferOffer(null)
+                }}
+              />
+              <span>{optionLabel(o)}</span>
+              {o.saving > 0 && <b>−{eur(o.saving)}</b>}
+            </label>
+          ))}
+        </div>
+      )}
+      {selected.kind === "none" &&
+        !analysis.hasPublic &&
+        c.vouchers.some(isUsable) &&
+        analysis.eligibleCents < c.rules.voucher_min_cents && (
+          <p className="cc-note">
+            Votre bon s’utilise dès {eur(c.rules.voucher_min_cents)} de produits éligibles (encore{" "}
+            {eur(c.rules.voucher_min_cents - analysis.eligibleCents)}).
+          </p>
+        )}
+      <p className="cc-projection">
+        {selected.kind === "vip" && `${eur(selected.saving)} économisés grâce à votre tarif VIP. `}
+        {selected.kind !== "vip" && selected.saving > 0 && `${eur(selected.saving)} d’économie immédiate. `}
+        Après validation, {pts(p.status)} points pour votre statut et {pts(p.voucher)} points vers votre bon.
+      </p>
+      <p className="cc-fine">
+        Le port est calculé sur la page de paiement selon la destination et le montant après avantage ; il ne rapporte pas
+        de points.
+      </p>
+      {c.samples > 0 && samples.length > 0 && (
+        <div className="cc-samples">
+          <h3>
+            Vos échantillons · {picked.length}/{c.samples} au choix
+          </h3>
+          {samples.map((s) => {
+            const on = picked.includes(s.title)
+            return (
+              <label key={s.id} className={on ? "is-on" : ""}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!on && picked.length >= c.samples}
+                  onChange={() => setPicked(on ? picked.filter((x) => x !== s.title) : [...picked, s.title])}
+                />
+                {s.title}
+              </label>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+// --- Fiche produit : ce que rapporte l'article
+export function ProductCercleNote({ variantId }: { variantId?: string }) {
+  const { cercle: c, vip, publicVariants } = useCercle()
+  if (!c || !variantId) return null
+  if (publicVariants.has(variantId)) {
+    return <p className="cc-product-note">Cet article bénéficie déjà d’une offre et ne rapporte pas de points.</p>
+  }
+  const offer = vip.unlocked ? vip.offers.find((o) => o.variants.includes(variantId)) : undefined
+  if (offer) {
+    return (
+      <p className="cc-product-note is-vip">
+        Votre tarif VIP s’applique (−{offer.rate} % au panier). Cet achat compte uniquement pour le maintien de votre statut.
+      </p>
+    )
+  }
+  return null
+}
+
+// --- Sélection privée : verrouillée hors VIP, sans détail des offres
+export function VipSelection({
+  productsFor,
+  onOpen,
+}: {
+  productsFor: (variants: string[]) => { handle: string; name: string; brand: string; image?: string; price: number }[]
+  onOpen: (handle: string) => void
+}) {
+  const { cercle: c, vip } = useCercle()
+  const opened = useRef(false)
+  useEffect(() => {
+    if (!opened.current) {
+      opened.current = true
+      void refreshCercle()
+    }
+  }, [])
+  if (!c) return null
+  if (!vip.unlocked) {
+    return (
+      <section className="cc-block cc-locked">
+        <h2>La sélection privée</h2>
+        <p className="cc-note">
+          Cette rubrique se déverrouille au statut VIP : {pts(c.rules.vip_cents)} points de statut sur douze mois et{" "}
+          {c.rules.vip_days} jours d’achat distincts.
+        </p>
+        {nextTierText(c) && <p className="cc-note">{nextTierText(c)}</p>}
+      </section>
+    )
+  }
+  return (
+    <section className="cc-block">
+      <h2>La sélection privée</h2>
+      {vip.offers.length === 0 && <p className="cc-note">Votre prochaine sélection arrive bientôt.</p>}
+      {vip.offers.map((o) => (
+        <div className="cc-vip-offer" key={o.id}>
+          <h3>
+            {o.title} · −{o.rate} %
+          </h3>
+          <small>
+            {o.kind === "permanente" ? "Sélection permanente" : o.kind === "mois" ? "Sélection du mois" : "Édition ponctuelle"}
+            {o.ends_at ? ` · jusqu’au ${dateFr(o.ends_at)}` : ""}
+            {o.quota_per_account ? ` · ${o.quota_per_account} par compte` : ""}
+          </small>
+          <div className="cc-vip-products">
+            {productsFor(o.variants).map((p) => (
+              <button type="button" key={p.handle} onClick={() => onOpen(p.handle)}>
+                {p.image && <img src={p.image} alt="" />}
+                <span>{p.brand}</span>
+                <b>{p.name}</b>
+                <small>
+                  <s>{eur(Math.round(p.price * 100))}</s> {eur(Math.round(p.price * (100 - o.rate)))}
+                </small>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <p className="cc-fine">Tarif appliqué au panier sur les références sélectionnées, sans autre avantage en complément.</p>
+    </section>
+  )
+}
+
+export { voucherValueFor }

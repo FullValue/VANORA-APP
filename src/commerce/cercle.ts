@@ -1,0 +1,252 @@
+// Le Cercle VANORA côté app : lecture du registre serveur, codes nominatifs, choix du cadeau.
+// Aucun tarif privé n'est embarqué dans l'app : la sélection VIP n'arrive qu'après vérification du statut.
+import { useSyncExternalStore } from "react"
+import { invokeFunction, supabase } from "../backend"
+import { demoMode } from "./demoMode"
+
+export type Tier = "bronze" | "silver" | "vip"
+
+export type CercleVoucher = {
+  id: string
+  code: string
+  value_cents: number
+  tier: Tier
+  issued_at: string
+  expires_at: string
+  status: "disponible" | "utilise" | "annule" | "expire"
+  ready: boolean
+}
+
+export type CercleLine = {
+  order_ref: string
+  title: string
+  reason: string
+  state: "en_attente" | "valide"
+  paid_at: string
+  validate_after: string | null
+  status_cents: number
+  voucher_cents: number
+  returned: boolean
+}
+
+export type CercleGiftRight = {
+  id: string
+  tier: "silver" | "vip"
+  status: "ouvert" | "choisi" | "remis"
+  gift_title: string | null
+  delivery: "boutique" | "colis" | null
+}
+
+export type Cercle = {
+  enabled: true
+  tier: Tier
+  review_at: string | null
+  status_cents: number
+  days: number
+  voucher_cents: number
+  next_voucher_value_cents: number
+  member_code: string
+  birth_day: number | null
+  birth_month: number | null
+  samples: number
+  rules: {
+    silver_cents: number
+    vip_cents: number
+    vip_days: number
+    tranche_cents: number
+    voucher_min_cents: number
+    voucher_bronze_cents: number
+    voucher_silver_cents: number
+    voucher_vip_cents: number
+    birthday_days: number
+    birthday: Record<Tier, number>
+    samples: Record<Tier, number>
+    return_days: number
+  }
+  pending: { status_cents: number; voucher_cents: number; next_validation: string | null }
+  vouchers: CercleVoucher[]
+  birthday: { code: string; rate: number; starts_at: string; ends_at: string; status: string; ready: boolean } | null
+  gifts: CercleGiftRight[]
+  history: CercleLine[]
+}
+
+export type VipOffer = {
+  id: string
+  title: string
+  kind: "permanente" | "mois" | "ponctuelle"
+  rate: number
+  house: string | null
+  variants: string[]
+  ends_at: string | null
+  quota_per_account: number | null
+}
+
+type State = {
+  cercle: Cercle | null
+  loaded: boolean
+  publicVariants: Set<string>
+  vip: { unlocked: boolean; offers: VipOffer[] }
+}
+
+let state: State = { cercle: null, loaded: false, publicVariants: new Set(), vip: { unlocked: false, offers: [] } }
+const listeners = new Set<() => void>()
+const set = (patch: Partial<State>) => {
+  state = { ...state, ...patch }
+  listeners.forEach((l) => l())
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
+export function useCercle() {
+  return useSyncExternalStore(subscribe, () => state)
+}
+
+const messages: Record<string, string> = {
+  CONNEXION_REQUISE: "Connectez-vous pour accéder au Cercle.",
+  CADEAU_INDISPONIBLE: "Ce cadeau n’est plus disponible.",
+  CADEAU_EPUISE: "Ce cadeau vient d’être épuisé à cet endroit. Choisissez-en un autre ou revenez au réassort.",
+  ANNIVERSAIRE_DEJA_RENSEIGNE: "Votre date d’anniversaire est déjà enregistrée. Pour la corriger, contactez la boutique.",
+  DATE_INVALIDE: "Cette date n’existe pas.",
+}
+const explain = (message: string) =>
+  messages[Object.keys(messages).find((k) => message.includes(k)) ?? ""] ?? "Une erreur est survenue. Merci de réessayer."
+
+let loading: Promise<void> | null = null
+
+// Relit la carte ; si un bon ou l'offre anniversaire n'a pas encore son code Shopify, le serveur le crée
+export function refreshCercle(): Promise<void> {
+  if (loading) return loading
+  loading = (async () => {
+    try {
+      if (!supabase || demoMode) {
+        set({ cercle: null, loaded: true })
+        return
+      }
+      const { data: session } = await supabase.auth.getSession()
+      if (!session.session) {
+        set({ cercle: null, loaded: true, vip: { unlocked: false, offers: [] } })
+        return
+      }
+      const { data, error } = await supabase.rpc("my_cercle")
+      if (error || !data?.enabled) {
+        set({ cercle: null, loaded: true })
+        return
+      }
+      let cercle = data as Cercle
+      const waiting =
+        cercle.vouchers.some((v) => v.status === "disponible" && !v.ready) ||
+        (cercle.birthday?.status === "disponible" && !cercle.birthday.ready)
+      if (waiting) {
+        await invokeFunction("cercle", { action: "sync" }).catch(() => undefined)
+        const again = await supabase.rpc("my_cercle")
+        if (!again.error && again.data?.enabled) cercle = again.data as Cercle
+      }
+      set({ cercle, loaded: true })
+      const vip = await supabase.rpc("my_vip_selection")
+      set({ vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
+    } catch {
+      set({ loaded: true })
+    } finally {
+      loading = null
+    }
+  })()
+  return loading
+}
+
+export async function refreshPublicVariants() {
+  if (!supabase || demoMode) return
+  const { data } = await supabase.rpc("cercle_public_variants")
+  if (Array.isArray(data)) set({ publicVariants: new Set(data as string[]) })
+}
+
+export function clearCercle() {
+  set({ cercle: null, vip: { unlocked: false, offers: [] } })
+}
+
+export async function setBirthday(day: number, month: number) {
+  const { error } = await supabase!.rpc("set_my_birthday", { p_day: day, p_month: month })
+  if (error) throw new Error(explain(error.message))
+  await refreshCercle()
+}
+
+export type CercleGift = { id: string; tier: "silver" | "vip"; title: string; description: string | null; image: string | null; stock_boutique: number; stock_colis: number }
+
+export async function giftsFor(tier: "silver" | "vip"): Promise<CercleGift[]> {
+  const { data } = await supabase!.from("cercle_gifts").select("*").eq("tier", tier).eq("active", true).order("position")
+  return (data ?? []) as CercleGift[]
+}
+
+export async function chooseGift(right: string, gift: string, delivery: "boutique" | "colis") {
+  const { error } = await supabase!.rpc("cercle_choose_gift", { p_right: right, p_gift: gift, p_delivery: delivery })
+  if (error) throw new Error(explain(error.message))
+  await refreshCercle()
+}
+
+export type CercleSample = { id: string; title: string; image: string | null; stock: number }
+
+export async function availableSamples(): Promise<CercleSample[]> {
+  const { data } = await supabase!.from("cercle_samples").select("id, title, image, stock").eq("active", true).gt("stock", 0).order("position")
+  return (data ?? []) as CercleSample[]
+}
+
+export async function vipCodeFor(offer: string): Promise<string> {
+  const { code } = await invokeFunction<{ code: string }>("cercle", { action: "vip", offer })
+  return code
+}
+
+// QR code temporaire présenté en boutique (cinq minutes)
+export async function memberPass(): Promise<{ token: string; expires_at: string }> {
+  const { data, error } = await supabase!.rpc("my_cercle_pass")
+  if (error) throw new Error(explain(error.message))
+  return data as { token: string; expires_at: string }
+}
+
+// Avantage choisi depuis la carte (« Utiliser ») : le panier le propose en premier
+let preferred: string | null = null
+export const preferOffer = (code: string | null) => {
+  preferred = code
+}
+export const preferredOffer = () => preferred
+
+// --- Mise en forme
+export const tierLabel = (t: Tier) => (t === "vip" ? "VIP" : t === "silver" ? "Silver" : "Bronze")
+export const pts = (cents: number) => Math.floor(cents / 100)
+export const eur = (cents: number) =>
+  (cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }) + " €"
+export const dateFr = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })
+
+export const reasonLabel: Record<string, string> = {
+  HORS_REMISE: "Prix hors remise",
+  PUBLIC: "Offre en cours, sans points",
+  TARIF_VIP: "Tarif VIP, pour le statut",
+  BON: "Payé avec un bon",
+  ANNIVERSAIRE: "Offre anniversaire",
+  CADEAU: "Cadeau",
+  PORT: "Livraison",
+  CARTE_CADEAU: "Carte cadeau, sans points",
+  ECHANTILLON: "Échantillon",
+  A_VERIFIER: "En cours de vérification",
+}
+
+// Ce qui manque pour le rang suivant
+export function nextTierText(c: Cercle): string | null {
+  const r = c.rules
+  if (c.tier === "vip") return null
+  if (c.status_cents < r.silver_cents && c.tier === "bronze") {
+    return `Encore ${pts(r.silver_cents - c.status_cents)} points de statut pour devenir Silver.`
+  }
+  if (c.status_cents >= r.vip_cents && c.days < r.vip_days) {
+    return c.days === r.vip_days - 1
+      ? "Pour devenir VIP, effectuez un achat un autre jour."
+      : `Pour devenir VIP, effectuez des achats sur ${r.vip_days - c.days} autres jours.`
+  }
+  const missing = pts(r.vip_cents - c.status_cents)
+  const days = Math.max(0, r.vip_days - c.days)
+  return `Encore ${missing} points de statut${days > 0 ? ` et ${days} jour${days > 1 ? "s" : ""} d’achat distinct${days > 1 ? "s" : ""}` : ""} pour devenir VIP.`
+}
+
+export const voucherValueFor = (c: Cercle, tier: Tier) =>
+  tier === "vip" ? c.rules.voucher_vip_cents : tier === "silver" ? c.rules.voucher_silver_cents : c.rules.voucher_bronze_cents

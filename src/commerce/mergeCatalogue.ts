@@ -14,6 +14,7 @@ export type LiveProduct = {
   images: { nodes: { url: string }[] }
   variants: {
     nodes: {
+      id?: string
       title: string
       availableForSale: boolean
       price: { amount: string }
@@ -23,7 +24,7 @@ export type LiveProduct = {
   collections: { nodes: { handle: string }[] }
 }
 
-type Variant = { label: string; price: number; compareAt: number | null; available: boolean }
+type Variant = { label: string; price: number; compareAt: number | null; available: boolean; id?: string }
 
 type Product = {
   handle: string
@@ -64,7 +65,7 @@ export function mergeLiveProducts(catalogue: Catalogue, liveAll: LiveProduct[]) 
     const variants: Variant[] = remote.variants.nodes.filter(sellable).map((v) => {
       const price = Number(v.price.amount)
       const compareAt = v.compareAtPrice ? Number(v.compareAtPrice.amount) : 0
-      return { label: v.title, price, compareAt: compareAt > price ? compareAt : null, available: v.availableForSale }
+      return { label: v.title, price, compareAt: compareAt > price ? compareAt : null, available: v.availableForSale, ...(v.id ? { id: v.id } : {}) }
     })
     if (variants.length === 0) continue
     const prices = variants.map((v) => v.price)
@@ -129,7 +130,7 @@ export const liveProductsQuery = `query LiveProducts($after: String) {
     nodes {
       handle title vendor productType description availableForSale isGiftCard tags publishedAt
       images(first: 10) { nodes { url } }
-      variants(first: 100) { nodes { title availableForSale price { amount } compareAtPrice { amount } } }
+      variants(first: 100) { nodes { id title availableForSale price { amount } compareAtPrice { amount } } }
       collections(first: 30) { nodes { handle } }
     }
   }

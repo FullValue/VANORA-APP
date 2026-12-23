@@ -2767,3 +2767,81 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
   .fp-orb, .fp-media { animation: none; transition: none; }
   .fp-name span, .fp-notes, .fp-true { transition: none; }
 }
+
+/* --- Le Cercle VANORA */
+.cc-space { display: grid; gap: 16px; margin-top: 18px; }
+.cc-card { display: grid; gap: 8px; width: 100%; padding: 20px; border: 1px solid var(--soft-line); border-radius: 20px; background: #f6f1e9; color: var(--ink); text-align: left; font: inherit; }
+.cc-card.is-silver { background: linear-gradient(160deg, #f4f3f0, #e7e4de); }
+.cc-card.is-vip { background: linear-gradient(160deg, #f3ebdd, #e6d6ba); }
+.cc-card-top { display: flex; justify-content: space-between; align-items: baseline; }
+.cc-card-top small { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.cc-card-top b { font-size: 15px; font-weight: 600; color: var(--bronze); }
+.cc-card-title { font-size: 19px; font-weight: 600; line-height: 1.25; }
+.cc-card-sub, .cc-card-pending { font-size: 13px; color: var(--muted); }
+.cc-bar { position: relative; height: 6px; border-radius: 6px; background: rgba(48, 39, 31, .1); overflow: hidden; }
+.cc-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--bronze); transition: width .6s var(--ease-out); }
+.cc-card-foot { display: flex; justify-content: space-between; font-size: 13px; }
+.cc-card-foot b { font-weight: 500; }
+.cc-card-foot span { font-variant-numeric: tabular-nums; color: var(--muted); }
+.cc-rule, .cc-fine, .cc-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.cc-block { display: grid; gap: 10px; }
+.cc-block h2, .cc-gift-banner h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.cc-gift-banner { display: grid; gap: 10px; padding: 18px; border-radius: 18px; border: 1px solid var(--line); background: #fbf8f3; }
+.cc-gift-banner p { margin: 0; font-size: 14px; color: var(--muted); }
+.cc-primary, .cc-offer button, .cc-gift-actions button, .cc-birthday-fields button { padding: 11px 16px; border-radius: 999px; border: 1px solid var(--brown); background: transparent; color: var(--brown); font: inherit; font-size: 14px; font-weight: 500; }
+.cc-primary { justify-self: start; }
+.cc-offer button:disabled, .cc-birthday-fields button:disabled { opacity: .45; }
+.cc-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--soft-line); background: #fff; }
+.cc-offer div { display: grid; gap: 3px; }
+.cc-offer b { font-size: 15px; font-weight: 600; }
+.cc-offer small { font-size: 12.5px; color: var(--muted); }
+.cc-offer code { font-family: inherit; font-size: 12px; letter-spacing: .06em; color: var(--bronze); }
+.cc-line { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--soft-line); }
+.cc-line div { display: grid; gap: 2px; min-width: 0; }
+.cc-line b { font-size: 14px; font-weight: 500; }
+.cc-line small { font-size: 12px; color: var(--muted); }
+.cc-line > span { display: grid; justify-items: end; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cc-link { justify-self: start; padding: 0; border: 0; background: none; color: var(--bronze); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.cc-sheet { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; background: rgba(48, 39, 31, .28); }
+.cc-sheet-body { position: relative; width: 100%; max-height: 88vh; overflow-y: auto; padding: 26px 20px calc(26px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; background: #fbf8f3; color: var(--ink); }
+.cc-sheet-body h2 { margin: 4px 0 8px; font-size: 24px; font-weight: 600; }
+.cc-sheet-body h3 { margin: 22px 0 8px; font-size: 16px; font-weight: 600; }
+.cc-sheet-body p { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+.cc-close { position: absolute; top: 14px; right: 16px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(48, 39, 31, .07); font-size: 20px; color: var(--ink); }
+.cc-eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--bronze); }
+.cc-next { color: var(--ink) !important; font-weight: 500; }
+.cc-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 12.5px; }
+.cc-table th, .cc-table td { padding: 8px 4px; border-bottom: 1px solid var(--soft-line); text-align: left; vertical-align: top; }
+.cc-table th { font-weight: 600; }
+.cc-table th.is-mine { color: var(--bronze); }
+.cc-conditions { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.cc-gift { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--soft-line); }
+.cc-gift img { width: 72px; height: 72px; object-fit: cover; border-radius: 12px; background: var(--photo); }
+.cc-gift div { display: grid; gap: 4px; }
+.cc-gift small { font-size: 13px; color: var(--muted); }
+.cc-gift-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cc-gift-actions button { padding: 8px 12px; font-size: 13px; }
+.cc-birthday-fields { display: flex; gap: 8px; }
+.cc-birthday-fields select { flex: 1; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--soft-line); background: #fff; font: inherit; font-size: 15px; }
+.cc-cart { display: grid; gap: 10px; margin: 18px 0 6px; padding: 16px; border-radius: 18px; background: #f6f1e9; }
+.cc-cart h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.cc-cart h3 { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
+.cc-options, .cc-samples { display: grid; gap: 6px; }
+.cc-options label, .cc-samples label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--soft-line); background: #fff; font-size: 14px; }
+.cc-options label.is-on, .cc-samples label.is-on { border-color: var(--bronze); }
+.cc-options label span { flex: 1; }
+.cc-options input, .cc-samples input { accent-color: var(--bronze); }
+.cc-projection { margin: 0; font-size: 13.5px; color: var(--ink); }
+.cc-product-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.cc-product-note.is-vip { color: var(--bronze); }
+.cc-locked { padding: 16px; border-radius: 18px; border: 1px dashed var(--line); margin: 16px 0; }
+.cc-vip-offer { display: grid; gap: 6px; margin-top: 10px; }
+.cc-vip-offer h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.cc-vip-offer small { font-size: 12.5px; color: var(--muted); }
+.cc-vip-products { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+.cc-vip-products button { flex: 0 0 132px; display: grid; gap: 3px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: var(--ink); }
+.cc-vip-products img { width: 132px; height: 160px; object-fit: cover; border-radius: 14px; background: var(--photo); }
+.cc-vip-products span { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cc-vip-products b { font-size: 13.5px; font-weight: 500; }
+.cc-vip-products small { font-size: 13px; }
+.cc-vip-products s { color: var(--muted); }

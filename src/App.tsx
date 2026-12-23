@@ -1,4 +1,6 @@
 import { HomeCarousel } from "./HomeCarousel"
+import { CartCercle, CercleSpace, ProductCercleNote, VipSelection, type CercleCheckout } from "./Cercle"
+import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
 import { FamiliesRail } from "./FamiliesRail"
 import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
@@ -1875,6 +1877,13 @@ function Home({
   // Un produit offert (prix à 0 €) n'est pas une promotion à mettre en avant
   const promotedAll = catalogue.products.filter((p) => p.available && p.price > 0 && discountOf(p))
   const isAdmin = useIsAdmin()
+  const { cercle } = useCercle()
+  // Carte du Cercle relue à chaque connexion ou changement de compte
+  useEffect(() => {
+    if (customer?.email) void refreshCercle()
+    else clearCercle()
+    void refreshPublicVariants()
+  }, [customer?.email])
   const promoCount = promotedAll.length
   const promoted = promotedAll.slice(0, 12).map(toCard)
   return (
@@ -1920,15 +1929,21 @@ function Home({
             <h1>Bonjour{customerName ? ` ${customerName}` : ""}.</h1>
             {settings.hero_subtitle && <p>{settings.hero_subtitle}</p>}
           </div>
-          {settings.loyalty_enabled && (
+          {(settings.loyalty_enabled || cercle) && (
             <div className="home-card">
               <LoyaltyCard
                 name={customer ? customerName : null}
-                points={customer && loyalty ? loyalty.points : undefined}
+                points={customer && cercle ? pts(cercle.voucher_cents) : customer && loyalty ? loyalty.points : undefined}
                 onOpen={() => go(customer ? "loyalty" : "auth")}
               />
               {!customer ? (
                 <p className="home-card-note">Touchez la carte pour vous connecter</p>
+              ) : cercle ? (
+                <p className="home-card-note">
+                  {cercle.vouchers.some((v) => v.status === "disponible")
+                    ? "Un bon vous attend sur votre carte"
+                    : `Plus que ${pts(cercle.rules.tranche_cents - cercle.voucher_cents)} points pour votre bon de ${eur(cercle.next_voucher_value_cents)}`}
+                </p>
               ) : (
                 loyalty &&
                 (nextReward || rewards.some((r) => r.points != null && r.points <= loyalty.points)) && (
@@ -4148,6 +4163,7 @@ function Product({
                 )
               })}
             </div>
+            <ProductCercleNote variantId={(variant as { id?: string }).id} />
           </div>
           {/* Programme de fidélité activé dans l'admin : les points que rapporte cet achat */}
           {earnedPoints > 0 && variant.available && (
@@ -4497,6 +4513,18 @@ function Cart({
   const [paying, setPaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { customer } = useOrders()
+  // Le Cercle : avantage choisi et échantillons, transmis au paiement Shopify
+  const cercleCheckout = useRef<(() => Promise<CercleCheckout>) | null>(null)
+  const cercleItems = cart.lines
+    .filter((l) => l.handle !== BOX_HANDLE)
+    .map((l) => ({
+      key: `${l.handle}/${l.variant}`,
+      title: l.product.name,
+      variantId: (l.product.variants.find((v) => v.label === l.variant) as { id?: string } | undefined)?.id,
+      unitCents: Math.round(l.price * 100),
+      quantity: l.quantity,
+      giftCard: Boolean((l.product as { isGiftCard?: boolean }).isGiftCard),
+    }))
   // Les parfums se paient sur la page de paiement Shopify : la commande arrive dans Shopify comme celles du site.
   // Le coffret découverte n'existe pas dans Shopify : il reste réglé dans l'app (Stripe).
   const pay = async () => {
@@ -4508,9 +4536,10 @@ function Cart({
     setPaying(true)
     setError(null)
     try {
+      const cercle = cercleCheckout.current ? await cercleCheckout.current() : { codes: [], attributes: [] }
       const url = await createCheckoutUrl(
         cart.lines.map(({ handle, variant, quantity }) => ({ handle, variant, quantity })),
-        { email: customer?.email, userId: await currentUserId() },
+        { email: customer?.email, userId: await currentUserId(), discountCodes: cercle.codes, attributes: cercle.attributes },
       )
       await openExternalCheckout(url, () => afterShopifyCheckout(cart.clear))
       setPaying(false)
@@ -4583,6 +4612,7 @@ function Cart({
                 )}
               </article>
             ))}
+            <CartCercle items={cercleItems} controller={cercleCheckout} />
             <div className="summary">
               <div>
                 <span>Sous-total</span>
@@ -6096,6 +6126,7 @@ function Account({
   const signedIn = ordersState.status === "ready"
   // L'accès administrateur n'apparaît que pour un compte de l'équipe réellement connecté
   const isAdmin = useIsAdmin()
+  const { cercle } = useCercle()
   const displayName =
     [ordersState.customer?.firstName, ordersState.customer?.lastName].filter(Boolean).join(" ") || null
   const activeOrder = ordersState.orders.find((o) => orderProgress(o).active)
@@ -6207,11 +6238,11 @@ function Account({
       <main className="account-page">
         <h1 className="account-title">{displayName ?? "Mon compte"}</h1>
 
-        {shop.loyalty_enabled && (
+        {(shop.loyalty_enabled || cercle) && (
           <div className="account-card">
             <LoyaltyCard
               name={displayName}
-              points={signedIn && ordersState.loyalty ? ordersState.loyalty.points : undefined}
+              points={signedIn && cercle ? pts(cercle.voucher_cents) : signedIn && ordersState.loyalty ? ordersState.loyalty.points : undefined}
               onOpen={() => go("loyalty")}
             />
           </div>
@@ -6510,6 +6541,10 @@ function WalletButton() {
 function Loyalty({ go }: { go: (s: Screen) => void }) {
   const { settings, rewards, loaded } = useContent()
   const { customerName, customer, loyalty } = useOrders()
+  const { cercle, loaded: cercleLoaded } = useCercle()
+  useEffect(() => {
+    void refreshCercle()
+  }, [])
   const nextReward = loyalty
     ? rewards
         .filter((r) => r.points != null && r.points > loyalty.points)
@@ -6538,7 +6573,19 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
         cart={false}
       />
       <main className="page loyalty-page">
-        {loaded && !settings.loyalty_enabled && (
+        {cercle && customer ? (
+          <>
+            <LoyaltyCard name={customerName} />
+            <CercleSpace
+              c={cercle}
+              onShop={() => go("shop")}
+              onCart={() => go("cart")}
+              shopAddress={settings.address ?? null}
+            />
+          </>
+        ) : (
+        <>
+        {loaded && cercleLoaded && !settings.loyalty_enabled && (
           <p className="orders-message">Votre carte membre VANORA arrive très bientôt.</p>
         )}
         {settings.loyalty_enabled && <LoyaltyCard name={customerName} />}
@@ -6668,6 +6715,8 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
               </article>
             ))}
           </>
+        )}
+        </>
         )}
       </main>
     </>
@@ -7087,7 +7136,7 @@ const perkIcon = (text: string): IconName => {
   if (/offert|cadeau|remise|avantage|attention/.test(t)) return "gift"
   return "medal"
 }
-function Vip({ go, openEvent }: { go: (s: Screen) => void; openEvent: (id: string) => void }) {
+function Vip({ go, openEvent, openProduct }: { go: (s: Screen) => void; openEvent: (id: string) => void; openProduct: OpenProduct }) {
   const { settings, vipEvents, loaded } = useContent()
   const { vip, tickets, customerName } = useOrders()
   const isVip = Boolean(vip?.vip)
@@ -7110,6 +7159,15 @@ function Vip({ go, openEvent }: { go: (s: Screen) => void; openEvent: (id: strin
           <h1>{settings.vip_title?.trim() || "Une relation privilégiée au parfum"}</h1>
           {settings.vip_intro && <p>{settings.vip_intro}</p>}
         </section>
+
+        <VipSelection
+          productsFor={(ids) =>
+            [...productByHandle.values()]
+              .filter((p) => p.variants.some((v) => ids.includes((v as { id?: string }).id ?? "")))
+              .map((p) => ({ handle: p.handle, name: p.name, brand: p.brand, image: p.images[0], price: p.price }))
+          }
+          onOpen={(h) => openProduct(h)}
+        />
 
         {isVip ? (
           <section className="circle-member">
@@ -9139,7 +9197,7 @@ function App() {
     account: <Account go={go} openOrder={openOrder} />,
     onboarding: <Onboarding go={go} />,
     loyalty: <Loyalty go={go} />,
-    vip: <Vip go={go} openEvent={openEvent} />,
+    vip: <Vip go={go} openEvent={openEvent} openProduct={openProduct} />,
     event: <EventPage go={go} eventId={eventId} />,
     tickets: <Tickets go={go} openEvent={openEvent} />,
     createurs: <CreateursPage go={go} openCreateur={openCreateur} />,
