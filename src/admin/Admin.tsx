@@ -1,6 +1,8 @@
 import { demoMode } from "../commerce/demoMode"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { HomeCarousel } from "../HomeCarousel"
+import CercleAdmin from "./CercleAdmin"
+import { supabase } from "../backend"
 import { FAMILIES, productsForTarget, targetIsEmpty, targetOptions, type ShopTarget } from "../commerce/shopTarget"
 import { Capacitor } from "@capacitor/core"
 import { customerSignIn, signOut } from "../commerce/customerAccount"
@@ -1981,7 +1983,14 @@ function LoyaltyMembers() {
     setError(null)
     setSearched(false)
     try {
-      setMember(await adminFindMember(value))
+      // QR temporaire du Cercle V2 : il renvoie le numéro de carte s'il a moins de cinq minutes
+      let code = value.trim()
+      if (/^VC-/i.test(code) && supabase) {
+        const { data, error: passError } = await supabase.rpc("admin_cercle_pass", { p_token: code })
+        if (passError) throw new Error(passError.message.includes("QR_EXPIRE") ? "QR code expiré : demandez au client de rouvrir sa carte." : "QR code non reconnu.")
+        code = data as string
+      }
+      setMember(await adminFindMember(code))
       setSearched(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : "La recherche a échoué.")
@@ -3333,7 +3342,7 @@ function TeamNotifications({
 }
 
 const menu: { title: string; tabs: string[] }[] = [
-  { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Récompenses"] },
+  { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Le Cercle V2", "Récompenses"] },
   { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Créateurs", "Shopify"] },
   { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
   { title: "Contenus", tabs: ["Carrousel d’accueil", "L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
@@ -3451,6 +3460,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Alertes sorties" && <Alerts />}
         {tab === "Commandes" && <Orders />}
         {tab === "Fidélité clients" && <LoyaltyMembers />}
+        {tab === "Le Cercle V2" && <CercleAdmin />}
         {tab === "Cartes cadeaux" && <GiftCards />}
         {tab === "Clients" && <Customers onLoyalty={() => setTab("Fidélité clients")} />}
         {tab === "Produits" && <Products />}

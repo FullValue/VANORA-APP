@@ -1,0 +1,788 @@
+// Administration du Cercle VANORA V2 : mise en service, règles, cadeaux, échantillons, sélection VIP,
+// campagnes publiques, contrôle des membres, alertes et journal. Toute modification est journalisée en base.
+import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { adminFindMember, supabase } from "../backend"
+
+const db = () => {
+  if (!supabase) throw new Error("Base de données indisponible.")
+  return supabase
+}
+const eur = (c: number) => `${(c / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €`
+const day = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" }) : "—"
+const errorText = (e: unknown) => {
+  const m = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)
+  if (m.includes("CONFLIT_OFFRES")) return "Une autre offre active couvre déjà une de ces références sur la même période."
+  if (m.includes("ETAT_OFFRE_INTERDIT")) return "Ce changement d’état n’est pas autorisé (une offre active ne se modifie pas : suspendez-la d’abord)."
+  if (m.includes("ACCES_REFUSE")) return "Accès réservé à l’équipe."
+  return m || "L’opération a échoué."
+}
+
+type Rules = Record<string, number | boolean | string | null>
+
+function useTable<T>(table: string, order = "created_at") {
+  const [rows, setRows] = useState<T[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const refresh = useCallback(async () => {
+    const { data, error } = await db().from(table).select("*").order(order, { ascending: false })
+    if (error) setError(errorText(error))
+    else setRows((data ?? []) as T[])
+  }, [table, order])
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+  return { rows, error, refresh }
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="adm-panel">
+      <button className="adm-cc-toggle" onClick={() => setOpen(!open)}>
+        <b>{title}</b>
+        <span aria-hidden="true">{open ? "−" : "+"}</span>
+      </button>
+      {open && <div className="adm-cc-body">{children}</div>}
+    </section>
+  )
+}
+
+// --- Mise en service et règles
+const RULE_FIELDS: [string, string, "cents" | "int"][] = [
+  ["silver_cents", "Seuil Silver (points)", "cents"],
+  ["vip_cents", "Seuil VIP (points)", "cents"],
+  ["vip_days", "Jours d’achat distincts pour VIP", "int"],
+  ["tranche_cents", "Points par bon", "cents"],
+  ["voucher_bronze_cents", "Bon Bronze (€)", "cents"],
+  ["voucher_silver_cents", "Bon Silver (€)", "cents"],
+  ["voucher_vip_cents", "Bon VIP (€)", "cents"],
+  ["voucher_min_cents", "Minimum d’achat du bon (€)", "cents"],
+  ["voucher_months", "Validité du bon (mois)", "int"],
+  ["birthday_bronze", "Anniversaire Bronze (%)", "int"],
+  ["birthday_silver", "Anniversaire Silver (%)", "int"],
+  ["birthday_vip", "Anniversaire VIP (%)", "int"],
+  ["birthday_days", "Durée anniversaire (jours)", "int"],
+  ["samples_bronze", "Échantillons Bronze", "int"],
+  ["samples_silver", "Échantillons Silver", "int"],
+  ["samples_vip", "Échantillons VIP", "int"],
+  ["return_days", "Délai de retour avant validation (jours)", "int"],
+]
+
+function RulesPanel() {
+  const [rules, setRules] = useState<Rules | null>(null)
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [msg, setMsg] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    const { data, error } = await db().from("cercle_rules").select("*").eq("id", 1).maybeSingle()
+    if (error) return setErr(errorText(error))
+    setRules(data as Rules)
+    setDraft(
+      Object.fromEntries(
+        RULE_FIELDS.map(([k, , t]) => [k, String(t === "cents" ? Number(data?.[k] ?? 0) / 100 : data?.[k] ?? "")]),
+      ),
+    )
+  }, [])
+  useEffect(() => {
+    void load()
+  }, [load])
+  if (!rules) return <p className="adm-empty">{err ?? "Chargement…"}</p>
+  const save = async (patch: Rules) => {
+    setErr(null)
+    setMsg(null)
+    const { error } = await db().from("cercle_rules").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", 1)
+    if (error) setErr(errorText(error))
+    else {
+      setMsg("Enregistré et journalisé.")
+      await load()
+    }
+  }
+  return (
+    <>
+      <div className="adm-cc-status">
+        <div>
+          <b>{rules.enabled ? "Le Cercle V2 est en service" : "Le Cercle V2 est désactivé"}</b>
+          <small>
+            {rules.enabled
+              ? `Depuis le ${day(rules.live_since as string)} · règles ${rules.rules_version}. Seuls les achats payés depuis cette date comptent.`
+              : "Les clients voient toujours l’ancienne carte de fidélité. Activez après la recette."}
+          </small>
+        </div>
+        <button
+          className={rules.enabled ? "adm-secondary" : "adm-primary"}
+          onClick={() => {
+            const text = rules.enabled
+              ? "Désactiver le Cercle V2 ? Les membres retrouveront l’ancienne carte ; le registre est conservé."
+              : "Mettre le Cercle V2 en service maintenant ? À faire uniquement après le feu vert de la recette."
+            if (window.confirm(text)) void save({ enabled: !rules.enabled })
+          }}
+        >
+          {rules.enabled ? "Désactiver" : "Mettre en service"}
+        </button>
+      </div>
+      <form
+        className="adm-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const patch: Rules = {}
+          for (const [k, , t] of RULE_FIELDS) {
+            const n = Number((draft[k] ?? "").replace(",", "."))
+            if (!Number.isFinite(n)) return setErr("Valeur invalide.")
+            patch[k] = t === "cents" ? Math.round(n * 100) : Math.round(n)
+          }
+          patch.rules_version = String(rules.rules_version ?? "V2.0")
+          void save(patch)
+        }}
+      >
+        {RULE_FIELDS.map(([k, label]) => (
+          <label className="adm-field" key={k}>
+            <span>{label}</span>
+            <input inputMode="decimal" value={draft[k] ?? ""} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
+          </label>
+        ))}
+        <label className="adm-field">
+          <span>Version des règles</span>
+          <input value={String(rules.rules_version ?? "")} onChange={(e) => setRules({ ...rules, rules_version: e.target.value })} />
+          <small>Changez la version à chaque modification : chaque achat garde la version appliquée.</small>
+        </label>
+        {err && <p className="adm-error">{err}</p>}
+        {msg && <p className="adm-ok">{msg}</p>}
+        <div className="adm-actions">
+          <button className="adm-primary">Enregistrer les règles</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+// --- Cadeaux de passage et échantillons
+type Gift = { id: string; tier: string; title: string; description: string | null; image: string | null; stock_boutique: number; stock_colis: number; active: boolean }
+type Sample = { id: string; title: string; image: string | null; stock: number; active: boolean }
+
+function GiftsPanel() {
+  const { rows, error, refresh } = useTable<Gift>("cercle_gifts")
+  const [form, setForm] = useState({ tier: "silver", title: "", description: "", image: "", stock_boutique: "0", stock_colis: "0" })
+  const [err, setErr] = useState<string | null>(null)
+  const update = async (id: string, patch: Partial<Gift>) => {
+    const { error } = await db().from("cercle_gifts").update(patch).eq("id", id)
+    if (error) setErr(errorText(error))
+    await refresh()
+  }
+  return (
+    <>
+      <p className="adm-intro">Sélection proposée au passage Silver ou VIP. Un cadeau sans stock disparaît du choix ; le droit du membre reste ouvert.</p>
+      {(error || err) && <p className="adm-error">{error ?? err}</p>}
+      {rows.map((g) => (
+        <div className="adm-cc-row" key={g.id}>
+          <div>
+            <b>
+              {g.title} · {g.tier === "vip" ? "VIP" : "Silver"}
+            </b>
+            <small>{g.active ? "Proposé" : "Retiré"}</small>
+          </div>
+          <label>
+            Boutique
+            <input type="number" min={0} defaultValue={g.stock_boutique} onBlur={(e) => update(g.id, { stock_boutique: Number(e.target.value) })} />
+          </label>
+          <label>
+            Colis
+            <input type="number" min={0} defaultValue={g.stock_colis} onBlur={(e) => update(g.id, { stock_colis: Number(e.target.value) })} />
+          </label>
+          <button className="adm-secondary" onClick={() => update(g.id, { active: !g.active })}>
+            {g.active ? "Retirer" : "Proposer"}
+          </button>
+        </div>
+      ))}
+      <form
+        className="adm-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setErr(null)
+          const { error } = await db().from("cercle_gifts").insert({
+            tier: form.tier,
+            title: form.title,
+            description: form.description || null,
+            image: form.image || null,
+            stock_boutique: Number(form.stock_boutique),
+            stock_colis: Number(form.stock_colis),
+          })
+          if (error) return setErr(errorText(error))
+          setForm({ ...form, title: "", description: "", image: "" })
+          await refresh()
+        }}
+      >
+        <h3>Ajouter un cadeau</h3>
+        <label className="adm-field">
+          <span>Statut</span>
+          <select value={form.tier} onChange={(e) => setForm({ ...form, tier: e.target.value })}>
+            <option value="silver">Silver</option>
+            <option value="vip">VIP</option>
+          </select>
+        </label>
+        <label className="adm-field">
+          <span>Nom</span>
+          <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Description</span>
+          <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Image (adresse)</span>
+          <input value={form.image} onChange={(e) => setForm({ ...form, image: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Stock boutique</span>
+          <input type="number" min={0} value={form.stock_boutique} onChange={(e) => setForm({ ...form, stock_boutique: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Stock colis</span>
+          <input type="number" min={0} value={form.stock_colis} onChange={(e) => setForm({ ...form, stock_colis: e.target.value })} />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Ajouter</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function SamplesPanel() {
+  const { rows, error, refresh } = useTable<Sample>("cercle_samples")
+  const [title, setTitle] = useState("")
+  const [stock, setStock] = useState("0")
+  const [err, setErr] = useState<string | null>(null)
+  const update = async (id: string, patch: Partial<Sample>) => {
+    const { error } = await db().from("cercle_samples").update(patch).eq("id", id)
+    if (error) setErr(errorText(error))
+    await refresh()
+  }
+  return (
+    <>
+      <p className="adm-intro">Le membre choisit au panier selon son statut ; le choix arrive dans la commande Shopify (« _cercle_echantillons »).</p>
+      {(error || err) && <p className="adm-error">{error ?? err}</p>}
+      {rows.map((s) => (
+        <div className="adm-cc-row" key={s.id}>
+          <div>
+            <b>{s.title}</b>
+            <small>{s.active ? "Proposé" : "Retiré"}</small>
+          </div>
+          <label>
+            Stock
+            <input type="number" min={0} defaultValue={s.stock} onBlur={(e) => update(s.id, { stock: Number(e.target.value) })} />
+          </label>
+          <button className="adm-secondary" onClick={() => update(s.id, { active: !s.active })}>
+            {s.active ? "Retirer" : "Proposer"}
+          </button>
+        </div>
+      ))}
+      <form
+        className="adm-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const { error } = await db().from("cercle_samples").insert({ title, stock: Number(stock) })
+          if (error) return setErr(errorText(error))
+          setTitle("")
+          await refresh()
+        }}
+      >
+        <label className="adm-field">
+          <span>Échantillon</span>
+          <input required value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label className="adm-field">
+          <span>Stock</span>
+          <input type="number" min={0} value={stock} onChange={(e) => setStock(e.target.value)} />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Ajouter</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+// --- Sélection privée VIP : brouillon → validée → active → suspendue → terminée
+type Offer = {
+  id: string
+  title: string
+  kind: string
+  rate: number
+  house: string | null
+  variants: string[]
+  channels: string[]
+  starts_at: string | null
+  ends_at: string | null
+  quota_per_account: number | null
+  stock: number | null
+  state: string
+  justification: string | null
+}
+const NEXT: Record<string, [string, string][]> = {
+  brouillon: [["validee", "Valider"]],
+  validee: [["active", "Activer"], ["brouillon", "Repasser en brouillon"]],
+  active: [["suspendue", "Suspendre"], ["terminee", "Terminer"]],
+  suspendue: [["active", "Réactiver"], ["terminee", "Terminer"]],
+  terminee: [],
+}
+const RATE_HINT: Record<string, string> = { permanente: "10 %", mois: "15 à 20 %", ponctuelle: "25 à 30 %" }
+
+function VipOffersPanel() {
+  const { rows, error, refresh } = useTable<Offer>("cercle_vip_offers")
+  const [err, setErr] = useState<string | null>(null)
+  const blank = { title: "", kind: "permanente", rate: "10", house: "", variants: "", starts_at: "", ends_at: "", quota: "", stock: "", justification: "" }
+  const [f, setF] = useState(blank)
+  const move = async (o: Offer, state: string) => {
+    setErr(null)
+    if (state === "active" && !window.confirm(`Activer « ${o.title} » ? Les codes VIP seront créés à la demande des membres.`)) return
+    const { error } = await db().from("cercle_vip_offers").update({ state, updated_at: new Date().toISOString() }).eq("id", o.id)
+    if (error) setErr(errorText(error))
+    await refresh()
+  }
+  return (
+    <>
+      <p className="adm-intro">
+        Repères : permanente {RATE_HINT.permanente}, du mois {RATE_HINT.mois}, ponctuelle {RATE_HINT.ponctuelle}. Une offre active ne
+        se modifie pas ; deux offres actives ne peuvent pas couvrir la même référence.
+      </p>
+      {(error || err) && <p className="adm-error">{error ?? err}</p>}
+      {rows.map((o) => (
+        <div className="adm-cc-row" key={o.id}>
+          <div>
+            <b>
+              {o.title} · −{o.rate} % · {o.kind}
+            </b>
+            <small>
+              {o.state} · {o.variants.length} référence{o.variants.length > 1 ? "s" : ""}
+              {o.starts_at ? ` · du ${day(o.starts_at)} au ${day(o.ends_at)}` : ""}
+              {o.stock != null ? ` · stock ${o.stock}` : ""}
+              {o.quota_per_account ? ` · ${o.quota_per_account}/compte` : ""}
+            </small>
+          </div>
+          {NEXT[o.state]?.map(([s, label]) => (
+            <button key={s} className="adm-secondary" onClick={() => move(o, s)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      ))}
+      <form
+        className="adm-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setErr(null)
+          const { error } = await db()
+            .from("cercle_vip_offers")
+            .insert({
+              title: f.title,
+              kind: f.kind,
+              rate: Number(f.rate),
+              house: f.house || null,
+              variants: f.variants
+                .split(/[\s,]+/)
+                .filter(Boolean)
+                .map((v) => (v.startsWith("gid://") ? v : `gid://shopify/ProductVariant/${v}`)),
+              starts_at: f.starts_at ? new Date(f.starts_at).toISOString() : null,
+              ends_at: f.ends_at ? new Date(f.ends_at).toISOString() : null,
+              quota_per_account: f.quota ? Number(f.quota) : null,
+              stock: f.stock ? Number(f.stock) : null,
+              justification: f.justification || null,
+            })
+          if (error) return setErr(errorText(error))
+          setF(blank)
+          await refresh()
+        }}
+      >
+        <h3>Nouvelle offre (brouillon)</h3>
+        <label className="adm-field">
+          <span>Titre</span>
+          <input required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Type</span>
+          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+            <option value="permanente">Sélection permanente</option>
+            <option value="mois">Sélection du mois</option>
+            <option value="ponctuelle">Édition ponctuelle</option>
+          </select>
+        </label>
+        <label className="adm-field">
+          <span>Remise (%)</span>
+          <input inputMode="numeric" required value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} />
+          <small>Repère : {RATE_HINT[f.kind]}. Hors repère, indiquez une justification.</small>
+        </label>
+        <label className="adm-field">
+          <span>Maison</span>
+          <input value={f.house} onChange={(e) => setF({ ...f, house: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Références Shopify (identifiants de variantes)</span>
+          <textarea value={f.variants} onChange={(e) => setF({ ...f, variants: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Début</span>
+          <input type="datetime-local" value={f.starts_at} onChange={(e) => setF({ ...f, starts_at: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Fin</span>
+          <input type="datetime-local" value={f.ends_at} onChange={(e) => setF({ ...f, ends_at: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Quantité par compte</span>
+          <input inputMode="numeric" value={f.quota} onChange={(e) => setF({ ...f, quota: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Stock alloué</span>
+          <input inputMode="numeric" value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Justification</span>
+          <input value={f.justification} onChange={(e) => setF({ ...f, justification: e.target.value })} />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Créer le brouillon</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+// --- Campagnes publiques : 0 point et aucun autre avantage sur les références concernées
+type Campaign = { id: string; title: string; starts_at: string; ends_at: string; variants: string[]; active: boolean }
+
+function CampaignsPanel() {
+  const { rows, error, refresh } = useTable<Campaign>("cercle_public_campaigns")
+  const [f, setF] = useState({ title: "", starts_at: "", ends_at: "", variants: "" })
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <>
+      <p className="adm-intro">
+        Promotions publiques (soldes, ventes privées…). Les codes et remises automatiques Shopify sont déjà reconnus ; déclarez ici
+        les prix barrés pour qu’ils ne rapportent pas de points.
+      </p>
+      {(error || err) && <p className="adm-error">{error ?? err}</p>}
+      {rows.map((c) => (
+        <div className="adm-cc-row" key={c.id}>
+          <div>
+            <b>{c.title}</b>
+            <small>
+              {day(c.starts_at)} → {day(c.ends_at)} · {c.variants.length} références · {c.active ? "active" : "arrêtée"}
+            </small>
+          </div>
+          <button
+            className="adm-secondary"
+            onClick={async () => {
+              const { error } = await db().from("cercle_public_campaigns").update({ active: !c.active }).eq("id", c.id)
+              if (error) setErr(errorText(error))
+              await refresh()
+            }}
+          >
+            {c.active ? "Arrêter" : "Réactiver"}
+          </button>
+        </div>
+      ))}
+      <form
+        className="adm-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const { error } = await db()
+            .from("cercle_public_campaigns")
+            .insert({
+              title: f.title,
+              starts_at: new Date(f.starts_at).toISOString(),
+              ends_at: new Date(f.ends_at).toISOString(),
+              variants: f.variants
+                .split(/[\s,]+/)
+                .filter(Boolean)
+                .map((v) => (v.startsWith("gid://") ? v : `gid://shopify/ProductVariant/${v}`)),
+            })
+          if (error) return setErr(errorText(error))
+          setF({ title: "", starts_at: "", ends_at: "", variants: "" })
+          await refresh()
+        }}
+      >
+        <label className="adm-field">
+          <span>Nom</span>
+          <input required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Début</span>
+          <input type="datetime-local" required value={f.starts_at} onChange={(e) => setF({ ...f, starts_at: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Fin</span>
+          <input type="datetime-local" required value={f.ends_at} onChange={(e) => setF({ ...f, ends_at: e.target.value })} />
+        </label>
+        <label className="adm-field">
+          <span>Références Shopify (identifiants de variantes)</span>
+          <textarea value={f.variants} onChange={(e) => setF({ ...f, variants: e.target.value })} />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Ajouter</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+// --- Membre : compteurs, lignes, bons, cadeaux, alertes
+type MemberView = {
+  tier: string
+  status_cents: number
+  days: number
+  voucher_cents: number
+  review_at: string | null
+  vouchers: { id: string; code: string; value_cents: number; status: string; expires_at: string }[]
+  gifts: { id: string; tier: string; status: string; gift_title: string | null; delivery: string | null }[]
+  birthday: { day: number | null; month: number | null } | null
+  lines: { id: string; order_ref: string; title: string; reason: string; state: string; channel: string; net_cents: number; status_cents: number; voucher_cents: number; quantity: number; returned_quantity: number; paid_at: string; validate_after: string | null }[]
+  alerts: { id: string; message: string; created_at: string }[]
+}
+const REASONS = ["HORS_REMISE", "PUBLIC", "TARIF_VIP", "BON", "ANNIVERSAIRE", "CADEAU", "CARTE_CADEAU", "ECHANTILLON"]
+
+function MemberPanel() {
+  const [query, setQuery] = useState("")
+  const [who, setWho] = useState<{ user_id: string; email: string } | null>(null)
+  const [m, setM] = useState<MemberView | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const load = async (userId: string) => {
+    const { data, error } = await db().rpc("admin_cercle_member", { p_user: userId })
+    if (error) throw error
+    setM(data as MemberView)
+  }
+  const find = async () => {
+    setErr(null)
+    try {
+      let q = query.trim()
+      if (/^VC-/i.test(q)) {
+        const { data, error } = await db().rpc("admin_cercle_pass", { p_token: q })
+        if (error) throw new Error(error.message.includes("QR_EXPIRE") ? "QR code expiré : demandez au client de rouvrir sa carte." : error.message)
+        q = data as string
+      }
+      const found = await adminFindMember(q)
+      if (!found) {
+        setWho(null)
+        setM(null)
+        return setErr("Aucun membre trouvé.")
+      }
+      setWho({ user_id: found.user_id, email: found.email })
+      await load(found.user_id)
+    } catch (e) {
+      setErr(errorText(e))
+    }
+  }
+  const act = async (fn: () => PromiseLike<{ error: unknown }>) => {
+    setErr(null)
+    const { error } = await fn()
+    if (error) setErr(errorText(error))
+    if (who) await load(who.user_id)
+  }
+  return (
+    <>
+      <form
+        className="adm-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void find()
+        }}
+      >
+        <label className="adm-field">
+          <span>E-mail, numéro de carte ou code du QR</span>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        <div className="adm-actions">
+          <button className="adm-primary">Rechercher</button>
+        </div>
+      </form>
+      {err && <p className="adm-error">{err}</p>}
+      {who && m && (
+        <div className="adm-cc-member">
+          <h3>{who.email}</h3>
+          <p>
+            <b>{m.tier.toUpperCase()}</b> · statut {Math.floor(m.status_cents / 100)} pts sur 12 mois · {m.days} jour(s) d’achat · vers le
+            bon {Math.floor(m.voucher_cents / 100)} pts · révision {day(m.review_at)}
+          </p>
+          {m.birthday?.day && (
+            <p>
+              Anniversaire : {m.birthday.day}/{m.birthday.month}
+            </p>
+          )}
+          {m.alerts.map((a) => (
+            <div className="adm-cc-row is-alert" key={a.id}>
+              <div>
+                <b>{a.message}</b>
+                <small>{day(a.created_at)}</small>
+              </div>
+              <button className="adm-secondary" onClick={() => act(() => db().rpc("admin_cercle_resolve_alert", { p_alert: a.id }))}>
+                Traitée
+              </button>
+            </div>
+          ))}
+          <h4>Bons</h4>
+          {m.vouchers.length === 0 && <p className="adm-empty">Aucun bon.</p>}
+          {m.vouchers.map((v) => (
+            <p key={v.id}>
+              {v.code} · {eur(v.value_cents)} · {v.status} · jusqu’au {day(v.expires_at)}
+            </p>
+          ))}
+          <h4>Cadeaux de passage</h4>
+          {m.gifts.length === 0 && <p className="adm-empty">Aucun.</p>}
+          {m.gifts.map((g) => (
+            <div className="adm-cc-row" key={g.id}>
+              <div>
+                <b>
+                  {g.tier.toUpperCase()} · {g.gift_title ?? "à choisir"}
+                </b>
+                <small>
+                  {g.status}
+                  {g.delivery ? ` · ${g.delivery}` : ""}
+                </small>
+              </div>
+              {g.status === "choisi" && (
+                <>
+                  <button className="adm-secondary" onClick={() => act(() => db().rpc("admin_cercle_gift", { p_right: g.id, p_action: "remis" }))}>
+                    Remis
+                  </button>
+                  <button className="adm-secondary" onClick={() => act(() => db().rpc("admin_cercle_gift", { p_right: g.id, p_action: "liberer" }))}>
+                    Libérer
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
+          <h4>Lignes d’achat</h4>
+          {m.lines.length === 0 && <p className="adm-empty">Aucun achat depuis la mise en service.</p>}
+          {m.lines.map((l) => (
+            <div className={`adm-cc-row${l.reason === "A_VERIFIER" ? " is-alert" : ""}`} key={l.id}>
+              <div>
+                <b>
+                  {l.order_ref} · {l.title}
+                </b>
+                <small>
+                  {l.channel} · payé {eur(l.net_cents)} · {l.reason} · statut +{Math.floor(l.status_cents / 100)} / bon +
+                  {Math.floor(l.voucher_cents / 100)} · {l.state === "valide" ? "validé" : `en attente${l.validate_after ? ` (${day(l.validate_after)})` : ""}`}
+                  {l.returned_quantity > 0 ? ` · ${l.returned_quantity}/${l.quantity} retourné` : ""}
+                </small>
+              </div>
+              {l.reason === "A_VERIFIER" && (
+                <select
+                  defaultValue=""
+                  onChange={(e) =>
+                    e.target.value &&
+                    act(() => db().rpc("admin_cercle_verify_line", { p_line: l.id, p_reason: e.target.value, p_validate_after: l.validate_after }))
+                  }
+                >
+                  <option value="">Classer…</option>
+                  {REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+// --- Alertes et journal
+type Alert = { id: string; order_ref: string | null; kind: string; message: string; created_at: string; resolved_at: string | null }
+type Audit = { id: string; at: string; author_email: string | null; entity: string; entity_id: string | null; action: string }
+
+function AlertsPanel() {
+  const { rows, refresh } = useTable<Alert>("cercle_alerts")
+  const open = rows.filter((a) => !a.resolved_at)
+  return (
+    <>
+      {open.length === 0 && <p className="adm-empty">Aucune alerte ouverte.</p>}
+      {open.map((a) => (
+        <div className="adm-cc-row is-alert" key={a.id}>
+          <div>
+            <b>{a.message}</b>
+            <small>
+              {a.kind}
+              {a.order_ref ? ` · ${a.order_ref}` : ""} · {day(a.created_at)}
+            </small>
+          </div>
+          <button
+            className="adm-secondary"
+            onClick={async () => {
+              await db().rpc("admin_cercle_resolve_alert", { p_alert: a.id })
+              await refresh()
+            }}
+          >
+            Traitée
+          </button>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function AuditPanel() {
+  const { rows } = useTable<Audit>("cercle_audit", "at")
+  return (
+    <>
+      {rows.length === 0 && <p className="adm-empty">Aucune modification enregistrée.</p>}
+      {rows.slice(0, 100).map((a) => (
+        <p className="adm-cc-audit" key={a.id}>
+          {new Date(a.at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })} · {a.author_email ?? "système"} · {a.action} {a.entity}
+          {a.entity_id ? ` ${a.entity_id.slice(0, 8)}` : ""}
+        </p>
+      ))}
+    </>
+  )
+}
+
+function Settle() {
+  const [msg, setMsg] = useState<string | null>(null)
+  return (
+    <div className="adm-actions">
+      <button
+        className="adm-secondary"
+        onClick={async () => {
+          const { data, error } = await db().rpc("admin_cercle_settle_all")
+          setMsg(error ? errorText(error) : `${data ?? 0} membre(s) rapproché(s) : points arrivés à échéance validés, anniversaires ouverts.`)
+        }}
+      >
+        Valider les points arrivés à échéance
+      </button>
+      {msg && <p className="adm-ok">{msg}</p>}
+    </div>
+  )
+}
+
+export default function CercleAdmin() {
+  return (
+    <div className="adm-cc">
+      <Section title="Mise en service et règles">
+        <RulesPanel />
+      </Section>
+      <Section title="Membre : contrôle et lignes">
+        <MemberPanel />
+      </Section>
+      <Section title="Alertes à vérifier">
+        <AlertsPanel />
+      </Section>
+      <Section title="Cadeaux de passage">
+        <GiftsPanel />
+      </Section>
+      <Section title="Échantillons">
+        <SamplesPanel />
+      </Section>
+      <Section title="Sélection privée VIP">
+        <VipOffersPanel />
+      </Section>
+      <Section title="Campagnes publiques">
+        <CampaignsPanel />
+      </Section>
+      <Section title="Journal des modifications">
+        <AuditPanel />
+      </Section>
+      <Settle />
+    </div>
+  )
+}
