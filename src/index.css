@@ -2710,6 +2710,28 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .filter-range::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -13px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 .filter-range::-moz-range-thumb { width: 30px; height: 30px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 
+/* --- Votre famille olfactive : matières bord à bord qui se gonflent sous le doigt --- */
+.home-families h2 { font: 500 25px/1.15 'Cinzel', serif; letter-spacing: -.01em; }
+.fw { display: flex; height: 340px; margin: 0 -20px; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.fw-slice { position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; color: #fff; -webkit-tap-highlight-color: transparent; clip-path: inset(100% 0 0 0); transition: flex-grow .65s cubic-bezier(.22,1,.36,1), clip-path 1s cubic-bezier(.22,1,.36,1) calc(var(--k) * 65ms); }
+.fw.is-in .fw-slice { clip-path: inset(0 0 0 0); }
+.fw-slice.is-open { flex-grow: 7; }
+.fw.is-sliding .fw-slice { transition: flex-grow .12s linear; }
+.fw-slice img { position: absolute; top: 0; left: 50%; width: 340px; height: 100%; max-width: none; object-fit: cover; transform: translate3d(-50%, 0, 0) scale(1.2); transition: transform 1s cubic-bezier(.22,1,.36,1); }
+.fw-slice.is-open img { transform: translate3d(-50%, 0, 0); }
+.fw-slice::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 50%, rgba(20,12,6,.7)); }
+.fw-side, .fw-name { position: absolute; z-index: 1; white-space: nowrap; transition: opacity .3s ease; }
+.fw-side { left: 50%; bottom: 18px; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); font: 600 13px/1 'Cinzel', serif; }
+.fw-name { left: 18px; bottom: 18px; display: grid; gap: 5px; text-align: left; opacity: 0; }
+.fw-name b { font: 500 25px/1.1 'Cinzel', serif; }
+.fw-name small { font-size: 13px; opacity: .88; }
+.fw-slice.is-open .fw-side { opacity: 0; transition-duration: .12s; }
+.fw-slice.is-open .fw-name { opacity: 1; transition: opacity .35s ease .12s; }
+@media (prefers-reduced-motion: reduce) {
+  .fw-slice { clip-path: none; }
+  .fw-slice, .fw-slice img, .fw-side, .fw-name { transition: none; }
+}
+
 /* --- Le Cercle VANORA */
 .cc-space { display: grid; gap: 16px; margin-top: 18px; }
 .cc-card { display: grid; gap: 8px; width: 100%; padding: 20px; border: 1px solid var(--soft-line); border-radius: 20px; background: #f6f1e9; color: var(--ink); text-align: left; font: inherit; }

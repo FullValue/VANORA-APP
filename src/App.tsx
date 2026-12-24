@@ -2,7 +2,8 @@ import { HomeCarousel } from "./HomeCarousel"
 import { CartCercle, CercleSpace, ProductCercleNote, VipSelection, type CercleCheckout } from "./Cercle"
 import { joinEventWaitlist, onEventWaitlist } from "./backend"
 import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
-import { familiesOf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
+import { FamilyWave } from "./FamilyWave"
+import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   startTransition,
@@ -1095,6 +1096,14 @@ function Poster({
   )
 }
 
+// Les films démarrent un par un, espacés : trois d'un coup feraient trébucher le défilement
+let nextFilmAt = 0
+function filmTurn() {
+  const now = performance.now()
+  nextFilmAt = Math.max(now + 500, nextFilmAt + 350)
+  return nextFilmAt - now
+}
+
 // Film muet en boucle : chargé seulement à l'approche de l'écran (l'image fixe attend à sa place), en pause dès qu'il en sort
 function LoopFilm({ src, poster }: { src: string; poster: string }) {
   const film = useRef<HTMLVideoElement>(null)
@@ -1110,7 +1119,7 @@ function LoopFilm({ src, poster }: { src: string; poster: string }) {
           wait = window.setTimeout(() => {
             if (!el.src) el.src = src
             el.play().catch(() => {})
-          }, 600)
+          }, filmTurn())
         } else {
           clearTimeout(wait)
           el.pause()
@@ -1929,6 +1938,7 @@ function Home({
   // Parfums en promotion, que la remise vienne de Shopify (prix barré) ou de l'admin Vanora
   // Un produit offert (prix à 0 €) n'est pas une promotion à mettre en avant
   const promotedAll = catalogue.products.filter((p) => p.available && p.price > 0 && discountOf(p))
+  const families = useMemo(() => familyShelf(), [])
   const isAdmin = useIsAdmin()
   const { cercle } = useCercle()
   const promoCount = promotedAll.length
@@ -2034,6 +2044,12 @@ function Home({
                   : openPreset({ title: card.title, target: card.target ?? {} })
               }
             />
+          </section>
+        )}
+        {isOn(settings.feature_families_home) && families.length > 0 && (
+          <section className="section home-families">
+            <SectionTitle title={settings.home_families_title?.trim() || "Votre famille olfactive"} />
+            <FamilyWave families={families} onOpen={(label) => openPreset({ title: label, target: { families: [label] } })} />
           </section>
         )}
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
