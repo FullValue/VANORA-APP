@@ -2,8 +2,7 @@ import { HomeCarousel } from "./HomeCarousel"
 import { CartCercle, CercleSpace, ProductCercleNote, VipSelection, type CercleCheckout } from "./Cercle"
 import { joinEventWaitlist, onEventWaitlist } from "./backend"
 import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
-import { FamiliesRail } from "./FamiliesRail"
-import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
+import { familiesOf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
   startTransition,
@@ -1096,23 +1095,36 @@ function Poster({
   )
 }
 
-// Film muet en boucle : il ne tourne que lorsqu'il est à l'écran
+// Film muet en boucle : chargé seulement à l'approche de l'écran (l'image fixe attend à sa place), en pause dès qu'il en sort
 function LoopFilm({ src, poster }: { src: string; poster: string }) {
   const film = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const el = film.current
     if (!el || reducedMotion()) return
+    let wait = 0
     const seen = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) el.play().catch(() => {})
-        else el.pause()
+        if (entry.isIntersecting) {
+          // Jamais pendant un changement d'onglet : le film part une fois la page posée
+          clearTimeout(wait)
+          wait = window.setTimeout(() => {
+            if (!el.src) el.src = src
+            el.play().catch(() => {})
+          }, 600)
+        } else {
+          clearTimeout(wait)
+          el.pause()
+        }
       },
-      { threshold: 0.1 },
+      { rootMargin: "120px 0px" },
     )
     seen.observe(el)
-    return () => seen.disconnect()
-  }, [])
-  return <video ref={film} src={src} poster={poster} muted loop playsInline preload="metadata" aria-hidden="true" />
+    return () => {
+      clearTimeout(wait)
+      seen.disconnect()
+    }
+  }, [src])
+  return <video ref={film} poster={poster} muted loop playsInline preload="none" aria-hidden="true" />
 }
 
 // Bande en boucle qui avance seule (de droite à gauche) et se fait défiler au doigt.
@@ -1887,7 +1899,6 @@ function Home({
       (c.target?.page === "createurs" ? carteCreateurs().length > 0 : productsForTarget(c.target ?? {}).length > 0),
   )
   const { count: cartCount } = useCart()
-  const families = useMemo(() => familyShelf(), [])
   const atelier = useRef<HTMLElement>(null)
   useScrollProgress(atelier)
   const openSearch = useContext(SearchContext)
@@ -2023,12 +2034,6 @@ function Home({
                   : openPreset({ title: card.title, target: card.target ?? {} })
               }
             />
-          </section>
-        )}
-        {isOn(settings.feature_families_home) && families.length > 0 && (
-          <section className="section home-families">
-            <SectionTitle title={settings.home_families_title?.trim() || "Votre famille olfactive"} />
-            <FamiliesRail families={families} onOpen={(label) => openPreset({ title: label, target: { families: [label] } })} />
           </section>
         )}
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (

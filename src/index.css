@@ -2205,7 +2205,6 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .hca-options .adm-check { font-weight: 500; }
 
 /* Familles olfactives : défilement natif calé bulle par bulle, sans animation continue */
-.home-families .hf-viewport { display: flex; align-items: flex-start; gap: 6px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -20px; padding: 14px calc(50% - 60px) 10px; }
 .hf-viewport::-webkit-scrollbar { display: none; }
 .hf { flex: 0 0 120px; scroll-snap-align: center; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 0; border: 0; background: none; color: var(--ink); text-align: center; -webkit-tap-highlight-color: transparent; }
 .hf-orb { position: relative; width: 120px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; margin-bottom: 8px; background: var(--c1); box-shadow: 0 14px 26px -18px rgba(48,39,31,.65), inset 0 0 0 1px rgba(255,255,255,.5); contain: paint; animation: hf-morph 5.5s ease-in-out calc(var(--d) * -1.1s) infinite alternate; }
@@ -2710,32 +2709,6 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .bottom-sheet .filter-row select { font-size: 15px; }
 .filter-range::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -13px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 .filter-range::-moz-range-thumb { width: 30px; height: 30px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
-
-/* --- Votre famille olfactive : bulles de tailles différentes qui flottent --- */
-.fb { display: flex; align-items: center; gap: 14px; margin: 0 -20px; padding: 10px 20px 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
-.fb::-webkit-scrollbar { display: none; }
-.fb-col { flex: none; width: 88px; display: grid; gap: 14px; }
-.fb-col.is-big { width: 164px; }
-.fb-item { display: grid; justify-items: center; gap: 9px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; opacity: 0; transform: translate3d(0, 64px, 0) scale(.6); transition: transform 1s cubic-bezier(.2,1.25,.35,1) calc(var(--k) * 75ms), opacity .35s ease calc(var(--k) * 75ms); }
-.fb.is-in .fb-item { opacity: 1; transform: none; }
-.fb-grow { display: block; width: 100%; }
-.fb-orb { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; isolation: isolate; animation: fb-float calc(5.2s + var(--k) * .43s) ease-in-out calc(var(--k) * -1.7s) infinite; animation-play-state: paused; transition: scale .45s var(--ease-spring); }
-.fb.is-live .fb-orb { animation-play-state: running; }
-.fb-item:active .fb-orb { scale: .9; }
-.fb-orb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.fb-name { font-size: 13px; line-height: 1.15; font-weight: 600; letter-spacing: -.015em; text-align: center; white-space: nowrap; }
-.is-big .fb-name { font-size: 17px; letter-spacing: -.025em; }
-@keyframes fb-float { 0%, 100% { transform: translate3d(0, -3px, 0); } 50% { transform: translate3d(0, 4px, 0); } }
-@supports (animation-timeline: view()) {
-  .fb-grow { animation: fb-grow linear both; animation-timeline: view(inline); animation-range: entry 0% entry 130%; }
-  .fb-orb img { animation: fb-slide linear both; animation-timeline: view(inline); animation-range: cover; }
-  @keyframes fb-grow { from { transform: scale(.68); } to { transform: none; } }
-  @keyframes fb-slide { from { transform: translate3d(-11%, 0, 0) scale(1.24); } to { transform: translate3d(11%, 0, 0) scale(1.24); } }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fb-item { opacity: 1; transform: none; transition: none; }
-  .fb-orb, .fb-grow, .fb-orb img { animation: none; }
-}
 
 /* --- Le Cercle VANORA */
 .cc-space { display: grid; gap: 16px; margin-top: 18px; }
