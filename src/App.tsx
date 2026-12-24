@@ -1090,6 +1090,7 @@ function StudioScene({ name, count, width, height }: { name: string; count: numb
     }
     const fail = () => undefined
     if (reducedMotion()) {
+      canvas.closest(".scene")?.classList.add("is-live")
       void draw(count - 1, run).catch(fail)
       return
     }
@@ -1102,6 +1103,7 @@ function StudioScene({ name, count, width, height }: { name: string; count: numb
       for (let i = 0; i < count; i++) void file(i).catch(fail)
     }, { rootMargin: "700px" })
     const seen = new IntersectionObserver(([e]) => {
+      canvas.closest(".scene")?.classList.toggle("is-live", e.isIntersecting)
       if (e.intersectionRatio >= 0.6 && !played) {
         played = true
         void play().catch(fail)
@@ -2068,26 +2070,33 @@ function Home({
         {SHOW_MAISONS_BAND && <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />}
         {/* Bas de l'accueil : tout se passe à même la page blanche, sans carte ni fond */}
         <section className="atelier" ref={atelier} aria-label="L’atelier VANORA">
-          <button className="scene scene-kit" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
-            <StudioScene name="coffret" count={44} width={900} height={825} />
-            <span className="scene-title">
-              <b>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</b>
-              <small className={boxOn ? "" : "is-soon"}>
-                {!boxOn
-                  ? "Bientôt"
-                  : coffretFormats.length > 1
-                    ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
-                    : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
-              </small>
-            </span>
-          </button>
-          <button className="scene scene-gift" onClick={() => go("gift")}>
-            <StudioScene name="carte" count={28} width={760} height={400} />
-            <span className="scene-title">
-              <b>{settings.home_gift_title?.trim() || "La carte cadeau"}</b>
-              <small className={gift ? "" : "is-soon"}>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
-            </span>
-          </button>
+          {/* Carrousel au doigt : le coffret, puis la carte cadeau ; l'objet s'ouvre quand il arrive au centre */}
+          <div className="reel">
+            <button className="scene" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
+              <span className="scene-title">
+                <b>
+                  <span>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</span>
+                </b>
+                <small>
+                  {!boxOn
+                    ? "Bientôt"
+                    : coffretFormats.length > 1
+                      ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
+                      : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
+                </small>
+              </span>
+              <StudioScene name="coffret" count={44} width={900} height={760} />
+            </button>
+            <button className="scene" onClick={() => go("gift")}>
+              <span className="scene-title">
+                <b>
+                  <span>{settings.home_gift_title?.trim() || "La carte cadeau"}</span>
+                </b>
+                <small>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
+              </span>
+              <StudioScene name="carte" count={28} width={900} height={760} />
+            </button>
+          </div>
           {/* Sortie et expérience : deux vitrines au format du coffret et de la carte cadeau, un peu plus hautes,
               le titre posé sur l'image sous un léger voile sombre */}
           {((launch && launchOn) || (experiencesOn && experience)) && (
@@ -2155,34 +2164,30 @@ function Home({
               </span>
             </button>
           )}
-          {/* Raccourcis : trois boutons d'application, une icône et un mot */}
-          <div className="quick">
+          {/* Trois billets : le talon porte le monogramme ou « Bientôt », et se soulève sous le doigt */}
+          <div className="coupon-rows">
             {[
               isOn(settings.feature_advisor) && {
-                icon: null as IconName | null,
                 label: settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?",
                 ready: true,
                 open: () => go("ai"),
               },
               !(experiencesOn && experience) && {
-                icon: "calendar" as IconName | null,
                 label: "Expérience en boutique",
                 ready: false,
                 open: () => setSoon("Expérience en boutique"),
               },
               upcomingEvents.length === 0 && {
-                icon: "ticket" as IconName | null,
                 label: "Les événements VANORA",
                 ready: false,
                 open: () => setSoon("Événements"),
               },
             ]
-              .filter((w): w is { icon: IconName | null; label: string; ready: boolean; open: () => void } => Boolean(w))
+              .filter((w): w is { label: string; ready: boolean; open: () => void } => Boolean(w))
               .map((w) => (
-                <button key={w.label} className="quick-item" onClick={w.open}>
-                  <span className="quick-ico">{w.icon ? <Icon name={w.icon} size={25} /> : <i className="quick-mark" />}</span>
+                <button key={w.label} className={w.ready ? "coupon-row is-ready" : "coupon-row"} onClick={w.open}>
                   <b>{w.label}</b>
-                  {!w.ready && <small>Bientôt</small>}
+                  <span className="coupon-row-stub">{w.ready ? <i /> : "Bientôt"}</span>
                 </button>
               ))}
           </div>
