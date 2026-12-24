@@ -13,7 +13,6 @@ const STEP_SECONDS = 3.2
 
 export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen: (label: string) => void }) {
   const track = useRef<HTMLDivElement>(null)
-  const progress = useRef(0)
   const idleTimer = useRef(0)
   const frame = useRef(0)
   const [index, setIndex] = useState(0)
@@ -83,26 +82,11 @@ export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen:
     }
   }, [])
 
-  useEffect(() => {
-    progress.current = 0
-  }, [index, round])
-
+  // La carte suivante arrive au bout du temps prévu : une simple minuterie, rien ne tourne entre deux
   useEffect(() => {
     if (!running) return
-    let last = performance.now()
-    let raf = 0
-    let asked = false
-    const tick = (now: number) => {
-      progress.current = Math.min(1, progress.current + (now - last) / (STEP_SECONDS * 1000))
-      last = now
-      if (progress.current >= 1 && !asked) {
-        asked = true
-        goTo(index + 1 < families.length ? index + 1 : 0)
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    const timer = window.setInterval(() => goTo(index + 1 < families.length ? index + 1 : 0), STEP_SECONDS * 1000)
+    return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, index, round, families.length])
 

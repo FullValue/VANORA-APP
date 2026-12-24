@@ -100,30 +100,12 @@ export function HomeCarousel({
   }, [cards.length])
 
   const duration = Math.min(Math.max(seconds, 2), 15)
-  const progress = useRef(0)
 
-  // Nouvelle carte au centre, ou reprise après un contact : le fil repart de zéro
-  useEffect(() => {
-    progress.current = 0
-  }, [index, round])
-
-  // Le fil avance image par image tant qu'il tourne ; plein, la carte suivante glisse au centre
+  // La carte suivante arrive au bout du temps prévu : une simple minuterie, rien ne tourne entre deux
   useEffect(() => {
     if (!running) return
-    let last = performance.now()
-    let raf = 0
-    let asked = false
-    const tick = (now: number) => {
-      progress.current = Math.min(1, progress.current + (now - last) / (duration * 1000))
-      last = now
-      if (progress.current >= 1 && !asked) {
-        asked = true
-        goTo(index + 1 < cards.length ? index + 1 : 0)
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    const timer = window.setInterval(() => goTo(index + 1 < cards.length ? index + 1 : 0), duration * 1000)
+    return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, index, round, duration, cards.length])
 

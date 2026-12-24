@@ -5,6 +5,7 @@ import { FamiliesRail } from "./FamiliesRail"
 import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
+  startTransition,
   createContext,
   Fragment,
   useContext,
@@ -138,6 +139,8 @@ import {
   reducedMotion,
   screenTransition,
   sizedImage,
+  startEdgeBack,
+  startOffscreenPause,
   startReveals,
   warmImage,
   type NavDirection,
@@ -207,12 +210,11 @@ function productsIn(handle: string): CatalogueProduct[] {
     .filter((p): p is CatalogueProduct => Boolean(p))
 }
 
+// Les deux formats sont préparés une fois : les recréer pour chaque prix ralentissait les listes
+const euroWhole = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 0 })
+const euroCents = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 2 })
 function euro(value: number) {
-  return value.toLocaleString("fr-FR", {
-    style: "currency",
-    currency: "EUR",
-    minimumFractionDigits: value % 1 ? 2 : 0,
-  })
+  return (value % 1 ? euroCents : euroWhole).format(value)
 }
 
 const isNew = (handle: string) => isNewProduct(handle)
@@ -1107,11 +1109,12 @@ function useScrollProgress(root: { current: HTMLElement | null }) {
     let frame = 0
     const update = () => {
       frame = 0
-      for (const item of el.querySelectorAll<HTMLElement>("[data-sp]")) {
-        const r = item.getBoundingClientRect()
+      // D'abord toutes les lectures, ensuite toutes les écritures : une seule mise en page par image
+      const items = [...el.querySelectorAll<HTMLElement>("[data-sp]")].map((item) => [item, item.getBoundingClientRect()] as const)
+      for (const [item, r] of items) {
         if (r.bottom < -80 || r.top > innerHeight + 80) continue
-        const p = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height)))
-        item.style.setProperty("--p", p.toFixed(3))
+        const p = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height))).toFixed(3)
+        if (item.style.getPropertyValue("--p") !== p) item.style.setProperty("--p", p)
       }
     }
     const onScroll = () => {
@@ -2661,6 +2664,14 @@ function Shop({
   const memoryKey = preset ? `p:${JSON.stringify(preset)}` : query ? `q:${query}` : `c:${collection}`
   const [memory] = useState(() => (shopMemory?.key === memoryKey ? shopMemory : null))
   const [limit, setLimit] = useState(memory?.limit ?? 24)
+  // Première ouverture : les fiches visibles d'abord, le reste sitôt la transition finie, sans bloquer le doigt.
+  // Au retour, tout est affiché d'emblée pour retrouver la même position.
+  const [partial, setPartial] = useState(!memory)
+  useEffect(() => {
+    if (!partial) return
+    const timer = window.setTimeout(() => startTransition(() => setPartial(false)), 420)
+    return () => clearTimeout(timer)
+  }, [partial])
   // Plusieurs familles et plusieurs maisons peuvent être cochées à la fois
   const [family, setFamily] = useState<string[]>(memory?.family ?? [])
   const [brand, setBrand] = useState<string[]>(memory?.brand ?? [])
@@ -2832,7 +2843,7 @@ function Shop({
         )}
         </div>
         <div className="product-grid">
-          {list.slice(0, limit).map((p, i) => {
+          {list.slice(0, partial ? 6 : limit).map((p, i) => {
             // Un encart pleine largeur après les deux premiers rangs, puis tous les quatre rangs
             const slot = i >= 3 && (i - 3) % 8 === 0 ? (i - 3) / 8 : -1
             const insert = slot >= 0 ? inserts[slot] : undefined
@@ -2862,7 +2873,7 @@ function Shop({
             </Button>
           </div>
         )}
-        {limit < list.length && (
+        {!partial && limit < list.length && (
           <div className="load-more">
             <p>
               Vous avez vu {limit} parfums sur {list.length}
@@ -2873,10 +2884,12 @@ function Shop({
             <button onClick={() => setLimit((l) => l + 24)}>Voir plus</button>
           </div>
         )}
-        <section className="section shop-maisons">
-          <SectionTitle title="Nos maisons" />
-          <Maisons open={choose} />
-        </section>
+        {!partial && (
+          <section className="section shop-maisons">
+            <SectionTitle title="Nos maisons" />
+            <Maisons open={choose} />
+          </section>
+        )}
         {filter && (
           <div className="sheet-backdrop" onClick={() => setFilter(false)}>
             <aside
@@ -8802,51 +8815,6 @@ const ROOT_SCREENS: Screen[] = ["home", "shop", "journal", "account"]
 // Écrans de fin de parcours : on n'y revient pas avec « retour »
 const END_SCREENS: Screen[] = ["paid", "booking-confirmed", "admin", "onboarding"]
 
-const REVEAL_TARGETS =
-  "main > section:not(.home-top), main > .section, .product-card, .editorial-card, .maison-card, .reward-card, .launch-card, .vbr, .stone-strip, .pdp-perfumer"
-function useScrollReveal(screen: Screen) {
-  useEffect(() => {
-    if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        let order = 0
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue
-          const el = entry.target as HTMLElement
-          observer.unobserve(el)
-          el.style.transitionDelay = `${Math.min(order++, 5) * 70}ms`
-          el.classList.add("rv-in")
-          window.setTimeout(() => {
-            el.classList.remove("rv", "rv-in")
-            el.style.transitionDelay = ""
-          }, 1300)
-        }
-      },
-      { rootMargin: "0px 0px -6% 0px", threshold: 0.08 },
-    )
-    // Après la transition d'écran : seuls les éléments encore hors de vue sont préparés
-    const timer = window.setTimeout(() => {
-      const h = window.innerHeight
-      const w = window.innerWidth
-      document.querySelectorAll<HTMLElement>(REVEAL_TARGETS).forEach((el) => {
-        if (el.closest(".rv") || el.classList.contains("rv")) return
-        const r = el.getBoundingClientRect()
-        if (r.height === 0 || (r.top < h && r.left < w)) return
-        el.classList.add("rv")
-        observer.observe(el)
-      })
-    }, 120)
-    return () => {
-      clearTimeout(timer)
-      observer.disconnect()
-      document.querySelectorAll<HTMLElement>(".rv").forEach((el) => {
-        el.classList.remove("rv", "rv-in")
-        el.style.transitionDelay = ""
-      })
-    }
-  }, [screen])
-}
-
 // Les carrousels avancent tout doucement tant qu'on ne les touche pas ; un toucher rend la main pour 6 s
 function useAutoCarousels() {
   useEffect(() => {
@@ -8942,6 +8910,7 @@ function useAutoCarousels() {
       seen.observe(list)
       stops.push(() => {
         halt()
+        if (!list.isConnected) offset = 0
         seen.disconnect()
         list.removeEventListener("touchstart", grab)
         list.removeEventListener("pointerdown", grab)
@@ -9001,7 +8970,6 @@ function App() {
   useEffect(() => {
     window.dispatchEvent(new Event("vanora:ready"))
   }, [])
-  useScrollReveal(screen)
   useAutoCarousels()
   useEffect(() => {
     if (!liveNotification) return
@@ -9029,6 +8997,8 @@ function App() {
   navRef.current = nav
   const trail = useRef<(NavState & { scrollY: number })[]>([])
   const returning = useRef(false)
+  // Chaque onglet retrouve l'endroit où on l'a laissé
+  const tabScroll = useRef<Partial<Record<Screen, number>>>({})
   const applyNav = (next: Partial<NavState>) => {
     if (next.screen !== undefined) setScreen(next.screen)
     if (next.productHandle !== undefined) setProductHandle(next.productHandle)
@@ -9063,10 +9033,14 @@ function App() {
         : next.screen === "home"
           ? "back"
           : "forward"
+    if (ROOT_SCREENS.includes(from.screen)) tabScroll.current[from.screen] = window.scrollY
+    // Onglet rouvert tel quel : même position. Avec une nouvelle sélection (collection, recherche) : en haut
+    const sameContent = Object.keys(next).length === 1
+    const top = direction === "tab" && sameContent ? (tabScroll.current[next.screen] ?? 0) : 0
     screenTransition(
       direction,
       () => applyNav(next),
-      () => window.scrollTo(0, 0),
+      () => window.scrollTo({ top, behavior: "instant" }),
       next.screen === "product" && next.productHandle
         ? { handle: next.productHandle, when: "leaving" }
         : undefined,
@@ -9080,7 +9054,7 @@ function App() {
       screenTransition(
         "back",
         () => applyNav(state),
-        () => window.scrollTo(0, scrollY),
+        () => window.scrollTo({ top: scrollY, behavior: "instant" }),
         from.screen === "product" ? { handle: from.productHandle, when: "arriving" } : undefined,
       )
       return
@@ -9126,10 +9100,20 @@ function App() {
   }
   useEffect(() => {
     const listener = NativeApp.addListener("backButton", () => hardwareBack.current())
-    const stopReveals = startReveals()
+    const stops = [
+      startReveals(),
+      startOffscreenPause(),
+      startEdgeBack(
+        () =>
+          !["home", "payment", "onboarding", "admin"].includes(navRef.current.screen) &&
+          (trail.current.length > 0 || !ROOT_SCREENS.includes(navRef.current.screen)) &&
+          !document.querySelector(".lightbox, .search-layer, .sheet-backdrop, .cc-sheet"),
+        () => hardwareBack.current(),
+      ),
+    ]
     return () => {
       void listener.then((l) => l.remove())
-      stopReveals()
+      stops.forEach((stop) => stop())
     }
   }, [])
   const screens: Record<Screen, ReactNode> = {

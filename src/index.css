@@ -257,7 +257,7 @@ h3 { font-size: 1rem; line-height: 1.3; font-weight: 600; }
 .sample-callout button { border: 0; background: none; text-decoration: underline; font-size: 11px; }
 .ai-link { width: 100%; border: 0; background: var(--brown); color: white; min-height: 65px; border-radius: 16px; margin-top: 12px; padding: 0 17px; display: flex; align-items: center; justify-content: space-between; font-size: 11px; }
 .ai-link span { display: flex; align-items: center; gap: 9px; }
-.sticky-buy { position: fixed; z-index: 50; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; min-height: 82px; background: rgba(255,255,255,.95); backdrop-filter: blur(12px); border-top: 1px solid var(--soft-line); display: grid; grid-template-columns: auto 1fr; gap: 18px; padding: 12px 20px; align-items: center; }
+.sticky-buy { position: fixed; z-index: 50; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; min-height: 82px; background: #fff; border-top: 1px solid var(--soft-line); display: grid; grid-template-columns: auto 1fr; gap: 18px; padding: 12px 20px; align-items: center; }
 .sticky-buy > div { display: flex; flex-direction: column; min-width: 80px; }
 .sticky-buy > div span { font-size: 11px; color: var(--muted); }
 .sticky-buy strong { font-size: 15px; }
@@ -885,8 +885,8 @@ td { padding: 13px 9px; border-bottom: 1px solid var(--soft-line); }
 .stratum--rise { --note-motion: strata-rise; --particle-motion: particle-rise; }
 .stratum--bloom { --note-motion: strata-bloom; --particle-motion: particle-bloom; }
 .stratum--settle { --note-motion: strata-settle; --particle-motion: particle-settle; }
-@keyframes strata-rise { 0% { opacity: 0; transform: translateY(14px); filter: blur(6px); } 100% { opacity: 1; transform: none; filter: blur(0); } }
-@keyframes strata-bloom { 0% { opacity: 0; transform: scale(.4); filter: blur(4px); } 65% { opacity: 1; transform: scale(1.08); filter: blur(0); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes strata-rise { 0% { opacity: 0; transform: translateY(14px); } 100% { opacity: 1; transform: none; } }
+@keyframes strata-bloom { 0% { opacity: 0; transform: scale(.4); } 65% { opacity: 1; transform: scale(1.08); } 100% { opacity: 1; transform: scale(1); } }
 @keyframes strata-settle { 0% { opacity: 0; transform: translateY(-18px); } 55% { opacity: 1; transform: translateY(3px); } 78% { transform: translateY(-1px); } 100% { opacity: 1; transform: none; } }
 
 /* Balayage de lumière, comme sur le preloader */
@@ -1587,10 +1587,12 @@ html[data-nav="back"] { --vt-x: -30px; }
 
 /* Le nouvel écran glisse et se révèle par-dessus l'ancien, qui recule à peine */
 ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
-::view-transition-old(root) { animation: vt-leave .46s var(--ease-out) both; }
-::view-transition-new(root) { animation: vt-enter .46s var(--ease-out) both; }
+/* L'écran répond au doigt même pendant la transition */
+::view-transition { pointer-events: none; }
+::view-transition-old(root) { animation: vt-leave .36s var(--ease-out) both; }
+::view-transition-new(root) { animation: vt-enter .36s var(--ease-out) both; }
 html[data-nav="tab"]::view-transition-old(root) { animation: none; }
-html[data-nav="tab"]::view-transition-new(root) { animation: vt-fade .34s ease both; }
+html[data-nav="tab"]::view-transition-new(root) { animation: vt-fade .24s ease both; }
 @keyframes vt-leave { to { transform: translateX(calc(var(--vt-x) * -.5)); } }
 @keyframes vt-enter { from { opacity: 0; transform: translateX(var(--vt-x)); } 55% { opacity: 1; } }
 @keyframes vt-fade { from { opacity: 0; transform: scale(.992); } }
@@ -1609,13 +1611,14 @@ html[data-nav="tab"]::view-transition-new(root) { animation: vt-fade .34s ease b
 ::view-transition-old(pdp-bar):only-child { animation: vt-fade .15s ease reverse both; }
 
 /* La photo du parfum voyage de sa carte jusqu'à la fiche, et retour */
-::view-transition-group(product-hero) { animation-duration: .52s; animation-timing-function: cubic-bezier(.2,.85,.2,1); z-index: 4; }
+::view-transition-group(product-hero) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2,.85,.2,1); z-index: 4; }
 ::view-transition-image-pair(product-hero) { isolation: auto; }
 ::view-transition-old(product-hero), ::view-transition-new(product-hero) { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: darken; animation-duration: .3s; }
 
 /* Apparition au défilement */
-.rv { opacity: 0; transform: translateY(24px); }
-.rv.rv-in { opacity: 1; transform: none; transition: opacity .8s var(--ease-out) var(--rv-delay, 0ms), transform .8s var(--ease-out) var(--rv-delay, 0ms); }
+/* Opacité et déplacement seulement : la carte graphique s'en charge, sans repeindre le bloc */
+.rv { opacity: 0; transform: translate3d(0, 22px, 0); }
+.rv.rv-in { opacity: 1; transform: none; transition: opacity .42s ease-out var(--rv-delay, 0ms), transform .6s var(--ease-out) var(--rv-delay, 0ms); }
 
 /* Retours tactiles */
 .app { -webkit-tap-highlight-color: transparent; }
@@ -1643,8 +1646,8 @@ html[data-nav="tab"]::view-transition-new(root) { animation: vt-fade .34s ease b
 .pdp { padding-bottom: calc(104px + env(safe-area-inset-bottom)); background: #fff; }
 
 /* Barre du haut : boutons de verre sur la photo, puis barre pleine avec le nom */
-.pdp-bar { position: fixed; z-index: 55; top: 0; left: 50%; transform: translateX(-50%); width: 100%; height: calc(62px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 14px 0; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 8px; transition: background-color .35s ease, box-shadow .35s ease, backdrop-filter .35s ease; }
-.pdp-bar.is-solid { background: rgba(255,255,255,.88); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 1px 0 rgba(48,39,31,.08); }
+.pdp-bar { position: fixed; z-index: 55; top: 0; left: 50%; transform: translateX(-50%); width: 100%; height: calc(62px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 14px 0; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 8px; transition: background-color .35s ease, box-shadow .35s ease; }
+.pdp-bar.is-solid { background: #fff; box-shadow: 0 1px 0 rgba(48,39,31,.08); }
 .pdp-bar-button { position: relative; width: 42px; height: 42px; border: 0; border-radius: 50%; display: grid; place-items: center; color: var(--ink); background: rgba(255,255,255,.74); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 0 0 1px rgba(48,39,31,.06), 0 6px 16px -10px rgba(48,39,31,.5); transition: transform .25s var(--ease-spring), background-color .3s ease, box-shadow .3s ease; }
 .pdp-bar-button:active { transform: scale(.88); }
 .pdp-bar.is-solid .pdp-bar-button { background: transparent; box-shadow: none; }
@@ -1717,7 +1720,7 @@ button.pdp-brand:active .icon { transform: translateX(4px); }
 .pdp-viewed-item b { font-size: 12px; font-weight: 500; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Barre d'achat */
-.pdp .sticky-buy { border-top: 0; border-radius: 22px 22px 0 0; background: rgba(255,255,255,.9); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 -1px 0 rgba(48,39,31,.07), 0 -18px 34px -22px rgba(48,39,31,.4); }
+.pdp .sticky-buy { border-top: 0; border-radius: 22px 22px 0 0; background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 -1px 0 rgba(48,39,31,.07), 0 -18px 34px -22px rgba(48,39,31,.4); }
 .pdp .sticky-buy strong { font-size: 17px; letter-spacing: -.02em; animation: pdp-rise .4s var(--ease-out) both; }
 .pdp .sticky-buy .button { min-height: 54px; }
 
@@ -1778,7 +1781,7 @@ button.pdp-brand:active .icon { transform: translateX(4px); }
 .home-tile-ico .icon { width: 18px; height: 18px; opacity: 1; }
 .home-tile-label { display: block; max-width: 100%; text-wrap: balance; line-height: 1.2; }
 @keyframes sc-sheen { to { left: 130%; } }
-@keyframes tile-in { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } }
+@keyframes tile-in { from { opacity: 0; transform: translateY(16px); } }
 @keyframes home-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .home-card .loyalty-stage, .home-top-tiles .home-tile, .home-top-tiles .home-tile::after { animation: none; } }
 
@@ -1826,15 +1829,11 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @keyframes home-drop { from { opacity: 0; transform: translateY(-16px); } }
 .home-top-copy h1 { animation: hero-line 1s cubic-bezier(.16,1,.3,1) .12s both; }
 .home-top-copy p { animation: hero-line 1s cubic-bezier(.16,1,.3,1) .24s both; }
-@keyframes hero-line { from { opacity: 0; transform: translateY(26px); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes hero-line { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 .home-card .loyalty-card { animation: home-card-in 1.3s cubic-bezier(.16,1,.3,1) .34s both; }
 @keyframes home-card-in { 0% { opacity: 0; transform: translateY(70px) scale(.88); } 45% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 .home-card-note { animation: home-rise .7s var(--ease-out) .85s both; }
 
-/* Apparition au défilement (useScrollReveal) : seulement pour ce qui était hors de l'écran */
-.rv { opacity: 0; transform: translateY(34px) scale(.985); }
-.horizontal-list > .rv { transform: translateX(42px); }
-.rv.rv-in { opacity: 1; transform: none; transition: opacity .75s ease, transform 1s cubic-bezier(.16,1,.3,1); }
 
 /* Retour au toucher : les cartes s'enfoncent légèrement, ressort à la sortie */
 .editorial-card, .maison-card, .reward-card { transition: transform .45s var(--ease-spring); }
@@ -1851,9 +1850,6 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 /* Carrousels en défilement automatique : sans aimantation, sinon chaque pas serait ramené en arrière */
 .horizontal-list.is-auto { scroll-snap-type: none; }
 
-/* Les photos de parfums se posent en arrivant */
-.product-card.rv .product-image img { transform: scale(1.12); }
-.product-card.rv-in .product-image img { transform: none; transition: transform 1.2s cubic-bezier(.16,1,.3,1); }
 
 /* Articles importés du site : les listes gardent un élément par ligne */
 .article-block p { white-space: pre-line; }
@@ -2080,7 +2076,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .hc { position: relative; }
 .hc-track { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 6px 32px 10px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .hc-track::-webkit-scrollbar { display: none; }
-.hc-card { position: relative; flex: 0 0 calc(100% - 64px); aspect-ratio: 4 / 5; max-height: 62vh; border: 0; padding: 0; border-radius: 22px; overflow: hidden; scroll-snap-align: start; background: #e9e1d3; text-align: left; cursor: pointer; isolation: isolate; box-shadow: 0 24px 40px -30px rgba(48,39,31,.7); -webkit-user-select: none; user-select: none; }
+.hc-card { position: relative; flex: 0 0 calc(100% - 64px); aspect-ratio: 4 / 5; max-height: 62vh; border: 0; padding: 0; border-radius: 22px; overflow: hidden; scroll-snap-align: center; background: #e9e1d3; text-align: left; cursor: pointer; isolation: isolate; box-shadow: 0 24px 40px -30px rgba(48,39,31,.7); -webkit-user-select: none; user-select: none; }
 .hc-media { position: absolute; inset: 0; display: block; overflow: hidden; }
 .hc-media > img, .hc-stone { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .hc-stone { background: radial-gradient(120% 90% at 30% 20%, #f4ede1 0%, #e2d5bf 55%, #cdbb9c 100%); }
@@ -2106,9 +2102,9 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @supports (animation-timeline: view()) {
   .hc-card { animation: hc-depth linear both; animation-timeline: view(inline); animation-range: cover; }
   @keyframes hc-depth {
-    0% { transform: scale(.88) rotate(1.2deg); filter: saturate(.75) brightness(.92); }
-    50% { transform: none; filter: none; }
-    100% { transform: scale(.88) rotate(-1.2deg); filter: saturate(.75) brightness(.92); }
+    0% { transform: scale(.88) rotate(1.2deg); }
+    50% { transform: none; }
+    100% { transform: scale(.88) rotate(-1.2deg); }
   }
   .hc-media { animation: hc-parallax linear both; animation-timeline: view(inline); animation-range: cover; }
   @keyframes hc-parallax {
@@ -2697,7 +2693,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .promo-more-copy small { font-size: 12.5px; color: #6b5a47; }
 .promo-more-go { position: absolute; right: 16px; bottom: 18px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: #f6efe2; background: linear-gradient(135deg, #4c3b29, #2a2018); box-shadow: inset 0 1px 0 rgba(255,236,200,.3); }
 /* Boutique : catégories et filtres collés en haut pendant le défilement */
-.shop-bar { position: sticky; top: 0; z-index: 40; margin: 0 -20px 16px; padding: calc(8px + env(safe-area-inset-top)) 20px 0; background: rgba(255,255,255,.92); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 1px 0 rgba(48,39,31,.07); }
+.shop-bar { position: sticky; top: 0; z-index: 40; margin: 0 -20px 16px; padding: calc(8px + env(safe-area-inset-top)) 20px 0; background: #fff; box-shadow: 0 1px 0 rgba(48,39,31,.07); }
 .shop-bar .category-row { margin: 0 -20px 4px; padding: 2px 20px 8px; }
 .shop-bar .category { min-height: 36px; font-size: 12.5px; font-weight: 500; }
 .shop-bar .catalog-toolbar { height: 44px; margin: 0; border-top: 0; font-size: 12.5px; color: var(--muted); }
@@ -2741,7 +2737,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .fr { margin: 0 -20px; }
 .fr-track { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 8px 20px 4px; scroll-padding-inline: 20px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .fr-track::-webkit-scrollbar { display: none; }
-.fp { flex: 0 0 120px; display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ink); text-align: center; scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.fp { flex: 0 0 120px; display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ink); text-align: center; scroll-snap-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 .fp-orb { position: relative; display: block; width: 120px; transition: transform .7s cubic-bezier(.22,1,.36,1); aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: var(--c1); isolation: isolate; margin-bottom: 8px; }
 .fp-media { position: absolute; inset: 0; display: block; }
 .fp-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -2861,3 +2857,22 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .adm-cc-member h4 { margin: 16px 0 4px; font-size: 14px; }
 .adm-cc-member p { margin: 4px 0; font-size: 13.5px; }
 .adm-cc-audit { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--soft-line); font-size: 12.5px; color: var(--muted); }
+
+/* --- Fluidité --- */
+/* Hors de l'écran, les animations en boucle se mettent en pause */
+.is-off, .is-off *, .is-off *::before, .is-off *::after { animation-play-state: paused !important; }
+/* Une feuille ouverte fige la page derrière elle, et son propre défilement ne déborde pas */
+html:has(.sheet-backdrop, .cc-sheet, .lightbox, .ticket-reveal) { overflow: hidden; }
+.bottom-sheet, .cc-sheet-body, .search-sheet { overscroll-behavior: contain; }
+.horizontal-list, .category-row, .event-rail { overscroll-behavior-x: contain; }
+/* Ouverture des feuilles du Cercle */
+.cc-sheet { animation: vt-fade-in .22s ease-out both; }
+.cc-sheet-body { animation: sheet-rise .42s var(--ease-out) both; }
+@keyframes vt-fade-in { from { opacity: 0; } }
+@keyframes sheet-rise { from { transform: translate3d(0, 100%, 0); } }
+/* Repère du retour par glissement */
+.edge-back { position: fixed; left: 0; z-index: 95; width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(48,39,31,.08), 0 8px 20px -10px rgba(48,39,31,.5); opacity: 0; pointer-events: none; will-change: transform, opacity; }
+.edge-back::after { content: ""; position: absolute; left: 18px; top: 16px; width: 10px; height: 10px; border-left: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg); }
+.edge-back.is-ready { background: var(--stone); }
+.edge-back.is-leaving { transition: transform .24s var(--ease-out), opacity .24s ease; }
+@media (prefers-reduced-motion: reduce) { .cc-sheet, .cc-sheet-body { animation: none; } }
