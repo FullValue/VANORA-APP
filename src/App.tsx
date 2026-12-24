@@ -1057,24 +1057,69 @@ function KitBox() {
   )
 }
 
-// Carte cadeau de l'accueil : elle sort de sa pochette, capte la lumière, puis y retourne
-function GiftPocket({ amount }: { amount?: string }) {
-  return (
-    <span className="gift-pocket" aria-hidden="true">
-      <span className="gp-card">
-        <GiftCardMini amount={amount} />
-      </span>
-      <span className="gp-front">
-        <span className="gp-paper" />
-        <span className="gp-seal">
-          <span className="kb-mark" />
-        </span>
-      </span>
-      <i className="spark" />
-      <i className="spark" />
-      <i className="spark" />
-    </span>
-  )
+// Objet filmé sur fond blanc (public/vanora/scenes) : les images se suivent quand il arrive à l'écran, puis il reste posé.
+// Deux ou trois images seulement sont décodées à la fois, pour ne pas charger la mémoire du téléphone.
+function StudioScene({ name, count, width, height }: { name: string; count: number; width: number; height: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas?.getContext("2d")
+    if (!canvas || !ctx) return
+    const url = (i: number) => `/vanora/scenes/${name}/${String(i).padStart(2, "0")}.webp`
+    const files: Promise<Blob>[] = []
+    const file = (i: number) => (files[i] ??= fetch(url(i)).then((r) => r.blob()))
+    let run = 0
+    const draw = async (i: number, mine: number) => {
+      const bitmap = await createImageBitmap(await file(i))
+      if (mine === run) ctx.drawImage(bitmap, 0, 0, width, height)
+      bitmap.close()
+    }
+    const play = async () => {
+      const mine = ++run
+      const start = performance.now()
+      let shown = -1
+      while (mine === run && shown < count - 1) {
+        const next = Math.min(count - 1, Math.floor(((performance.now() - start) / 1000) * 24))
+        if (next > shown) {
+          // Jamais plus de deux images sautées : l'ouverture reste lisible même sur un téléphone lent
+          shown = Math.min(next, shown + 2)
+          await draw(shown, mine)
+        }
+        await new Promise(requestAnimationFrame)
+      }
+    }
+    const fail = () => undefined
+    if (reducedMotion()) {
+      void draw(count - 1, run).catch(fail)
+      return
+    }
+    void draw(0, run).catch(fail)
+    let played = false
+    // Images chargées un peu avant d'arriver dessus
+    const near = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return
+      near.disconnect()
+      for (let i = 0; i < count; i++) void file(i).catch(fail)
+    }, { rootMargin: "700px" })
+    const seen = new IntersectionObserver(([e]) => {
+      if (e.intersectionRatio >= 0.6 && !played) {
+        played = true
+        void play().catch(fail)
+      } else if (!e.isIntersecting && played) {
+        // Sorti de l'écran : l'objet se referme, prêt pour le prochain passage
+        played = false
+        void draw(0, ++run).catch(fail)
+      }
+    }, { threshold: [0, 0.6] })
+    near.observe(canvas)
+    seen.observe(canvas)
+    return () => {
+      run++
+      near.disconnect()
+      seen.disconnect()
+    }
+  }, [name, count, width, height])
+  return <canvas className="studio" ref={ref} width={width} height={height} aria-hidden="true" />
 }
 
 // Bande en boucle qui avance seule (de droite à gauche) et se fait défiler au doigt.
@@ -2021,48 +2066,28 @@ function Home({
         )}
         {/* Le bandeau « Nos maisons d'exception » est masqué ; les créateurs ont leur carte dans le carrousel du haut */}
         {SHOW_MAISONS_BAND && <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />}
-        {/* Bas de l'accueil : une dalle de travertin où reposent les objets VANORA */}
+        {/* Bas de l'accueil : tout se passe à même la page blanche, sans carte ni fond */}
         <section className="atelier" ref={atelier} aria-label="L’atelier VANORA">
-          <div className="atelier-duo">
-            <button className="niche niche-kit" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
-              <span className="niche-well">
-                <KitBox />
-              </span>
-              <span className="niche-label">
-                <b>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</b>
-                <small>
-                  {!boxOn
-                    ? "Bientôt"
-                    : coffretFormats.length > 1
-                      ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
-                      : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
-                </small>
-              </span>
-            </button>
-            <button className="niche niche-gift" onClick={() => go("gift")}>
-              <span className="niche-well">
-                <GiftPocket amount={gift ? euro(Math.min(...giftAmounts(settings))) : undefined} />
-              </span>
-              <span className="niche-label">
-                <b>{settings.home_gift_title?.trim() || "La carte cadeau"}</b>
-                <small>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
-              </span>
-            </button>
-          </div>
-          {isOn(settings.feature_advisor) && (
-            <button className="atelier-advisor" data-sp onClick={() => go("ai")}>
-              <span className="advisor-seal">
-                <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
-              </span>
-              <span className="advisor-copy">
-                <b>{settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"}</b>
-                <small>{settings.home_advisor_text?.trim() || "Votre conseiller olfactif vous guide"}</small>
-              </span>
-              <span className="advisor-go">
-                <Icon name="arrow" size={17} />
-              </span>
-            </button>
-          )}
+          <button className="scene scene-kit" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
+            <StudioScene name="coffret" count={44} width={900} height={825} />
+            <span className="scene-title">
+              <b>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</b>
+              <small className={boxOn ? "" : "is-soon"}>
+                {!boxOn
+                  ? "Bientôt"
+                  : coffretFormats.length > 1
+                    ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
+                    : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
+              </small>
+            </span>
+          </button>
+          <button className="scene scene-gift" onClick={() => go("gift")}>
+            <StudioScene name="carte" count={28} width={760} height={400} />
+            <span className="scene-title">
+              <b>{settings.home_gift_title?.trim() || "La carte cadeau"}</b>
+              <small className={gift ? "" : "is-soon"}>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
+            </span>
+          </button>
           {/* Sortie et expérience : deux vitrines au format du coffret et de la carte cadeau, un peu plus hautes,
               le titre posé sur l'image sous un léger voile sombre */}
           {((launch && launchOn) || (experiencesOn && experience)) && (
@@ -2130,27 +2155,34 @@ function Home({
               </span>
             </button>
           )}
-          <div className="home-worlds" aria-label="Univers VANORA">
+          {/* Raccourcis : trois boutons d'application, une icône et un mot */}
+          <div className="quick">
             {[
+              isOn(settings.feature_advisor) && {
+                icon: null as IconName | null,
+                label: settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?",
+                ready: true,
+                open: () => go("ai"),
+              },
               !(experiencesOn && experience) && {
-                icon: "calendar" as IconName,
-                label: "Réservez votre expérience olfactive en boutique",
+                icon: "calendar" as IconName | null,
+                label: "Expérience en boutique",
                 ready: false,
                 open: () => setSoon("Expérience en boutique"),
               },
               upcomingEvents.length === 0 && {
-                icon: "ticket" as IconName,
+                icon: "ticket" as IconName | null,
                 label: "Les événements VANORA",
                 ready: false,
                 open: () => setSoon("Événements"),
               },
             ]
-              .filter((w): w is { icon: IconName; label: string; ready: boolean; open: () => void } => Boolean(w))
+              .filter((w): w is { icon: IconName | null; label: string; ready: boolean; open: () => void } => Boolean(w))
               .map((w) => (
-                <button key={w.label} className="home-world" onClick={w.open}>
-                  <span className="home-world-ico"><Icon name={w.icon} size={22} /></span>
+                <button key={w.label} className="quick-item" onClick={w.open}>
+                  <span className="quick-ico">{w.icon ? <Icon name={w.icon} size={25} /> : <i className="quick-mark" />}</span>
                   <b>{w.label}</b>
-                  {w.ready ? <Icon name="arrow" size={16} /> : <em>Bientôt disponible</em>}
+                  {!w.ready && <small>Bientôt</small>}
                 </button>
               ))}
           </div>
@@ -3935,7 +3967,7 @@ function Product({
       },
     isOn(settings.feature_experiences) &&
       experiences.length > 0 && {
-        icon: "calendar" as IconName,
+        icon: "calendar" as IconName | null,
         title: "Le sentir avant de choisir",
         text: "Réserver un moment en boutique",
         onClick: () => go("experiences"),

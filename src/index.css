@@ -2253,24 +2253,37 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @media (prefers-reduced-motion: reduce) { .hf-viewport .hf, .hf-viewport.is-in .hf { opacity: 1; transform: none; transition: none; } .hf-orb, .hf-orb img, .hf b, .hf small { animation: none; } }
 
 /* Univers à venir : trois pastilles, un mot chacune */
-/* Bas de l'accueil : une dalle de travertin où reposent les objets VANORA */
-.atelier { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 52px; padding: 26px 20px 38px; border-radius: 34px 34px 0 0; background: #ede6d8 var(--vanora-travertine) center top / cover; box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 -20px 40px -32px rgba(70,50,25,.5); }
-.atelier::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: radial-gradient(120% 55% at 50% 0%, rgba(255,252,244,.6), transparent 70%); }
-/* La dalle descend jusque sous la barre du bas */
-.app.has-nav .atelier { margin-bottom: -120px; padding-bottom: 158px; }
+/* Bas de l'accueil : à même la page blanche, sans carte ni fond */
+@font-face { font-family: 'Marcellus'; src: url('/fonts/marcellus/marcellus.woff2') format('woff2'); font-display: swap; }
+.atelier { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 24px; padding: 0 20px 38px; color: var(--ink, #1f1a16); }
+.scene { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: center; -webkit-tap-highlight-color: transparent; transition: transform .45s var(--ease-spring); }
+.scene:active { transform: scale(.97); }
+.studio { display: block; width: 100%; height: auto; -webkit-mask: linear-gradient(90deg, #000 88%, transparent); mask: linear-gradient(90deg, #000 88%, transparent); }
+.scene-gift .studio { -webkit-mask: none; mask: none; }
+.scene-title { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.scene-title b { font: 400 22px/1.15 'Marcellus', serif; letter-spacing: -.01em; }
+.scene-title small { flex: none; font-size: 13px; font-weight: 600; color: #7a5c33; }
+.scene-title small.is-soon, .quick-item small { padding: 4px 9px; border-radius: 999px; font-size: 11.5px; background: #f3ebde; }
+.scene-kit .studio { width: calc(100% + 8px); max-width: 420px; margin: 0 auto -4px; }
+.scene-gift { margin-top: 26px; }
+.scene-gift .studio { width: 92%; max-width: 380px; margin: 0 auto -6px; }
+
+/* Raccourcis de l'atelier : grandes touches, rebond sous le doigt */
+.quick { display: flex; justify-content: center; gap: 8px; margin-top: 34px; }
+.quick-item { flex: 1 1 0; max-width: 140px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; text-align: center; -webkit-tap-highlight-color: transparent; }
+.quick-ico { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 23px; color: #4a2c1c; background: #f3ebde; transition: transform .45s var(--ease-spring), background .25s; }
+.quick-item:active .quick-ico { transform: scale(.86); background: #e6d8c1; }
+.quick-mark { width: 30px; height: 32px; background: currentColor; -webkit-mask: url('/vanora/logo-mark.png') center / contain no-repeat; mask: url('/vanora/logo-mark.png') center / contain no-repeat; }
+.quick-item b { font-size: 13px; font-weight: 600; line-height: 1.22; letter-spacing: -.01em; text-wrap: balance; }
+.quick-item small { font-weight: 600; color: #7a5c33; }
 .atelier-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .atelier-block { margin-top: 18px; }
 .niche { --p: .5; display: grid; gap: 10px; padding: 0; border: 0; background: none; color: var(--brown); text-align: left; -webkit-tap-highlight-color: transparent; }
-/* Deux scènes serties dans la pierre : un écrin d'ambre pour le coffret, une pochette doublée de grenat pour la carte */
 .niche-well { position: relative; display: grid; place-items: center; aspect-ratio: 1 / 1.06; border-radius: 26px; overflow: hidden; container-type: inline-size; background: #3a2416; box-shadow: inset 0 1px 0 rgba(255,236,200,.38), inset 0 0 0 1px rgba(214,178,116,.26), inset 0 -18px 26px -14px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.8), 0 20px 26px -20px rgba(48,34,16,.9); transition: transform .45s var(--ease-spring); }
 .niche:active .niche-well { transform: scale(.965); }
 .niche-label { display: grid; gap: 3px; padding: 0 6px; }
 .niche-label b { font-size: 14.5px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
 .niche-label small { font-size: 11.5px; font-weight: 600; color: #8a6a3f; }
-/* Scène du coffret : pénombre cognac, lumière au sol, socle de travertin */
-.niche-kit .niche-well { background: radial-gradient(ellipse 78% 44% at 50% 86%, rgba(255,214,150,.62), transparent 70%), linear-gradient(180deg, #3d2110 0%, #6b3d1c 46%, #a8692f 100%); }
-.niche-kit .niche-well::before { content: ""; position: absolute; left: 50%; top: -30%; width: 120%; height: 150%; margin-left: -60%; pointer-events: none; background: conic-gradient(from 180deg at 50% 0%, transparent 157deg, rgba(255,226,170,.2) 172deg, rgba(255,236,200,.3) 180deg, rgba(255,226,170,.2) 188deg, transparent 203deg); animation: kb-beam 7.5s ease-in-out infinite; }
-.niche-kit .niche-well::after { content: ""; position: absolute; left: 6%; right: 6%; bottom: -27%; height: 54%; border-radius: 50%; pointer-events: none; background: linear-gradient(180deg, rgba(255,250,238,.5), rgba(120,84,44,.35)), var(--vanora-travertine) center / 150% auto; box-shadow: inset 0 2px 0 rgba(255,255,255,.75), inset 0 -10px 18px rgba(80,50,20,.5), 0 -1px 14px rgba(255,214,150,.35); }
 /* Coffret en volume : six faces, un couvercle sur charnière, des fioles qui se glissent entre les parois */
 .kit-box { --w: 8.4em; --h: 4.4em; --d: 5.4em; --lip: .85em; --t: 7.5s; position: relative; z-index: 1; display: block; width: 16em; height: 17em; font-size: 10px; font-size: 6.25cqw; }
 .kb-glow { position: absolute; left: 50%; top: 47%; width: 12em; height: 9em; margin: -4.5em 0 0 -6em; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,232,176,.85), rgba(255,206,130,.3) 55%, transparent); opacity: 0; animation: kb-glow var(--t) ease-in-out infinite; }
@@ -2316,34 +2329,13 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @keyframes kb-settle { 0%, 70.5% { transform: none; } 72.5% { transform: translateY(.22em) scale(1.02,.97); } 76%, 100% { transform: none; } }
 @keyframes kb-beam { 0%, 100% { transform: rotate(-5deg); opacity: .75; } 50% { transform: rotate(5deg); opacity: 1; } }
 @keyframes spark { 0%, 71% { transform: scale(0) rotate(0deg); } 76% { transform: scale(1) rotate(40deg); } 84%, 100% { transform: scale(0) rotate(90deg); } }
-/* Pochette de la carte cadeau : la vitrine entière est l'enveloppe, doublée de grenat, et la carte en sort */
-.niche-gift .niche-well { background: repeating-linear-gradient(118deg, rgba(255,255,255,.035) 0 2px, transparent 2px 7px), radial-gradient(ellipse 85% 62% at 50% 26%, #a34a51 0%, #7a2934 46%, #3f111b 100%); }
-.gift-pocket { --t: 7.5s; position: absolute; inset: 0; display: block; font-size: 10px; font-size: 6.25cqw; }
-.gp-card { position: absolute; left: 50%; top: 13%; margin-left: -6.7em; filter: drop-shadow(0 .9em .9em rgba(30,4,10,.55)); animation: gp-rise var(--t) cubic-bezier(.5,0,.2,1) infinite; }
-.gp-card .vgc-mini { --s: .42; }
-.gift-pocket .vgc--mini .vgc__body { transition: none; animation: gp-tilt var(--t) ease-in-out infinite; }
-.gift-pocket .vgc--mini .vgc__face--front::before { animation: gp-shine var(--t) ease-in-out infinite; }
-.gp-front { position: absolute; left: 0; right: 0; bottom: 0; height: 47%; filter: drop-shadow(0 -.25em .5em rgba(30,4,10,.5)); }
-.gp-paper { position: absolute; inset: 0; clip-path: polygon(0 0, 50% 46%, 100% 0, 100% 100%, 0 100%); background: linear-gradient(180deg, rgba(255,246,224,.55), rgba(150,108,54,.5)), var(--vanora-travertine) center / 170% auto; }
-.gp-paper::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(255,255,255,.7) 50%, transparent calc(50% + 1px)) left top / 50% 46% no-repeat, linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(255,255,255,.7) 50%, transparent calc(50% + 1px)) right top / 50% 46% no-repeat; }
-.gp-seal { position: absolute; left: 50%; top: 46%; width: 3em; height: 3em; margin: -1.5em 0 0 -1.5em; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #b9525a, #6e1f2b 62%, #45101a); box-shadow: inset 0 1px 1px rgba(255,220,220,.5), inset 0 -2px 3px rgba(20,0,5,.6), 0 .2em .5em rgba(30,4,10,.55); animation: gp-seal var(--t) infinite; }
-.gp-seal .kb-mark { position: absolute; left: 50%; top: 50%; width: 1.5em; height: 1.7em; margin: -.85em 0 0 -.75em; background: linear-gradient(135deg, #fbe7b6, #c99a52); -webkit-mask: url('/vanora/logo-mark.png') center / contain no-repeat; mask: url('/vanora/logo-mark.png') center / contain no-repeat; }
-.gift-pocket .spark { animation-name: gp-spark; }
-.gift-pocket .spark:nth-of-type(1) { left: 9%; top: 12%; animation-delay: .1s; }
-.gift-pocket .spark:nth-of-type(2) { right: 8%; top: 34%; width: .7em; height: .7em; animation-delay: .5s; }
-.gift-pocket .spark:nth-of-type(3) { left: 16%; top: 40%; width: .55em; height: .55em; animation-delay: .9s; }
-@keyframes gp-rise { 0%, 8% { transform: translateY(4.6em); } 26%, 66% { transform: translateY(0); } 84%, 100% { transform: translateY(4.6em); } }
-@keyframes gp-tilt { 0%, 12% { transform: rotateX(0deg) rotateY(0deg) rotate(0deg); } 30% { transform: rotateX(10deg) rotateY(-18deg) rotate(-4deg); } 48% { transform: rotateX(6deg) rotateY(14deg) rotate(3deg); } 66% { transform: rotateX(8deg) rotateY(-8deg) rotate(-2deg); } 82%, 100% { transform: rotateX(0deg) rotateY(0deg) rotate(0deg); } }
-@keyframes gp-shine { 0%, 26% { background-position: 100% 0; } 54%, 100% { background-position: 0% 0; } }
-@keyframes gp-seal { 0%, 6%, 90%, 100% { transform: scale(1); } 10% { transform: scale(.9); } 16% { transform: scale(1.06); } 22% { transform: scale(1); } }
-@keyframes gp-spark { 0%, 26% { transform: scale(0) rotate(0deg); } 34% { transform: scale(1) rotate(40deg); } 44% { transform: scale(.4) rotate(70deg); } 54% { transform: scale(1) rotate(110deg); } 66%, 100% { transform: scale(0) rotate(150deg); } }
 /* Encart coffret de la Boutique : la même scène, à droite du texte */
 .insert-kit .kit-box { position: absolute; right: 0; top: 50%; margin-top: -8.5em; font-size: 9.5px; }
 @media (prefers-reduced-motion: reduce) {
   .kb-lid { animation: none; transform: rotateX(106deg); }
   .kb-vial i { animation: none; opacity: 1; transform: translateY(calc(-1.6em - var(--i) * 1.2em)); }
   .kb-glow { animation: none; opacity: 1; }
-  .kb-float, .spark, .niche-kit .niche-well::before, .gp-card, .gp-seal, .gift-pocket .vgc--mini .vgc__body, .gift-pocket .vgc--mini .vgc__face--front::before { animation: none; }
+  .kb-float, .spark { animation: none; }
 }
 /* Carte cadeau du site en miniature */
 .vgc-mini { --s: .45; display: block; width: calc(320px * var(--s)); height: calc(320px / 1.64 * var(--s)); }
@@ -2355,29 +2347,6 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .vgc--mini .vgc__body { transform: rotateX(8deg) rotateY(calc(-13deg + (var(--p, .5) - .5) * -38deg)) rotate(-3deg); transition: transform .35s ease-out; }
 .vgc--mini .vgc__face--front::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.34) 50%, transparent 62%) calc(var(--p, .5) * 100%) 0 / 300% 100% no-repeat; }
 .insert-gift .vgc-mini { --s: .56; position: absolute; right: -16px; top: 50%; margin-top: calc(320px / 1.64 * var(--s) / -2); }
-/* Conseiller : barre de bronze fumé, sceau de travertin gravé */
-.atelier-advisor { --p: .5; position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; min-height: 78px; padding: 12px; border: 0; border-radius: 26px; text-align: left; color: #f6efe2; background: repeating-linear-gradient(100deg, rgba(255,255,255,.035) 0 1px, transparent 1px 4px), linear-gradient(135deg, #4c3b29 0%, #2a2018 48%, #47372a 100%); box-shadow: inset 0 1px 0 rgba(255,236,200,.3), inset 0 -1px 0 rgba(0,0,0,.45), 0 22px 30px -22px rgba(48,34,16,.9); transition: transform .45s var(--ease-spring); -webkit-tap-highlight-color: transparent; }
-.atelier-advisor::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 40%, rgba(255,226,170,.2) 50%, transparent 60%) calc(100% - var(--p) * 100%) 0 / 300% 100% no-repeat; }
-.atelier-advisor:active { transform: scale(.975); }
-.advisor-seal { position: relative; flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: #e8ddc9 var(--vanora-travertine) 30% 40% / 320%; box-shadow: inset 0 1px 2px rgba(255,255,255,.95), inset 0 -3px 5px rgba(110,91,59,.3), 0 0 0 1px rgba(214,178,116,.6); }
-.advisor-seal::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1px solid rgba(214,178,116,.55); animation: atelier-breathe 3.4s ease-in-out infinite; }
-@keyframes atelier-breathe { 0%, 100% { transform: scale(.94); opacity: .9; } 50% { transform: scale(1.1); opacity: 0; } }
-.advisor-seal img { width: 28px; }
-.advisor-copy { flex: 1; display: grid; gap: 3px; }
-.advisor-copy b { font-size: 14.5px; font-weight: 600; letter-spacing: -.02em; }
-.advisor-copy small { font-size: 11.5px; color: rgba(246,239,226,.62); }
-.advisor-go { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #2a2018; background: #e8ddc9 var(--vanora-travertine) 70% 20% / 400%; box-shadow: inset 0 1px 1px #fff, 0 6px 10px -6px rgba(0,0,0,.7); }
-/* Plaques de pierre : ce qui s'annonce (« Bientôt disponible ») et le Cercle quand il est ouvert */
-.home-worlds { display: grid; gap: 10px; padding-top: 6px; }
-.home-world { display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 9px; border: 0; border-radius: 40px; text-align: left; color: var(--brown); background: linear-gradient(180deg, rgba(255,253,247,.72), rgba(255,250,240,.38)); box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 1px rgba(155,123,78,.14), 0 14px 20px -18px rgba(70,48,20,.6); transition: transform .4s var(--ease-spring); -webkit-tap-highlight-color: transparent; }
-.home-world:active { transform: scale(.975); }
-.home-world-ico { position: relative; flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; color: rgba(84,65,45,.85); background: radial-gradient(circle at 32% 22%, rgba(255,255,255,.8), transparent 48%), #eadfca var(--vanora-travertine) var(--bx, 40%) var(--by, 30%) / 380%; box-shadow: 0 10px 14px -10px rgba(70,48,20,.65), inset 0 2px 2px rgba(255,255,255,.95), inset 0 -4px 7px rgba(110,85,50,.3); }
-.home-world-ico::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; border: 1px solid rgba(155,123,78,.45); }
-.home-world-ico svg { filter: url(#vanora-engraving); }
-.home-world:nth-child(2) .home-world-ico { --bx: 78%; --by: 62%; }
-.home-world:nth-child(3) .home-world-ico { --bx: 12%; --by: 88%; }
-.home-world b { flex: 1; font-size: 14px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
-.home-world em { flex: none; padding: 5px 10px; border-radius: 999px; font-style: normal; font-size: 10.5px; font-weight: 600; color: #7a5c33; background: rgba(155,123,78,.14); }
 /* Événements : affiches à faire défiler, date gravée sur un éclat de travertin */
 .atelier-heading { margin-bottom: 12px; text-align: center; font-size: 23px; font-weight: 500; letter-spacing: -.04em; color: rgba(84,65,45,.82); filter: url(#vanora-engraving); }
 .event-rail { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; margin: 0 -20px; padding: 4px 20px 16px; scrollbar-width: none; }
@@ -2451,7 +2420,6 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 @keyframes ticket-print { 0% { opacity: 0; transform: translateY(70%) rotateX(62deg) scale(.82); } 55% { opacity: 1; transform: translateY(-4%) rotateX(-7deg) scale(1.02); } 100% { opacity: 1; transform: none; } }
 @keyframes ticket-sweep { from { background-position: 130% 0; } to { background-position: -30% 0; } }
 @media (prefers-reduced-motion: reduce) { .ticket.is-fresh, .ticket.is-fresh .ticket-paper::after, .ticket-reveal, .ticket-reveal-title, .ticket-reveal-actions { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .advisor-seal::before { animation: none; opacity: .5; } }
 
 /* Réservation, suivi de commande et fidélité, alignés sur les nouvelles pages : cartes douces, choix en bronze, pierres de travertin */
 .booking-page .days { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 8px; }
