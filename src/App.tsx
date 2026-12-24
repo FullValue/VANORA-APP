@@ -1057,71 +1057,38 @@ function KitBox() {
   )
 }
 
-// Objet filmé sur fond blanc (public/vanora/scenes) : les images se suivent quand il arrive à l'écran, puis il reste posé.
-// Deux ou trois images seulement sont décodées à la fois, pour ne pas charger la mémoire du téléphone.
-function StudioScene({ name, count, width, height }: { name: string; count: number; width: number; height: number }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current
-    const ctx = canvas?.getContext("2d")
-    if (!canvas || !ctx) return
-    const url = (i: number) => `/vanora/scenes/${name}/${String(i).padStart(2, "0")}.webp`
-    const files: Promise<Blob>[] = []
-    const file = (i: number) => (files[i] ??= fetch(url(i)).then((r) => r.blob()))
-    let run = 0
-    const draw = async (i: number, mine: number) => {
-      const bitmap = await createImageBitmap(await file(i))
-      if (mine === run) ctx.drawImage(bitmap, 0, 0, width, height)
-      bitmap.close()
-    }
-    const play = async () => {
-      const mine = ++run
-      const start = performance.now()
-      let shown = -1
-      while (mine === run && shown < count - 1) {
-        const next = Math.min(count - 1, Math.floor(((performance.now() - start) / 1000) * 24))
-        if (next > shown) {
-          // Jamais plus de deux images sautées : l'ouverture reste lisible même sur un téléphone lent
-          shown = Math.min(next, shown + 2)
-          await draw(shown, mine)
-        }
-        await new Promise(requestAnimationFrame)
-      }
-    }
-    const fail = () => undefined
-    if (reducedMotion()) {
-      canvas.closest(".scene")?.classList.add("is-live")
-      void draw(count - 1, run).catch(fail)
-      return
-    }
-    void draw(0, run).catch(fail)
-    let played = false
-    // Images chargées un peu avant d'arriver dessus
-    const near = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return
-      near.disconnect()
-      for (let i = 0; i < count; i++) void file(i).catch(fail)
-    }, { rootMargin: "700px" })
-    const seen = new IntersectionObserver(([e]) => {
-      canvas.closest(".scene")?.classList.toggle("is-live", e.isIntersecting)
-      if (e.intersectionRatio >= 0.6 && !played) {
-        played = true
-        void play().catch(fail)
-      } else if (!e.isIntersecting && played) {
-        // Sorti de l'écran : l'objet se referme, prêt pour le prochain passage
-        played = false
-        void draw(0, ++run).catch(fail)
-      }
-    }, { threshold: [0, 0.6] })
-    near.observe(canvas)
-    seen.observe(canvas)
-    return () => {
-      run++
-      near.disconnect()
-      seen.disconnect()
-    }
-  }, [name, count, width, height])
-  return <canvas className="studio" ref={ref} width={width} height={height} aria-hidden="true" />
+// Coffret vu du dessus : vraies photos des mini-flacons de 3 ml vendus par VANORA ; le couvercle coulisse avec le défilement (--p)
+const MINIS = ["tonka-75", "rose-de-damas", "oud-burmi-planifolia", "ambre-mysore"]
+function OpenTray() {
+  return (
+    <span className="tray" data-sp aria-hidden="true">
+      <span className="tray-in">
+        {MINIS.map((name) => (
+          <i key={name}>
+            <img src={`/vanora/minis/${name}.webp`} alt="" loading="lazy" />
+          </i>
+        ))}
+      </span>
+      <span className="tray-lid">
+        <img src="/vanora/logo-mark.png" alt="" />
+      </span>
+    </span>
+  )
+}
+
+// Cartes cadeaux à plat, une par valeur fixée par Vanora : elles se déploient avec le défilement, comme dans Wallet
+function CardStack({ amounts }: { amounts: number[] }) {
+  const cards: (number | null)[] = amounts.length > 0 ? [...amounts].sort((a, b) => b - a).slice(-3) : [null]
+  return (
+    <span className="stack" data-sp aria-hidden="true">
+      {cards.map((amount, i) => (
+        <span key={i} className="stack-card" style={{ ["--n" as string]: String(cards.length - 1 - i) }}>
+          <img src="/vanora/logo-wordmark.png" alt="" />
+          {amount != null && <b>{euro(amount)}</b>}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 // Bande en boucle qui avance seule (de droite à gauche) et se fait défiler au doigt.
@@ -2070,7 +2037,7 @@ function Home({
         {SHOW_MAISONS_BAND && <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />}
         {/* Bas de l'accueil : tout se passe à même la page blanche, sans carte ni fond */}
         <section className="atelier" ref={atelier} aria-label="L’atelier VANORA">
-          {/* Carrousel au doigt : le coffret, puis la carte cadeau ; l'objet s'ouvre quand il arrive au centre */}
+          {/* Carrousel au doigt : le coffret, puis la carte cadeau ; tout suit le défilement, rien ne joue seul */}
           <div className="reel">
             <button className="scene" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
               <span className="scene-title">
@@ -2085,7 +2052,7 @@ function Home({
                       : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
                 </small>
               </span>
-              <StudioScene name="coffret" count={44} width={900} height={760} />
+              <OpenTray />
             </button>
             <button className="scene" onClick={() => go("gift")}>
               <span className="scene-title">
@@ -2094,7 +2061,7 @@ function Home({
                 </b>
                 <small>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
               </span>
-              <StudioScene name="carte" count={28} width={900} height={760} />
+              <CardStack amounts={giftAmounts(settings)} />
             </button>
           </div>
           {/* Sortie et expérience : deux vitrines au format du coffret et de la carte cadeau, un peu plus hautes,
