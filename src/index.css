@@ -2254,45 +2254,24 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 
 /* Univers à venir : trois pastilles, un mot chacune */
 /* Bas de l'accueil : à même la page blanche, sans carte ni fond */
-@font-face { font-family: 'Marcellus'; src: url('/fonts/marcellus/marcellus.woff2') format('woff2'); font-display: swap; }
+/* Jost (licence SIL OFL, public/fonts/jost/OFL.txt) : titres des affiches */
+@font-face { font-family: 'Jost'; font-weight: 100 900; src: url('/fonts/jost/jost.woff2') format('woff2'); font-display: swap; }
 .atelier { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 0; padding: 0 20px 30px; color: var(--ink, #1f1a16); }
-.reel { display: flex; align-items: flex-start; gap: 10px; margin: 0 -20px; padding: 0 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
-.reel::-webkit-scrollbar { display: none; }
-.scene { flex: 0 0 86%; scroll-snap-align: center; display: block; padding: 0; border: 0; background: none; color: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
-.scene-title { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
-.scene-title b { font: 400 23px/1.15 'Marcellus', serif; letter-spacing: -.015em; }
-.scene-title small { flex: none; font-size: 13px; font-weight: 600; color: #7a5c33; }
-
-/* Coffret vu du dessus */
-.tray, .stack { --p: .5; position: relative; display: block; height: 178px; }
-.tray { --open: clamp(0, (var(--p) - .2) * 3.4, 1); padding: 9px; border-radius: 10px; background: #3a2013; box-shadow: 0 10px 18px -12px rgba(40,22,10,.55); }
-.tray-in { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; height: 100%; }
-.tray-in i { position: relative; display: grid; place-items: center; min-width: 0; border-radius: 3px; background: #f3ece0; box-shadow: inset 0 5px 7px -4px rgba(50,28,12,.5), inset 3px 0 5px -4px rgba(50,28,12,.35); }
-.tray-in img { width: 96%; mix-blend-mode: multiply; }
-.tray-lid { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 10px; background: #e8ddc9 var(--vanora-travertine) center / cover; box-shadow: 5px 0 12px -4px rgba(40,22,10,.45); transform: translate3d(calc(var(--open) * -112%), 0, 0); }
-.tray-lid img { width: 62px; opacity: .62; mix-blend-mode: multiply; }
-
-/* Cartes cadeaux */
-.stack { --open: clamp(0, (var(--p) - .3) * 3.4, 1); }
-.stack-card { position: absolute; left: 0; right: 0; top: 0; height: 178px; border-radius: 14px; color: #f6ecdc; background: #5c0618; box-shadow: 0 -4px 10px -6px rgba(40,22,10,.4); transform: translate3d(0, calc((2 - var(--n)) * var(--open) * 50px), 0); }
-.stack-card:nth-last-child(2) { color: #3a2212; background: #cdb088; }
-.stack-card:nth-last-child(3) { color: #3a2212; background: #ece2d0; }
-.stack-card img { position: absolute; left: 17px; top: 18px; width: 92px; }
-.stack-card:last-child img { filter: brightness(0) invert(.93) sepia(.2); }
-.stack-card b { position: absolute; right: 17px; top: 13px; font: 400 24px/1 'Marcellus', serif; }
-.stack { overflow: hidden; border-radius: 14px; }
-
-/* Billets */
-.coupon-rows { display: grid; gap: 9px; margin-top: 4px; }
-.coupon-row { --stub: 88px; position: relative; display: flex; align-items: stretch; width: 100%; min-height: 72px; padding: 0; border: 0; border-radius: 16px; color: #3a2212; background: #f4ecdf; text-align: left; -webkit-tap-highlight-color: transparent; transition: transform .4s var(--ease-spring);
-  -webkit-mask: radial-gradient(circle at calc(100% - var(--stub)) 0, transparent 7px, #000 7.5px) top / 100% 51% no-repeat, radial-gradient(circle at calc(100% - var(--stub)) 100%, transparent 7px, #000 7.5px) bottom / 100% 51% no-repeat;
-  mask: radial-gradient(circle at calc(100% - var(--stub)) 0, transparent 7px, #000 7.5px) top / 100% 51% no-repeat, radial-gradient(circle at calc(100% - var(--stub)) 100%, transparent 7px, #000 7.5px) bottom / 100% 51% no-repeat; }
-.coupon-row b { flex: 1; align-self: center; padding: 12px 14px 12px 18px; font: 400 18.5px/1.15 'Marcellus', serif; letter-spacing: -.01em; }
-.coupon-row-stub { position: relative; flex: none; width: var(--stub); display: grid; place-items: center; font-size: 12.5px; font-weight: 600; color: #7a5c33; transition: transform .4s var(--ease-spring); }
-.coupon-row-stub::before { content: ""; position: absolute; left: -1px; top: 13px; bottom: 13px; border-left: 2px dotted #cdb896; }
-.coupon-row-stub i { width: 27px; height: 29px; background: #7a5c33; -webkit-mask: url('/vanora/logo-mark.png') center / contain no-repeat; mask: url('/vanora/logo-mark.png') center / contain no-repeat; }
-.coupon-row:active { transform: scale(.975); }
-.coupon-row:active .coupon-row-stub { transform: translateX(3px) rotate(2.5deg); }
+.posters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.poster { --p: .5; position: relative; display: block; height: 224px; padding: 0; border: 0; border-radius: 22px; overflow: hidden; color: #33200f; background: #e8e0d2; text-align: left; isolation: isolate; -webkit-tap-highlight-color: transparent; transition: transform .45s var(--ease-spring); }
+.poster:active { transform: scale(.965); }
+.poster.is-wide { grid-column: 1 / -1; height: 300px; }
+/* Nombre impair de demi-affiches : la dernière prend toute la largeur, jamais de trou */
+.poster:not(.is-wide):nth-child(even):last-child { grid-column: 1 / -1; }
+.poster img { position: absolute; z-index: -1; left: 0; top: -9%; width: 100%; height: 118%; max-width: none; object-fit: cover; transform: translate3d(0, calc((var(--p) - .5) * 13%), 0); }
+.poster.is-dark { color: #fff; }
+.poster.is-dark::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(rgba(24,10,4,.4), transparent 50%); }
+.poster.is-low::after { background: linear-gradient(transparent 38%, rgba(44,5,3,.9) 82%); }
+.poster.is-low span { top: auto; bottom: 16px; }
+.poster span { position: absolute; left: 17px; right: 14px; top: 17px; display: grid; gap: 6px; }
+.poster b { font: 500 14px/1.32 'Jost', sans-serif; letter-spacing: .1em; text-transform: uppercase; text-wrap: balance; }
+.poster.is-wide b { font-size: 18px; letter-spacing: .13em; }
+.poster small { font: 400 14px/1.2 'Jost', sans-serif; opacity: .85; }
 .atelier-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .atelier-block { margin-top: 18px; }
 .niche { --p: .5; display: grid; gap: 10px; padding: 0; border: 0; background: none; color: var(--brown); text-align: left; -webkit-tap-highlight-color: transparent; }

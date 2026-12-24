@@ -1057,37 +1057,16 @@ function KitBox() {
   )
 }
 
-// Coffret vu du dessus : vraies photos des mini-flacons de 3 ml vendus par VANORA ; le couvercle coulisse avec le défilement (--p)
-const MINIS = ["tonka-75", "rose-de-damas", "oud-burmi-planifolia", "ambre-mysore"]
-function OpenTray() {
+// Affiche du bas de l'accueil : une vraie photo, le titre posé dessus ; la photo glisse dans son cadre avec le défilement (--p)
+function Poster({ image, title, note, dark = false, low = false, wide = false, onOpen }: { image: string; title: string; note?: string; dark?: boolean; low?: boolean; wide?: boolean; onOpen: () => void }) {
   return (
-    <span className="tray" data-sp aria-hidden="true">
-      <span className="tray-in">
-        {MINIS.map((name) => (
-          <i key={name}>
-            <img src={`/vanora/minis/${name}.webp`} alt="" loading="lazy" />
-          </i>
-        ))}
+    <button className={`poster${wide ? " is-wide" : ""}${dark ? " is-dark" : ""}${low ? " is-low" : ""}`} data-sp onClick={onOpen}>
+      <img src={image} alt="" loading="lazy" />
+      <span>
+        <b>{title}</b>
+        {note && <small>{note}</small>}
       </span>
-      <span className="tray-lid">
-        <img src="/vanora/logo-mark.png" alt="" />
-      </span>
-    </span>
-  )
-}
-
-// Cartes cadeaux à plat, une par valeur fixée par Vanora : elles se déploient avec le défilement, comme dans Wallet
-function CardStack({ amounts }: { amounts: number[] }) {
-  const cards: (number | null)[] = amounts.length > 0 ? [...amounts].sort((a, b) => b - a).slice(-3) : [null]
-  return (
-    <span className="stack" data-sp aria-hidden="true">
-      {cards.map((amount, i) => (
-        <span key={i} className="stack-card" style={{ ["--n" as string]: String(cards.length - 1 - i) }}>
-          <img src="/vanora/logo-wordmark.png" alt="" />
-          {amount != null && <b>{euro(amount)}</b>}
-        </span>
-      ))}
-    </span>
+    </button>
   )
 }
 
@@ -2037,32 +2016,36 @@ function Home({
         {SHOW_MAISONS_BAND && <EngravedMaisons open={openCollection} title={settings.home_maisons_title} />}
         {/* Bas de l'accueil : tout se passe à même la page blanche, sans carte ni fond */}
         <section className="atelier" ref={atelier} aria-label="L’atelier VANORA">
-          {/* Carrousel au doigt : le coffret, puis la carte cadeau ; tout suit le défilement, rien ne joue seul */}
-          <div className="reel">
-            <button className="scene" onClick={openOr(boxOn, "discovery", "Coffret découverte")}>
-              <span className="scene-title">
-                <b>
-                  <span>Composer mon {coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}</span>
-                </b>
-                <small>
-                  {!boxOn
-                    ? "Bientôt"
-                    : coffretFormats.length > 1
-                      ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
-                      : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`}
-                </small>
-              </span>
-              <OpenTray />
-            </button>
-            <button className="scene" onClick={() => go("gift")}>
-              <span className="scene-title">
-                <b>
-                  <span>{settings.home_gift_title?.trim() || "La carte cadeau"}</span>
-                </b>
-                <small>{gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}</small>
-              </span>
-              <CardStack amounts={giftAmounts(settings)} />
-            </button>
+          {/* Affiches : photos des parfums et du coffret découverte vendus par VANORA (public/vanora/atelier) */}
+          <div className="posters">
+            <Poster
+              wide
+              image="/vanora/atelier/coffret.webp"
+              title={`Composer mon ${coffretFormats.length > 1 ? "coffret" : (firstFormat?.title ?? "coffret")}`}
+              note={
+                !boxOn
+                  ? "Bientôt"
+                  : coffretFormats.length > 1
+                    ? `Dès ${euro(Math.min(...coffretFormats.map((f) => Number(f.price))))}`
+                    : `${firstFormat?.sample_count} échantillons · ${euro(Number(firstFormat?.price))}`
+              }
+              onOpen={openOr(boxOn, "discovery", "Coffret découverte")}
+            />
+            <Poster
+              image="/vanora/editorial/travertin.jpg"
+              title={settings.home_gift_title?.trim() || "La carte cadeau"}
+              note={gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}
+              onOpen={() => go("gift")}
+            />
+            {isOn(settings.feature_advisor) && (
+              <Poster dark low image="/vanora/atelier/conseiller.webp" title={settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"} onOpen={() => go("ai")} />
+            )}
+            {!(experiencesOn && experience) && (
+              <Poster dark image="/vanora/atelier/experience.webp" title="Expérience en boutique" note="Bientôt" onOpen={() => setSoon("Expérience en boutique")} />
+            )}
+            {upcomingEvents.length === 0 && (
+              <Poster image="/vanora/atelier/evenements.webp" title="Les événements VANORA" note="Bientôt" onOpen={() => setSoon("Événements")} />
+            )}
           </div>
           {/* Sortie et expérience : deux vitrines au format du coffret et de la carte cadeau, un peu plus hautes,
               le titre posé sur l'image sous un léger voile sombre */}
@@ -2131,33 +2114,6 @@ function Home({
               </span>
             </button>
           )}
-          {/* Trois billets : le talon porte le monogramme ou « Bientôt », et se soulève sous le doigt */}
-          <div className="coupon-rows">
-            {[
-              isOn(settings.feature_advisor) && {
-                label: settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?",
-                ready: true,
-                open: () => go("ai"),
-              },
-              !(experiencesOn && experience) && {
-                label: "Expérience en boutique",
-                ready: false,
-                open: () => setSoon("Expérience en boutique"),
-              },
-              upcomingEvents.length === 0 && {
-                label: "Les événements VANORA",
-                ready: false,
-                open: () => setSoon("Événements"),
-              },
-            ]
-              .filter((w): w is { label: string; ready: boolean; open: () => void } => Boolean(w))
-              .map((w) => (
-                <button key={w.label} className={w.ready ? "coupon-row is-ready" : "coupon-row"} onClick={w.open}>
-                  <b>{w.label}</b>
-                  <span className="coupon-row-stub">{w.ready ? <i /> : "Bientôt"}</span>
-                </button>
-              ))}
-          </div>
         </section>
         {soon && (
           <p className="pdp-toast" role="status" key={soon}>
