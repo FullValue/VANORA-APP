@@ -2806,6 +2806,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .cc-close { position: absolute; top: 14px; right: 16px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(48, 39, 31, .07); font-size: 20px; color: var(--ink); }
 .cc-eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--bronze); }
 .cc-next { color: var(--ink) !important; font-weight: 500; }
+.cc-table th:nth-child(3), .cc-table td:nth-child(3) { display: table-cell !important; }
 .cc-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 12.5px; }
 .cc-table th, .cc-table td { padding: 8px 4px; border-bottom: 1px solid var(--soft-line); text-align: left; vertical-align: top; }
 .cc-table th { font-weight: 600; }

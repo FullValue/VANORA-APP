@@ -1,7 +1,7 @@
 // Le Cercle VANORA côté app : lecture du registre serveur, codes nominatifs, choix du cadeau.
 // Aucun tarif privé n'est embarqué dans l'app : la sélection VIP n'arrive qu'après vérification du statut.
 import { useSyncExternalStore } from "react"
-import { invokeFunction, supabase } from "../backend"
+import { invokeFunction, supabase, type Launch } from "../backend"
 import { demoMode } from "./demoMode"
 
 export type Tier = "bronze" | "silver" | "vip"
@@ -86,9 +86,12 @@ type State = {
   loaded: boolean
   publicVariants: Set<string>
   vip: { unlocked: boolean; offers: VipOffer[] }
+  // Sorties découvertes en avance (Silver et VIP)
+  previews: Launch[]
 }
 
-let state: State = { cercle: null, loaded: false, publicVariants: new Set(), vip: { unlocked: false, offers: [] } }
+const locked = () => ({ vip: { unlocked: false, offers: [] as VipOffer[] }, previews: [] as Launch[] })
+let state: State = { cercle: null, loaded: false, publicVariants: new Set(), ...locked() }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
   state = { ...state, ...patch }
@@ -126,12 +129,13 @@ export function refreshCercle(): Promise<void> {
       }
       const { data: session } = await supabase.auth.getSession()
       if (!session.session) {
-        set({ cercle: null, loaded: true, vip: { unlocked: false, offers: [] } })
+        set({ cercle: null, loaded: true, ...locked() })
         return
       }
+      const userId = session.session.user.id
       const { data, error } = await supabase.rpc("my_cercle")
       if (error || !data?.enabled) {
-        set({ cercle: null, loaded: true })
+        set({ cercle: null, loaded: true, ...locked() })
         return
       }
       let cercle = data as Cercle
@@ -143,9 +147,14 @@ export function refreshCercle(): Promise<void> {
         const again = await supabase.rpc("my_cercle")
         if (!again.error && again.data?.enabled) cercle = again.data as Cercle
       }
-      set({ cercle, loaded: true })
-      const vip = await supabase.rpc("my_vip_selection")
-      set({ vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
+      const [vip, previews] = await Promise.all([supabase.rpc("my_vip_selection"), supabase.rpc("my_cercle_previews")])
+      // Déconnexion ou autre compte entre-temps : ces données privées ne sont plus à afficher
+      const { data: now } = await supabase.auth.getSession()
+      if (now.session?.user.id !== userId) {
+        window.setTimeout(() => void refreshCercle(), 0)
+        return
+      }
+      set({ cercle, loaded: true, previews: (previews.data as Launch[] | null) ?? [], vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
     } catch {
       set({ loaded: true })
     } finally {
@@ -162,7 +171,8 @@ export async function refreshPublicVariants() {
 }
 
 export function clearCercle() {
-  set({ cercle: null, vip: { unlocked: false, offers: [] } })
+  set({ cercle: null, ...locked() })
+  preferred = null
 }
 
 export async function setBirthday(day: number, month: number) {

@@ -96,11 +96,14 @@ export function CercleSpace({
   onShop,
   onCart,
   shopAddress,
+  preview = false,
 }: {
   c: Cercle
   onShop: () => void
   onCart: () => void
   shopAddress: string | null
+  // Aperçu de l'administration : compte fictif, aucun appel au serveur
+  preview?: boolean
 }) {
   const [detail, setDetail] = useState(false)
   const [picking, setPicking] = useState<CercleGiftRight | null>(null)
@@ -111,6 +114,7 @@ export function CercleSpace({
 
   // QR temporaire : renouvelé avant son expiration tant que l'écran est ouvert
   useEffect(() => {
+    if (preview) return
     let timer = 0
     const load = () =>
       memberPass().then(
@@ -123,7 +127,7 @@ export function CercleSpace({
       )
     void load()
     return () => clearTimeout(timer)
-  }, [])
+  }, [preview])
 
   const use = (code: string) => {
     preferOffer(code)
@@ -139,7 +143,7 @@ export function CercleSpace({
         <section className="cc-gift-banner" key={g.id}>
           <h2>{g.tier === "vip" ? "Bienvenue dans le Cercle VIP." : "Bienvenue dans le Cercle Silver."}</h2>
           <p>Pour célébrer votre nouveau statut, choisissez votre cadeau dans la sélection qui vous est réservée.</p>
-          <button type="button" className="cc-primary" onClick={() => setPicking(g)}>
+          <button type="button" className="cc-primary" disabled={preview} onClick={() => setPicking(g)}>
             Choisir mon cadeau
           </button>
         </section>
@@ -194,7 +198,7 @@ export function CercleSpace({
         <small>{passError ?? "Présentez ce QR code en caisse. Il change toutes les cinq minutes."}</small>
       </section>
 
-      {c.birth_day == null && <BirthdayForm />}
+      {c.birth_day == null && !preview && <BirthdayForm />}
 
       <section className="cc-block">
         <h2>Mes achats</h2>
@@ -238,7 +242,7 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
     ["Échantillons sur demande", `${r.samples.bronze} au choix`, `${r.samples.silver} au choix`, `${r.samples.vip} au choix`],
     [`Anniversaire · ${r.birthday_days} jours`, `−${r.birthday.bronze} %`, `−${r.birthday.silver} %`, `−${r.birthday.vip} %`],
     ["Avant-premières", "—", "Oui", "Oui"],
-    ["Précommandes privées", "—", "—", "Oui"],
+    ["Précommandes privées", "—", "—", "Bientôt"],
     ["Événements, masterclasses", "—", "—", "Sur invitation"],
     ["Sélection privée", "—", "—", "Selon l’offre"],
   ]
@@ -488,7 +492,12 @@ export function CartCercle({
     : undefined
 
   const prepare = async (): Promise<CercleCheckout> => {
-    const attributes = picked.length > 0 ? [{ key: "_cercle_echantillons", value: picked.join(", ") }] : []
+    const parcelGifts = (c?.gifts ?? []).filter((g) => g.status === "choisi" && g.delivery === "colis" && g.gift_title)
+    const attributes = [
+      ...(picked.length > 0 ? [{ key: "_cercle_echantillons", value: picked.join(", ") }] : []),
+      // Cadeau de passage à joindre : visible à la préparation de la commande
+      ...(parcelGifts.length > 0 ? [{ key: "_cercle_cadeau_a_joindre", value: parcelGifts.map((g) => g.gift_title).join(", ") }] : []),
+    ]
     if (!selected || selected.kind === "none") return { codes: [], attributes }
     if (selected.kind === "voucher") return { codes: [selected.voucher.code], attributes }
     if (selected.kind === "birthday") return { codes: [selected.code], attributes }

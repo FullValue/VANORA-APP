@@ -61,11 +61,17 @@ async function createCode(input: Record<string, unknown>): Promise<string> {
 }
 
 async function deactivate(id: string) {
-  await admin(`mutation Off($id: ID!) { discountCodeDeactivate(id: $id) { userErrors { message } } }`, { id })
+  const data = await admin<{ discountCodeDeactivate: { userErrors: { message: string }[] } }>(
+    `mutation Off($id: ID!) { discountCodeDeactivate(id: $id) { userErrors { message } } }`,
+    { id },
+  )
+  const errors = data.discountCodeDeactivate.userErrors
+  if (errors.length) throw new Error(errors.map((e) => e.message).join(" ; "))
 }
 
 // Met Shopify à jour pour un membre : nouveaux bons et anniversaire à créer, bons annulés à couper
 export async function syncMemberCodes(db: SupabaseClient, userId: string) {
+  await cutIfNotVip(db, userId)
   const { data: rules } = await db.from("cercle_rules").select("voucher_min_cents").eq("id", 1).single()
   const [{ data: vouchers }, { data: birthdays }, { data: cancelled }] = await Promise.all([
     db.from("cercle_vouchers").select("*").eq("user_id", userId).eq("status", "disponible").is("shopify_discount_id", null),
@@ -118,7 +124,7 @@ export async function syncMemberCodes(db: SupabaseClient, userId: string) {
 export async function vipCode(db: SupabaseClient, userId: string, offerId: string): Promise<string> {
   const { data: existing } = await db.from("cercle_vip_codes").select("code, shopify_discount_id")
     .eq("user_id", userId).eq("offer_id", offerId).maybeSingle()
-  if (existing?.shopify_discount_id) return existing.code
+  // Statut et offre vérifiés à chaque demande, même si le code existe déjà
   const { data: tier } = await db.rpc("cercle_tier", { p_user: userId })
   if (tier !== "vip") throw new Error("RESERVE_VIP")
   const { data: offer } = await db.from("cercle_vip_offers").select("*").eq("id", offerId).eq("state", "active").maybeSingle()
@@ -127,6 +133,7 @@ export async function vipCode(db: SupabaseClient, userId: string, offerId: strin
     || (offer.stock !== null && offer.stock <= 0)) {
     throw new Error("OFFRE_INDISPONIBLE")
   }
+  if (existing?.shopify_discount_id) return existing.code
   const customer = await shopifyCustomer(db, userId)
   const code = existing?.code ?? `VIP-${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`
   const id = await createCode({
@@ -145,4 +152,35 @@ export async function vipCode(db: SupabaseClient, userId: string, offerId: strin
     { onConflict: "user_id,offer_id" },
   )
   return code
+}
+
+// Coupe des codes VIP dans Shopify et prépare un nouveau code pour une éventuelle reprise
+async function cutCodes(db: SupabaseClient, rows: { id: string; code: string; old_codes: string[]; shopify_discount_id: string }[]) {
+  for (const row of rows) {
+    await deactivate(row.shopify_discount_id)
+    const { error } = await db.from("cercle_vip_codes").update({
+      code: `VIP-${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`,
+      old_codes: [...row.old_codes, row.code],
+      shopify_discount_id: null,
+    }).eq("id", row.id)
+    if (error) throw new Error(error.message)
+  }
+  return rows.length
+}
+
+// Offre suspendue ou terminée : aucun code déjà distribué ne doit encore passer, ni sur le site ni en caisse
+export async function cutOffer(db: SupabaseClient, offerId: string) {
+  const { data } = await db.from("cercle_vip_codes").select("id, code, old_codes, shopify_discount_id")
+    .eq("offer_id", offerId).not("shopify_discount_id", "is", null)
+  return await cutCodes(db, data ?? [])
+}
+
+// Membre qui n'est plus VIP : ses codes privés sont coupés
+export async function cutIfNotVip(db: SupabaseClient, userId: string) {
+  const { data } = await db.from("cercle_vip_codes").select("id, code, old_codes, shopify_discount_id")
+    .eq("user_id", userId).not("shopify_discount_id", "is", null)
+  if (!data?.length) return 0
+  const { data: tier, error } = await db.rpc("cercle_tier", { p_user: userId })
+  if (error || tier === "vip") return 0
+  return await cutCodes(db, data)
 }

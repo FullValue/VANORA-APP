@@ -118,6 +118,7 @@ async function toCercle(order: ShopifyOrder) {
       fulfilled_at: fulfilledAt,
       cancelled: Boolean(order.cancelled_at),
       discount_codes: (order.discount_codes ?? []).map((d) => d.code),
+      samples: (order.note_attributes?.find((a) => a.name === "_cercle_echantillons")?.value ?? "").split(", ").filter(Boolean),
       lines: order.line_items.map((l) => ({
         line_ref: String(l.id),
         variant_ref: l.variant_id ? `gid://shopify/ProductVariant/${l.variant_id}` : null,

@@ -187,5 +187,46 @@ do $$ declare u uuid; o uuid; ok boolean; begin
   insert into resultats values ('journal des changements', (select count(*) from cercle_audit where entity = 'cercle_vip_offers') >= 3, (select count(*) from cercle_audit)::text);
 end $$;
 
+-- Compléments : cumul signalé, stock d'échantillons, réassort, avant-première, liste d'attente, code VIP coupé
+do $$ declare u uuid; b uuid; w uuid; e uuid; l uuid; o uuid; n int; v_code text; j jsonb; begin
+  u := t_user('cumul'); perform t_order(u, 'CU-1', 30, '[{"reason":"HORS_REMISE","net":20000}]');
+  select code into v_code from cercle_vouchers where user_id = u;
+  insert into cercle_samples (title, stock) values ('Éch A', 5), ('Éch B', 5), ('Éch C', 5);
+  j := jsonb_build_object('order_ref', '#CU2', 'user_id', u, 'channel', 'web', 'paid_at', now(), 'discount_codes', jsonb_build_array(v_code),
+    'samples', jsonb_build_array('Éch A', 'Éch B', 'Éch C'),
+    'lines', jsonb_build_array(
+      jsonb_build_object('line_ref', 'x1', 'variant_ref', 'v', 'title', 'a', 'quantity', 1, 'price_cents', 10000, 'allocations', jsonb_build_array(jsonb_build_object('cents', 1000, 'kind', 'code', 'code', v_code))),
+      jsonb_build_object('line_ref', 'x2', 'variant_ref', 'v', 'title', 'b', 'quantity', 1, 'price_cents', 10000, 'allocations', jsonb_build_array(jsonb_build_object('cents', 2000, 'kind', 'automatic')))));
+  perform cercle_ingest_order(j); perform cercle_ingest_order(j);
+  insert into resultats values ('cumul et minimum signalés une fois', (select count(*) from cercle_alerts where order_ref = '#CU2' and kind in ('cumul', 'minimum_bon')) = 2, (select string_agg(kind, ',') from cercle_alerts where order_ref = '#CU2'));
+  insert into resultats values ('échantillons : 2 en Bronze, déduits une fois', (select sum(stock) from cercle_samples) = 13, (select sum(stock) from cercle_samples)::text);
+
+  u := t_user('avp'); perform t_order(u, 'AV-1', 30, '[{"reason":"HORS_REMISE","net":50000}]'); b := t_user('avpbronze');
+  select count(*) into n from notifications where user_id = u;
+  update cercle_gifts set stock_boutique = 0, stock_colis = 0 where tier = 'silver';
+  insert into cercle_gifts (tier, title, stock_colis) values ('silver', 'Réassort', 3);
+  insert into resultats values ('réassort du cadeau annoncé', (select count(*) from notifications where user_id = u) = n + 1, '');
+  insert into launches (title) values ('Secret') returning id into l;
+  insert into cercle_previews values (l, now() - interval '1 hour');
+  perform set_config('test.uid', u::text, true); select count(*) into n from my_cercle_previews();
+  perform set_config('test.uid', b::text, true);
+  insert into resultats values ('avant-première : Silver oui, Bronze non', n = 1 and (select count(*) from my_cercle_previews()) = 0, n::text);
+
+  insert into vip_events (title) values ('Masterclass') returning id into e;
+  insert into vip_overrides values (u, 'vip'), (b, 'vip');
+  perform join_event_waitlist(e, true);
+  perform set_config('test.uid', u::text, true); perform join_event_waitlist(e, true);
+  update event_waitlist set created_at = now() + interval '1 minute' where user_id = u;
+  insert into event_tickets (event_id, quantity, status) values (e, 1, 'reserve');
+  update event_tickets set status = 'annule' where event_id = e;
+  insert into resultats values ('liste d’attente : la première personne prévenue', (select notified_at is not null from event_waitlist where user_id = b) and (select notified_at is null from event_waitlist where user_id = u), '');
+
+  insert into cercle_vip_offers (title, kind, rate, variants) values ('Coupée', 'permanente', 10, array['vz']) returning id into o;
+  insert into cercle_vip_codes (user_id, offer_id, code, old_codes) values (u, o, 'VIP-NEUF', array['VIP-ANCIEN']);
+  perform cercle_ingest_order(jsonb_build_object('order_ref', '#OLD', 'user_id', u, 'channel', 'web', 'paid_at', now(),
+    'lines', jsonb_build_array(jsonb_build_object('line_ref', 'o1', 'variant_ref', 'vz', 'title', 'c', 'quantity', 1, 'price_cents', 10000, 'allocations', jsonb_build_array(jsonb_build_object('cents', 1000, 'kind', 'code', 'code', 'VIP-ANCIEN'))))));
+  insert into resultats select 'ancien code VIP reconnu', reason = 'TARIF_VIP', reason from cercle_lines where order_ref = '#OLD';
+end $$;
+
 select case when ok then 'OK ' else 'ÉCHEC' end || ' ' || cas || '  ' || detail from resultats;
 select count(*) filter (where ok) || '/' || count(*) || ' réussis' from resultats;

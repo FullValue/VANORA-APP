@@ -1,7 +1,9 @@
 // Administration du Cercle VANORA V2 : mise en service, règles, cadeaux, échantillons, sélection VIP,
 // campagnes publiques, contrôle des membres, alertes et journal. Toute modification est journalisée en base.
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { adminFindMember, supabase } from "../backend"
+import { adminFindMember, invokeFunction, supabase } from "../backend"
+import { CercleSpace } from "../Cercle"
+import type { Cercle, Tier } from "../commerce/cercle"
 
 const db = () => {
   if (!supabase) throw new Error("Base de données indisponible.")
@@ -13,7 +15,7 @@ const day = (iso: string | null | undefined) =>
 const errorText = (e: unknown) => {
   const m = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)
   if (m.includes("CONFLIT_OFFRES")) return "Une autre offre active couvre déjà une de ces références sur la même période."
-  if (m.includes("ETAT_OFFRE_INTERDIT")) return "Ce changement d’état n’est pas autorisé (une offre active ne se modifie pas : suspendez-la d’abord)."
+  if (m.includes("OFFRE_ACTIVE_A_SUSPENDRE") || m.includes("ETAT_OFFRE_INTERDIT")) return "Ce changement d’état n’est pas autorisé (une offre active ne se modifie pas : suspendez-la d’abord)."
   if (m.includes("ACCES_REFUSE")) return "Accès réservé à l’équipe."
   return m || "L’opération a échoué."
 }
@@ -329,18 +331,31 @@ const RATE_HINT: Record<string, string> = { permanente: "10 %", mois: "15 à 20 
 
 function VipOffersPanel() {
   const { rows, error, refresh } = useTable<Offer>("cercle_vip_offers")
+  const [ok, setOk] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const blank = { title: "", kind: "permanente", rate: "10", house: "", variants: "", starts_at: "", ends_at: "", quota: "", stock: "", justification: "" }
   const [f, setF] = useState(blank)
   const move = async (o: Offer, state: string) => {
     setErr(null)
+    setOk(null)
     if (state === "active" && !window.confirm(`Activer « ${o.title} » ? Les codes VIP seront créés à la demande des membres.`)) return
     const { error } = await db().from("cercle_vip_offers").update({ state, updated_at: new Date().toISOString() }).eq("id", o.id)
     if (error) setErr(errorText(error))
+    else if (o.state === "active") await cut(o)
     await refresh()
+  }
+  // Les codes déjà distribués sont coupés dans Shopify : plus aucun passage sur le site ni en caisse
+  const cut = async (o: Offer) => {
+    try {
+      const { coupes } = await invokeFunction<{ coupes: number }>("cercle", { action: "couper", offer: o.id })
+      setOk(`« ${o.title} » est arrêtée. ${coupes} code${coupes > 1 ? "s" : ""} coupé${coupes > 1 ? "s" : ""} dans Shopify.`)
+    } catch (e) {
+      setErr(`« ${o.title} » est arrêtée dans l’app, mais des codes restent actifs dans Shopify : ${errorText(e)} Touchez « Couper les codes » pour réessayer.`)
+    }
   }
   return (
     <>
+      {ok && <p className="adm-ok">{ok}</p>}
       <p className="adm-intro">
         Repères : permanente {RATE_HINT.permanente}, du mois {RATE_HINT.mois}, ponctuelle {RATE_HINT.ponctuelle}. Une offre active ne
         se modifie pas ; deux offres actives ne peuvent pas couvrir la même référence.
@@ -359,6 +374,11 @@ function VipOffersPanel() {
               {o.quota_per_account ? ` · ${o.quota_per_account}/compte` : ""}
             </small>
           </div>
+          {(o.state === "suspendue" || o.state === "terminee") && (
+            <button className="adm-secondary" onClick={() => { setErr(null); void cut(o) }}>
+              Couper les codes
+            </button>
+          )}
           {NEXT[o.state]?.map(([s, label]) => (
             <button key={s} className="adm-secondary" onClick={() => move(o, s)}>
               {label}
@@ -737,6 +757,94 @@ function AuditPanel() {
   )
 }
 
+// --- Avant-premières : sorties non publiées, montrées plus tôt aux membres Silver et VIP
+function PreviewsPanel() {
+  const launches = useTable<{ id: string; title: string; brand: string | null; published: boolean }>("launches", "position")
+  const previews = useTable<{ launch_id: string; starts_at: string }>("cercle_previews", "starts_at")
+  const [err, setErr] = useState<string | null>(null)
+  const hidden = launches.rows.filter((l) => !l.published)
+  const local = (iso: string) => {
+    const d = new Date(iso)
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+  }
+  const save = async (id: string, value: string) => {
+    setErr(null)
+    const { error } = value
+      ? await db().from("cercle_previews").upsert({ launch_id: id, starts_at: new Date(value).toISOString() })
+      : await db().from("cercle_previews").delete().eq("launch_id", id)
+    if (error) setErr(errorText(error))
+    await previews.refresh()
+  }
+  return (
+    <>
+      <p className="adm-intro">
+        Créez la sortie dans « Sorties » sans la publier, puis indiquez ici à partir de quand les membres Silver et VIP la découvrent (repère : 7 jours avant). Publiez-la ensuite pour tous.
+      </p>
+      {(err || previews.error) && <p className="adm-error">{err ?? previews.error}</p>}
+      {hidden.length === 0 && <p className="adm-empty">Aucune sortie en attente de publication.</p>}
+      {hidden.map((l) => {
+        const at = previews.rows.find((p) => p.launch_id === l.id)?.starts_at
+        return (
+          <label className="adm-field" key={`${l.id}-${at ?? ""}`}>
+            <span>{[l.brand, l.title].filter(Boolean).join(" · ")}</span>
+            <input type="datetime-local" defaultValue={at ? local(at) : ""} onBlur={(e) => void save(l.id, e.target.value)} />
+          </label>
+        )
+      })}
+    </>
+  )
+}
+
+// --- Aperçu : la carte telle que la voit chaque rang, avec un compte fictif jamais enregistré
+export function sampleCercle(tier: Tier): Cercle {
+  const now = Date.now()
+  const at = (days: number) => new Date(now + days * 86_400_000).toISOString()
+  const status = { bronze: 26000, silver: 72000, vip: 134000 }[tier]
+  const value = tier === "bronze" ? 1000 : 2000
+  return {
+    enabled: true,
+    tier,
+    review_at: tier === "bronze" ? null : at(210),
+    status_cents: status,
+    days: { bronze: 1, silver: 2, vip: 4 }[tier],
+    voucher_cents: { bronze: 6000, silver: 12000, vip: 16000 }[tier],
+    next_voucher_value_cents: value,
+    member_code: "EXEMPLE",
+    birth_day: 12,
+    birth_month: 5,
+    samples: { bronze: 2, silver: 3, vip: 4 }[tier],
+    rules: {
+      silver_cents: 50000, vip_cents: 110000, vip_days: 3, tranche_cents: 20000, voucher_min_cents: 15000,
+      voucher_bronze_cents: 1000, voucher_silver_cents: 2000, voucher_vip_cents: 2000, birthday_days: 30,
+      birthday: { bronze: 10, silver: 15, vip: 20 }, samples: { bronze: 2, silver: 3, vip: 4 }, return_days: 14,
+    },
+    pending: tier === "silver" ? { status_cents: 9000, voucher_cents: 9000, next_validation: at(9) } : { status_cents: 0, voucher_cents: 0, next_validation: null },
+    vouchers: [{ id: "x", code: "EXEMPLE-BON", value_cents: value, tier, issued_at: at(-20), expires_at: at(160), status: "disponible", ready: true }],
+    birthday: null,
+    gifts: tier === "bronze" ? [] : [{ id: "g", tier, status: "ouvert", gift_title: null, delivery: null }],
+    history: [
+      { order_ref: "EXEMPLE", title: "Parfum d’exemple", reason: "HORS_REMISE", state: "valide", paid_at: at(-20), validate_after: at(-6), status_cents: 20000, voucher_cents: 20000, returned: false },
+    ],
+  }
+}
+
+function PreviewPanel() {
+  const [tier, setTier] = useState<Tier>("bronze")
+  return (
+    <>
+      <p className="adm-intro">Compte fictif, avec les règles de départ du cahier des charges. Rien n’est enregistré.</p>
+      <div className="adm-actions">
+        {(["bronze", "silver", "vip"] as Tier[]).map((t) => (
+          <button key={t} className={t === tier ? "adm-primary" : "adm-secondary"} onClick={() => setTier(t)}>
+            {t === "vip" ? "VIP" : t === "silver" ? "Silver" : "Bronze"}
+          </button>
+        ))}
+      </div>
+      <CercleSpace key={tier} preview c={sampleCercle(tier)} onShop={() => undefined} onCart={() => undefined} shopAddress={null} />
+    </>
+  )
+}
+
 function Settle() {
   const [msg, setMsg] = useState<string | null>(null)
   return (
@@ -760,6 +868,12 @@ export default function CercleAdmin() {
     <div className="adm-cc">
       <Section title="Mise en service et règles">
         <RulesPanel />
+      </Section>
+      <Section title="Aperçu par statut">
+        <PreviewPanel />
+      </Section>
+      <Section title="Avant-premières Silver et VIP">
+        <PreviewsPanel />
       </Section>
       <Section title="Membre : contrôle et lignes">
         <MemberPanel />

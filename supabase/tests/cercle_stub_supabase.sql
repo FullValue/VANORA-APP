@@ -10,3 +10,7 @@ create function member_code(p_user uuid) returns text language sql immutable as 
 create table vip_overrides (user_id uuid primary key, status text);
 create table settings (id int primary key default 1, vip_threshold_euros numeric);
 create function vip_spent(p_user uuid) returns int language sql stable as $$ select 0 $$;
+
+create table launches (id uuid primary key default gen_random_uuid(), title text, published boolean default false);
+create table vip_events (id uuid primary key default gen_random_uuid(), title text, published boolean default true, starts_at timestamptz);
+create table event_tickets (id uuid primary key default gen_random_uuid(), event_id uuid, user_id uuid, quantity int, status text);

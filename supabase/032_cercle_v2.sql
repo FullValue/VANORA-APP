@@ -177,6 +177,8 @@ create table if not exists cercle_vip_codes (
   offer_id uuid not null references cercle_vip_offers (id) on delete cascade,
   code text not null unique,
   shopify_discount_id text,
+  -- Codes coupés lors d'une suspension : gardés pour reconnaître une commande déjà passée
+  old_codes text[] not null default '{}',
   created_at timestamptz not null default now(),
   unique (user_id, offer_id)
 );
@@ -837,7 +839,7 @@ begin
           v_reason := coalesce(v_reason, 'BON'); v_offer := v_code;
         elsif v_alloc ->> 'kind' = 'code' and exists (select 1 from cercle_birthdays where code = v_code and user_id = v_user) then
           v_reason := coalesce(v_reason, 'ANNIVERSAIRE'); v_offer := v_code;
-        elsif v_alloc ->> 'kind' = 'code' and exists (select 1 from cercle_vip_codes where code = v_code and user_id = v_user) then
+        elsif v_alloc ->> 'kind' = 'code' and exists (select 1 from cercle_vip_codes where (code = v_code or v_code = any (old_codes)) and user_id = v_user) then
           v_reason := 'TARIF_VIP'; v_offer := v_code;
         elsif v_alloc ->> 'kind' in ('code', 'automatic', 'script') then
           v_reason := 'PUBLIC';
@@ -885,6 +887,28 @@ begin
           'Commande ' || v_ref || ' : remise non identifiée sur « ' || coalesce(v_line ->> 'title', '') || ' ». Points en attente de contrôle.');
       end if;
     end loop;
+
+    -- Contrôles que Shopify Basic ne fait pas sur le site et en caisse : signalés à l'équipe, sans débiter le membre
+    if exists (select 1 from cercle_lines where order_ref = v_ref and reason = 'PUBLIC')
+       and exists (select 1 from cercle_lines where order_ref = v_ref and reason in ('BON', 'ANNIVERSAIRE', 'TARIF_VIP')) then
+      perform cercle_alert(v_user, v_ref, 'cumul',
+        'Commande ' || v_ref || ' : un avantage du Cercle a été utilisé avec une promotion publique.');
+    end if;
+    if exists (select 1 from cercle_lines where order_ref = v_ref and reason = 'BON')
+       and (select coalesce(sum((x ->> 'price_cents')::int * (x ->> 'quantity')::int), 0)
+            from jsonb_array_elements(p_order -> 'lines') x
+            join cercle_lines l on l.order_ref = v_ref and l.line_ref = x ->> 'line_ref'
+            where l.reason in ('BON', 'HORS_REMISE')) < r.voucher_min_cents then
+      perform cercle_alert(v_user, v_ref, 'minimum_bon',
+        'Commande ' || v_ref || ' : bon utilisé sous le minimum de produits éligibles.');
+    end if;
+
+    -- Échantillons choisis au panier : le stock baisse une seule fois, dans la limite du rang
+    update cercle_samples set stock = greatest(0, stock - 1)
+      where title in (
+        select trim(x) from jsonb_array_elements_text(coalesce(p_order -> 'samples', '[]'::jsonb)) x
+        limit (case cercle_tier(v_user) when 'vip' then r.samples_vip when 'silver' then r.samples_silver else r.samples_bronze end)
+      );
 
     -- Bons et offre anniversaire utilisés sur cette commande
     for v_code in select upper(x) from jsonb_array_elements_text(coalesce(p_order -> 'discount_codes', '[]'::jsonb)) x loop
@@ -1328,3 +1352,109 @@ language sql stable security definer set search_path = public as $$
     ), false)
   end
 $$;
+
+-- --- Cadeaux : quand une sélection épuisée est réassortie, les membres dont le droit est ouvert sont prévenus
+create or replace function cercle_gift_restock() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_user uuid;
+begin
+  if not new.active or new.stock_boutique + new.stock_colis = 0 then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and old.active and old.stock_boutique + old.stock_colis > 0 then
+    return new;
+  end if;
+  if exists (select 1 from cercle_gifts g where g.id <> new.id and g.tier = new.tier and g.active and g.stock_boutique + g.stock_colis > 0) then
+    return new;
+  end if;
+  for v_user in select user_id from cercle_gift_rights where tier = new.tier and status = 'ouvert' loop
+    perform cercle_notify(v_user, 'Votre cadeau vous attend', 'La sélection est de nouveau disponible dans le Cercle.');
+  end loop;
+  return new;
+end;
+$$;
+drop trigger if exists cercle_gift_restock on cercle_gifts;
+create trigger cercle_gift_restock after insert or update on cercle_gifts
+  for each row execute function cercle_gift_restock();
+
+-- --- Avant-premières : une sortie encore masquée du public se découvre plus tôt en Silver et VIP
+create table if not exists cercle_previews (
+  launch_id uuid primary key references launches (id) on delete cascade,
+  starts_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+alter table cercle_previews enable row level security;
+drop policy if exists "admin gère" on cercle_previews;
+create policy "admin gère" on cercle_previews for all using (is_admin()) with check (is_admin());
+
+create or replace function my_cercle_previews() returns setof launches
+language sql stable security definer set search_path = public as $$
+  select l.* from launches l join cercle_previews p on p.launch_id = l.id
+  where not l.published and p.starts_at <= now()
+    and exists (select 1 from cercle_rules where id = 1 and enabled)
+    and auth.uid() is not null and cercle_tier(auth.uid()) in ('silver', 'vip')
+  order by p.starts_at
+$$;
+revoke all on function my_cercle_previews() from public;
+grant execute on function my_cercle_previews() to authenticated;
+
+-- --- Liste d'attente des événements VIP : une annulation prévient la première personne inscrite
+create table if not exists event_waitlist (
+  event_id uuid not null references vip_events (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  notified_at timestamptz,
+  primary key (event_id, user_id)
+);
+alter table event_waitlist enable row level security;
+drop policy if exists "admin ou soi" on event_waitlist;
+create policy "admin ou soi" on event_waitlist for select using (is_admin() or user_id = auth.uid());
+
+create or replace function join_event_waitlist(p_event uuid, p_join boolean) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    raise exception 'CONNEXION_REQUISE';
+  end if;
+  if not p_join then
+    delete from event_waitlist where event_id = p_event and user_id = auth.uid();
+    return false;
+  end if;
+  if not is_vip(auth.uid()) then
+    raise exception 'VIP_REQUIS';
+  end if;
+  if not exists (select 1 from vip_events where id = p_event and published and (starts_at is null or starts_at > now())) then
+    raise exception 'EVENEMENT_INDISPONIBLE';
+  end if;
+  insert into event_waitlist (event_id, user_id) values (p_event, auth.uid()) on conflict do nothing;
+  return true;
+end;
+$$;
+revoke all on function join_event_waitlist(uuid, boolean) from public;
+grant execute on function join_event_waitlist(uuid, boolean) to authenticated;
+
+create or replace function event_waitlist_next() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_user uuid;
+  v_seats int := new.quantity;
+begin
+  if new.status <> 'annule' or old.status = 'annule' then
+    return new;
+  end if;
+  for v_user in
+    select w.user_id from event_waitlist w
+    join vip_events e on e.id = w.event_id
+    where w.event_id = new.event_id and w.notified_at is null and (e.starts_at is null or e.starts_at > now())
+    order by w.created_at limit v_seats
+  loop
+    perform cercle_notify(v_user, 'Une place s’est libérée', 'Retrouvez l’événement dans le Cercle pour la réserver.', 'vip');
+    update event_waitlist set notified_at = now() where event_id = new.event_id and user_id = v_user;
+  end loop;
+  return new;
+end;
+$$;
+drop trigger if exists event_waitlist_next on event_tickets;
+create trigger event_waitlist_next after update on event_tickets
+  for each row execute function event_waitlist_next();

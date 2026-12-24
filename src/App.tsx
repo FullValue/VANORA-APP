@@ -1,5 +1,6 @@
 import { HomeCarousel } from "./HomeCarousel"
 import { CartCercle, CercleSpace, ProductCercleNote, VipSelection, type CercleCheckout } from "./Cercle"
+import { joinEventWaitlist, onEventWaitlist } from "./backend"
 import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
 import { FamiliesRail } from "./FamiliesRail"
 import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
@@ -1881,12 +1882,6 @@ function Home({
   const promotedAll = catalogue.products.filter((p) => p.available && p.price > 0 && discountOf(p))
   const isAdmin = useIsAdmin()
   const { cercle } = useCercle()
-  // Carte du Cercle relue à chaque connexion ou changement de compte
-  useEffect(() => {
-    if (customer?.email) void refreshCercle()
-    else clearCercle()
-    void refreshPublicVariants()
-  }, [customer?.email])
   const promoCount = promotedAll.length
   const promoted = promotedAll.slice(0, 12).map(toCard)
   return (
@@ -5949,6 +5944,36 @@ function Article({
   )
 }
 
+// Événement complet : le membre s'inscrit, la première place libérée lui est signalée
+function EventWaitlist({ eventId }: { eventId: string }) {
+  const [on, setOn] = useState<boolean | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    void onEventWaitlist(eventId).then(setOn, () => setOn(false))
+  }, [eventId])
+  if (on === null) return null
+  return (
+    <>
+      <Button
+        variant="outline"
+        icon="bell"
+        onClick={async () => {
+          setError(null)
+          try {
+            setOn(await joinEventWaitlist(eventId, !on))
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "L’inscription n’a pas abouti.")
+          }
+        }}
+      >
+        {on ? "Quitter la liste d’attente" : "Rejoindre la liste d’attente"}
+      </Button>
+      {on && <p className="event-closed">Nous vous préviendrons dès qu’une place se libère.</p>}
+      {error && <p className="checkout-error">{error}</p>}
+    </>
+  )
+}
+
 function LaunchCard({ launch, go, openProduct }: { launch: LaunchRow; go: (s: Screen) => void; openProduct: OpenProduct }) {
   const { customer, launchAlerts } = useOrders()
   const [error, setError] = useState<string | null>(null)
@@ -6036,7 +6061,10 @@ function LaunchCard({ launch, go, openProduct }: { launch: LaunchRow; go: (s: Sc
 }
 
 function Launch({ go, openProduct }: { go: (s: Screen) => void; openProduct: OpenProduct }) {
-  const { launches, loaded } = useContent()
+  const { launches: published, loaded } = useContent()
+  const { previews } = useCercle()
+  // Avant-premières du Cercle d'abord, puis les sorties annoncées à tous
+  const launches = [...previews.map((p) => ({ ...p, kicker: p.kicker?.trim() || "Avant-première" })), ...published]
   return (
     <>
       {launches.length === 0 ? (
@@ -6555,6 +6583,7 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
   const { settings, rewards, loaded } = useContent()
   const { customerName, customer, loyalty } = useOrders()
   const { cercle, loaded: cercleLoaded } = useCercle()
+  const cartCount = useCart().count
   useEffect(() => {
     void refreshCercle()
   }, [])
@@ -6592,7 +6621,7 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
             <CercleSpace
               c={cercle}
               onShop={() => go("shop")}
-              onCart={() => go("cart")}
+              onCart={() => go(cartCount > 0 ? "cart" : "shop")}
               shopAddress={settings.address ?? null}
             />
           </>
@@ -6935,7 +6964,10 @@ function EventPage({ go, eventId }: { go: (s: Screen) => void; eventId: string |
             </p>
           )}
           {closed || full ? (
-            <p className="event-closed">{full ? "Cet événement est complet." : "Les réservations sont fermées."}</p>
+            <>
+              <p className="event-closed">{full ? "Cet événement est complet." : "Les réservations sont fermées."}</p>
+              {full && !closed && isVip && <EventWaitlist eventId={event.id} />}
+            </>
           ) : isVip ? (
             <div className="event-book">
               <div className="event-quantity" aria-label="Nombre de places">
@@ -8949,6 +8981,13 @@ function App() {
   useCatalogueVersion()
   const { productOverrides, maisonOverrides, promotions, visualOverrides, creatorOverrides: creatorRows } = useContent()
   const isVip = Boolean(useOrders().vip?.vip)
+  // Carte du Cercle relue à chaque connexion ; à la déconnexion, les données privées sont vidées aussitôt, où que l'on soit
+  const cercleEmail = useOrders().customer?.email
+  useEffect(() => {
+    clearCercle()
+    if (cercleEmail) void refreshCercle()
+    void refreshPublicVariants()
+  }, [cercleEmail])
   // Appliqué pendant le rendu : les pages créateurs lisent ces retouches dès ce passage
   if (creatorOverrides !== creatorRows) setCreatorOverrides(creatorRows)
   const { settings: appSettings } = useContent()

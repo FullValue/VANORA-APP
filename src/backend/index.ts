@@ -1412,3 +1412,18 @@ export async function adminUpload(file: File): Promise<string> {
   if (error) throw new Error(error.message)
   return supabase!.storage.from("media").getPublicUrl(path).data.publicUrl
 }
+
+// --- Liste d'attente d'un événement complet
+export async function onEventWaitlist(eventId: string): Promise<boolean> {
+  if (!supabase) return false
+  const { data: session } = await supabase.auth.getSession()
+  if (!session.session) return false
+  const { data } = await supabase.from("event_waitlist").select("event_id").eq("event_id", eventId).eq("user_id", session.session.user.id).maybeSingle()
+  return Boolean(data)
+}
+export async function joinEventWaitlist(eventId: string, join: boolean): Promise<boolean> {
+  if (!supabase) throw new Error("La liste d’attente n’est pas disponible pour le moment.")
+  const { data, error } = await supabase.rpc("join_event_waitlist", { p_event: eventId, p_join: join })
+  if (error) throw new Error("L’inscription n’a pas abouti. Merci de réessayer.")
+  return Boolean(data)
+}
