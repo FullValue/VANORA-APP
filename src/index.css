@@ -2257,8 +2257,8 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 
 /* Univers à venir : trois pastilles, un mot chacune */
 /* Bas de l'accueil : à même la page blanche, sans carte ni fond */
-/* Cinzel (licence SIL OFL, public/fonts/cinzel/OFL.txt) : capitales gravées, dans l'esprit du logo ; titres des affiches */
-@font-face { font-family: 'Cinzel'; font-weight: 400 900; src: url('/fonts/cinzel/cinzel.woff2') format('woff2'); font-display: swap; }
+/* Bodoni Moda (licence SIL OFL, public/fonts/bodoni/OFL.txt) : titres des affiches et noms des familles */
+@font-face { font-family: 'Bodoni Moda'; font-weight: 400 900; src: url('/fonts/bodoni/bodoni.woff2') format('woff2'); font-display: swap; }
 .atelier { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 0; padding: 0 20px 30px; color: var(--ink, #1f1a16); }
 .posters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .poster { --p: .5; position: relative; display: block; height: 224px; padding: 0; border: 0; border-radius: 22px; overflow: hidden; color: #33200f; background: #e8e0d2; text-align: left; isolation: isolate; -webkit-tap-highlight-color: transparent; transition: transform .45s var(--ease-spring); }
@@ -2272,8 +2272,8 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .poster.is-low::after { background: linear-gradient(transparent 38%, rgba(74,20,18,.82) 88%); }
 .poster.is-low .poster-copy { top: auto; bottom: 16px; }
 .poster-copy { position: absolute; left: 16px; right: 12px; top: 16px; display: grid; gap: 5px; }
-.poster b { font: 600 14.5px/1.25 'Cinzel', serif; letter-spacing: .01em; text-wrap: balance; }
-.poster.is-wide b { font-size: 23px; font-weight: 500; letter-spacing: 0; }
+.poster b { font: 600 18px/1.12 'Bodoni Moda', serif; letter-spacing: -.015em; text-wrap: balance; }
+.poster.is-wide b { font-size: 29px; font-weight: 500; letter-spacing: -.025em; }
 .poster small { font-size: 13.5px; opacity: .8; }
 .poster video { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Pas encore ouvert : film grisé sous un voile clair, « Bientôt » en filigrane */
@@ -2281,7 +2281,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .poster.is-soon video { filter: grayscale(1) contrast(.75) brightness(1.25); opacity: .42; }
 /* Le haut du film porte le nom d'une marque : il est cadré plus bas */
 .poster.is-soon video[src*='obvious'] { top: auto; bottom: 0; height: 132%; object-position: 50% 100%; }
-.poster.is-soon em { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font: 500 27px/1 'Cinzel', serif; letter-spacing: 0; color: rgba(63,58,52,.6); }
+.poster.is-soon em { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font: 500 27px/1 'Bodoni Moda', serif; letter-spacing: 0; color: rgba(63,58,52,.6); }
 /* La carte cadeau posée sur le marbre, elle tourne un peu avec le défilement */
 .poster .vgc-mini { --s: .46; position: absolute; left: 50%; bottom: 26px; margin-left: calc(-160px * var(--s)); }
 .poster .vgc-mini .vgc__face { box-shadow: 0 40px 50px -20px rgba(70,46,16,.7), 0 12px 18px -6px rgba(70,46,16,.4); }
@@ -2710,26 +2710,30 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .filter-range::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -13px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 .filter-range::-moz-range-thumb { width: 30px; height: 30px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 
-/* --- Votre famille olfactive : matières bord à bord qui se gonflent sous le doigt --- */
-.home-families h2 { font: 500 25px/1.15 'Cinzel', serif; letter-spacing: -.01em; }
-.fw { display: flex; height: 340px; margin: 0 -20px; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
-.fw-slice { position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; color: #fff; -webkit-tap-highlight-color: transparent; clip-path: inset(100% 0 0 0); transition: flex-grow .65s cubic-bezier(.22,1,.36,1), clip-path 1s cubic-bezier(.22,1,.36,1) calc(var(--k) * 65ms); }
-.fw.is-in .fw-slice { clip-path: inset(0 0 0 0); }
-.fw-slice.is-open { flex-grow: 7; }
-.fw.is-sliding .fw-slice { transition: flex-grow .12s linear; }
-.fw-slice img { position: absolute; top: 0; left: 50%; width: 340px; height: 100%; max-width: none; object-fit: cover; transform: translate3d(-50%, 0, 0) scale(1.2); transition: transform 1s cubic-bezier(.22,1,.36,1); }
-.fw-slice.is-open img { transform: translate3d(-50%, 0, 0); }
-.fw-slice::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 50%, rgba(20,12,6,.7)); }
-.fw-side, .fw-name { position: absolute; z-index: 1; white-space: nowrap; transition: opacity .3s ease; }
-.fw-side { left: 50%; bottom: 18px; writing-mode: vertical-rl; transform: translateX(-50%) rotate(180deg); font: 600 13px/1 'Cinzel', serif; }
-.fw-name { left: 18px; bottom: 18px; display: grid; gap: 5px; text-align: left; opacity: 0; }
-.fw-name b { font: 500 25px/1.1 'Cinzel', serif; }
-.fw-name small { font-size: 13px; opacity: .88; }
-.fw-slice.is-open .fw-side { opacity: 0; transition-duration: .12s; }
-.fw-slice.is-open .fw-name { opacity: 1; transition: opacity .35s ease .12s; }
+/* --- Votre famille olfactive : bulles, bichromie qui se colore au centre --- */
+.fr { margin: 0 -20px; }
+.fr-track { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 8px 20px 4px; scroll-padding-inline: 20px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.fr-track::-webkit-scrollbar { display: none; }
+.fp { flex: 0 0 120px; display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ink); text-align: center; scroll-snap-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.fp-orb { position: relative; display: block; width: 120px; transition: transform 1.2s cubic-bezier(.4,0,.2,1); aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: var(--c1); isolation: isolate; margin-bottom: 8px; }
+.fp-media { position: absolute; inset: 0; display: block; }
+.fp-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Bichromie : photo en noir et blanc, multipliée par la couleur de la famille */
+.fp-duo { filter: grayscale(1) contrast(1.25) brightness(.95); mix-blend-mode: multiply; }
+.fp-true { opacity: 0; transition: opacity 1.2s cubic-bezier(.4,0,.2,1); }
+.fp.is-active .fp-true { opacity: 1; }
+/* Le nom sous la bulle, toujours lisible et immobile */
+.fp-name { display: flex; justify-content: center; overflow: hidden; font-size: 15px; white-space: nowrap; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; padding-bottom: .06em; }
+.fp:not(.is-active) .fp-orb { transform: scale(.93); }
+/* Profondeur et parallaxe pilotées par la position de défilement (le navigateur calcule, aucun script) */
+@supports (animation-timeline: view()) {
+  .fp-media { animation: fp-parallax linear both; animation-timeline: view(inline); animation-range: cover; }
+  @keyframes fp-parallax { from { transform: translate3d(-14%, 0, 0) scale(1.25); } to { transform: translate3d(14%, 0, 0) scale(1.25); } }
+}
+.fp:active .fp-orb { scale: .96; transition: scale .2s ease; }
 @media (prefers-reduced-motion: reduce) {
-  .fw-slice { clip-path: none; }
-  .fw-slice, .fw-slice img, .fw-side, .fw-name { transition: none; }
+  .fp-orb, .fp-media { animation: none; transition: none; }
+  .fp-true { transition: none; }
 }
 
 /* --- Le Cercle VANORA */

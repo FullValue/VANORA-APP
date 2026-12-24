@@ -2,7 +2,7 @@ import { HomeCarousel } from "./HomeCarousel"
 import { CartCercle, CercleSpace, ProductCercleNote, VipSelection, type CercleCheckout } from "./Cercle"
 import { joinEventWaitlist, onEventWaitlist } from "./backend"
 import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
-import { FamilyWave } from "./FamilyWave"
+import { FamiliesRail } from "./FamiliesRail"
 import { familiesOf, familyShelf, isNewProduct, productsForTarget, setNewBadgeDays, targetChips, targetIsEmpty, type ShopTarget } from "./commerce/shopTarget"
 import { demoMode, enterDemo, exitDemo } from "./commerce/demoMode"
 import {
@@ -2049,7 +2049,7 @@ function Home({
         {isOn(settings.feature_families_home) && families.length > 0 && (
           <section className="section home-families">
             <SectionTitle title={settings.home_families_title?.trim() || "Votre famille olfactive"} />
-            <FamilyWave families={families} onOpen={(label) => openPreset({ title: label, target: { families: [label] } })} />
+            <FamiliesRail families={families} onOpen={(label) => openPreset({ title: label, target: { families: [label] } })} />
           </section>
         )}
         {isOn(settings.feature_promotions_home) && promoted.length > 0 && (
