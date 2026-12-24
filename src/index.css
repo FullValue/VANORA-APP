@@ -1763,12 +1763,15 @@ button.pdp-brand:active .icon { transform: translateX(4px); }
 /* Accueil : le « Bonjour » d'origine, la vraie carte membre animée, deux boutons nets */
 .home-top-copy h1, .home-top-copy p { font-family: 'Aspekta', 'Inter Tight', sans-serif; }
 .home-card { margin: 0 0 4px; perspective: 1200px; }
-.home-card .loyalty-stage { margin: 0; animation: card-drift 9s ease-in-out 1.2s infinite; transform-style: preserve-3d; }
+/* La carte se redresse en arrivant, puis flotte. Le flottement part de la position exacte de fin d'arrivée (aucun à-coup),
+   et le fondu est porté par l'enveloppe : posé sur la carte, il écraserait son relief. */
+.home-card .loyalty-stage { margin: 0; animation: card-land 1.25s cubic-bezier(.16,1,.3,1) .2s backwards, card-drift 9s ease-in-out 1.45s infinite; }
+@keyframes card-land { from { transform: translate3d(0, 90px, 0) rotateX(-52deg) scale(.9); } to { transform: none; } }
 .home-card .loyalty-card { box-shadow: 0 22px 40px -22px rgba(0,0,0,.75); border-radius: 18px; }
 .home-card-note { margin-top: 10px; text-align: center; font-size: 14px; color: rgba(255,255,255,.78); }
 .loyalty-front-points { position: absolute; left: 22px; bottom: 17px; font-size: 13px; font-weight: 500; color: rgba(74,59,44,.72); letter-spacing: -.01em; }
 .loyalty-front-points b { font-size: 22px; font-weight: 600; letter-spacing: -.04em; color: rgba(58,46,34,.9); margin-right: 2px; }
-@keyframes card-drift { 0%, 100% { transform: translateY(0) rotateX(2deg) rotateY(-5deg); } 50% { transform: translateY(-5px) rotateX(-2deg) rotateY(5deg); } }
+@keyframes card-drift { 0%, 100% { transform: none; } 25% { transform: translate3d(0, -3px, 0) rotateX(1.5deg) rotateY(-5deg); } 50% { transform: translate3d(0, -5px, 0); } 75% { transform: translate3d(0, -2px, 0) rotateX(-1.5deg) rotateY(5deg); } }
 /* Deux tuiles de verre aux pastilles dorées (version d'origine de l'accueil) */
 .home-top-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .home-top-tiles .home-tile { position: relative; overflow: hidden; height: 104px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; color: white; font-size: 14px; font-weight: 600; letter-spacing: -.01em; border-radius: 16px; border: 0; background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,.06)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: inset 0 0 0 1px rgba(240,226,200,.65), 0 16px 26px -18px rgba(0,0,0,.7); animation: tile-in .9s var(--ease-out) .8s both; transition: transform .35s var(--ease-spring), background-color .35s ease, color .35s ease; }
@@ -1830,8 +1833,9 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .home-top-copy h1 { animation: hero-line 1s cubic-bezier(.16,1,.3,1) .12s both; }
 .home-top-copy p { animation: hero-line 1s cubic-bezier(.16,1,.3,1) .24s both; }
 @keyframes hero-line { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
-.home-card .loyalty-card { animation: home-card-in 1.3s cubic-bezier(.16,1,.3,1) .34s both; }
-@keyframes home-card-in { 0% { opacity: 0; transform: translateY(70px) scale(.88); } 45% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+.home-card { animation: card-fade .4s ease-out .2s both; }
+.home-card .loyalty-card { animation: none; }
+@keyframes card-fade { from { opacity: 0; } }
 .home-card-note { animation: home-rise .7s var(--ease-out) .85s both; }
 
 
@@ -1840,7 +1844,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .editorial-card:active, .maison-card:active, .reward-card:active { transform: scale(.975); }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-top-photo, .home-top-bar, .home-top-copy h1, .home-top-copy p, .home-card .loyalty-card, .home-card-note { animation: none; }
+  .home-top-photo, .home-top-bar, .home-top-copy h1, .home-top-copy p, .home-card, .home-card .loyalty-stage, .home-card-note { animation: none; }
   .rv { opacity: 1; transform: none; }
 }
 
@@ -2254,8 +2258,8 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 
 /* Univers à venir : trois pastilles, un mot chacune */
 /* Bas de l'accueil : à même la page blanche, sans carte ni fond */
-/* Jost (licence SIL OFL, public/fonts/jost/OFL.txt) : titres des affiches */
-@font-face { font-family: 'Jost'; font-weight: 100 900; src: url('/fonts/jost/jost.woff2') format('woff2'); font-display: swap; }
+/* Cinzel (licence SIL OFL, public/fonts/cinzel/OFL.txt) : capitales gravées, dans l'esprit du logo ; titres des affiches */
+@font-face { font-family: 'Cinzel'; font-weight: 400 900; src: url('/fonts/cinzel/cinzel.woff2') format('woff2'); font-display: swap; }
 .atelier { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 0; padding: 0 20px 30px; color: var(--ink, #1f1a16); }
 .posters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .poster { --p: .5; position: relative; display: block; height: 224px; padding: 0; border: 0; border-radius: 22px; overflow: hidden; color: #33200f; background: #e8e0d2; text-align: left; isolation: isolate; -webkit-tap-highlight-color: transparent; transition: transform .45s var(--ease-spring); }
@@ -2263,15 +2267,25 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .poster.is-wide { grid-column: 1 / -1; height: 300px; }
 /* Nombre impair de demi-affiches : la dernière prend toute la largeur, jamais de trou */
 .poster:not(.is-wide):nth-child(even):last-child { grid-column: 1 / -1; }
-.poster img { position: absolute; z-index: -1; left: 0; top: -9%; width: 100%; height: 118%; max-width: none; object-fit: cover; transform: translate3d(0, calc((var(--p) - .5) * 13%), 0); }
+.poster > img { position: absolute; z-index: -1; left: 0; top: -9%; width: 100%; height: 118%; max-width: none; object-fit: cover; transform: translate3d(0, calc((var(--p) - .5) * 13%), 0); }
 .poster.is-dark { color: #fff; }
 .poster.is-dark::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(rgba(24,10,4,.4), transparent 50%); }
-.poster.is-low::after { background: linear-gradient(transparent 38%, rgba(44,5,3,.9) 82%); }
-.poster.is-low span { top: auto; bottom: 16px; }
-.poster span { position: absolute; left: 17px; right: 14px; top: 17px; display: grid; gap: 6px; }
-.poster b { font: 500 14px/1.32 'Jost', sans-serif; letter-spacing: .1em; text-transform: uppercase; text-wrap: balance; }
-.poster.is-wide b { font-size: 18px; letter-spacing: .13em; }
-.poster small { font: 400 14px/1.2 'Jost', sans-serif; opacity: .85; }
+.poster.is-low::after { background: linear-gradient(transparent 38%, rgba(74,20,18,.82) 88%); }
+.poster.is-low .poster-copy { top: auto; bottom: 16px; }
+.poster-copy { position: absolute; left: 16px; right: 12px; top: 16px; display: grid; gap: 5px; }
+.poster b { font: 600 14.5px/1.25 'Cinzel', serif; letter-spacing: .01em; text-wrap: balance; }
+.poster.is-wide b { font-size: 23px; font-weight: 500; letter-spacing: 0; }
+.poster small { font-size: 13.5px; opacity: .8; }
+.poster video { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Pas encore ouvert : film grisé sous un voile clair, « Bientôt » en filigrane */
+.poster.is-soon { color: #3f3a34; background: #f1efec; }
+.poster.is-soon video { filter: grayscale(1) contrast(.75) brightness(1.25); opacity: .42; }
+/* Le haut du film porte le nom d'une marque : il est cadré plus bas */
+.poster.is-soon video[src*='obvious'] { top: auto; bottom: 0; height: 132%; object-position: 50% 100%; }
+.poster.is-soon em { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font: 500 27px/1 'Cinzel', serif; letter-spacing: 0; color: rgba(63,58,52,.6); }
+/* La carte cadeau posée sur le marbre, elle tourne un peu avec le défilement */
+.poster .vgc-mini { --s: .46; position: absolute; left: 50%; bottom: 26px; margin-left: calc(-160px * var(--s)); }
+.poster .vgc-mini .vgc__face { box-shadow: 0 40px 50px -20px rgba(70,46,16,.7), 0 12px 18px -6px rgba(70,46,16,.4); }
 .atelier-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .atelier-block { margin-top: 18px; }
 .niche { --p: .5; display: grid; gap: 10px; padding: 0; border: 0; background: none; color: var(--brown); text-align: left; -webkit-tap-highlight-color: transparent; }
@@ -2697,35 +2711,30 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .filter-range::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -13px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 .filter-range::-moz-range-thumb { width: 30px; height: 30px; background: url('/vanora/logo-mark.png') center / 15px auto no-repeat, #ede6d8 var(--vanora-travertine) center / 140px auto; }
 
-/* --- Votre famille olfactive : bulles, bichromie qui se colore au centre --- */
-.fr { margin: 0 -20px; }
-.fr-track { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 8px 20px 4px; scroll-padding-inline: 20px; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
-.fr-track::-webkit-scrollbar { display: none; }
-.fp { flex: 0 0 120px; display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--ink); text-align: center; scroll-snap-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
-.fp-orb { position: relative; display: block; width: 120px; transition: transform .7s cubic-bezier(.22,1,.36,1); aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: var(--c1); isolation: isolate; margin-bottom: 8px; }
-.fp-media { position: absolute; inset: 0; display: block; }
-.fp-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-/* Bichromie : photo en noir et blanc, multipliée par la couleur de la famille */
-.fp-duo { filter: grayscale(1) contrast(1.25) brightness(.95); mix-blend-mode: multiply; }
-.fp-true { opacity: 0; transition: opacity 1.1s cubic-bezier(.22,1,.36,1); }
-.fp.is-active .fp-true { opacity: 1; transition-delay: .15s; }
-/* Le nom sous la bulle, monté lettre par lettre */
-.fp-name { display: flex; justify-content: center; overflow: hidden; font-size: 15px; white-space: nowrap; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; padding-bottom: .06em; }
-.fp-name span { display: inline-block; white-space: pre; transform: translate3d(0, 105%, 0); transition: transform .8s cubic-bezier(.22,1,.36,1); transition-delay: calc(var(--k) * 35ms); }
-.fp.is-active .fp-name span { transform: none; transition-delay: calc(.1s + var(--k) * 35ms); }
-.fp:not(.is-active) .fp-name span { transform: none; transition: none; }
-.fp-notes { width: 100%; font-size: 11.5px; line-height: 1.35; color: var(--muted, #8a8076); }
-.fp:not(.is-active) .fp-orb { transform: scale(.9); }
-/* Profondeur et parallaxe pilotées par la position de défilement (le navigateur calcule, aucun script) */
+/* --- Votre famille olfactive : bulles de tailles différentes qui flottent --- */
+.fb { display: flex; align-items: center; gap: 14px; margin: 0 -20px; padding: 10px 20px 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.fb::-webkit-scrollbar { display: none; }
+.fb-col { flex: none; width: 88px; display: grid; gap: 14px; }
+.fb-col.is-big { width: 164px; }
+.fb-item { display: grid; justify-items: center; gap: 9px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; opacity: 0; transform: translate3d(0, 64px, 0) scale(.6); transition: transform 1s cubic-bezier(.2,1.25,.35,1) calc(var(--k) * 75ms), opacity .35s ease calc(var(--k) * 75ms); }
+.fb.is-in .fb-item { opacity: 1; transform: none; }
+.fb-grow { display: block; width: 100%; }
+.fb-orb { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; isolation: isolate; animation: fb-float calc(5.2s + var(--k) * .43s) ease-in-out calc(var(--k) * -1.7s) infinite; animation-play-state: paused; transition: scale .45s var(--ease-spring); }
+.fb.is-live .fb-orb { animation-play-state: running; }
+.fb-item:active .fb-orb { scale: .9; }
+.fb-orb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fb-name { font-size: 13px; line-height: 1.15; font-weight: 600; letter-spacing: -.015em; text-align: center; white-space: nowrap; }
+.is-big .fb-name { font-size: 17px; letter-spacing: -.025em; }
+@keyframes fb-float { 0%, 100% { transform: translate3d(0, -3px, 0); } 50% { transform: translate3d(0, 4px, 0); } }
 @supports (animation-timeline: view()) {
-  .fp-media { animation: fp-parallax linear both; animation-timeline: view(inline); animation-range: cover; }
-  @keyframes fp-parallax { from { transform: translate3d(-14%, 0, 0) scale(1.25); } to { transform: translate3d(14%, 0, 0) scale(1.25); } }
+  .fb-grow { animation: fb-grow linear both; animation-timeline: view(inline); animation-range: entry 0% entry 130%; }
+  .fb-orb img { animation: fb-slide linear both; animation-timeline: view(inline); animation-range: cover; }
+  @keyframes fb-grow { from { transform: scale(.68); } to { transform: none; } }
+  @keyframes fb-slide { from { transform: translate3d(-11%, 0, 0) scale(1.24); } to { transform: translate3d(11%, 0, 0) scale(1.24); } }
 }
-.fp:active .fp-orb { scale: .96; transition: scale .2s ease; }
-.fr-thread { margin: 14px 20px 0; }
 @media (prefers-reduced-motion: reduce) {
-  .fp-orb, .fp-media { animation: none; transition: none; }
-  .fp-name span, .fp-notes, .fp-true { transition: none; }
+  .fb-item { opacity: 1; transform: none; transition: none; }
+  .fb-orb, .fb-grow, .fb-orb img { animation: none; }
 }
 
 /* --- Le Cercle VANORA */

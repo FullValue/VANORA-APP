@@ -1058,16 +1058,61 @@ function KitBox() {
 }
 
 // Affiche du bas de l'accueil : une vraie photo, le titre posé dessus ; la photo glisse dans son cadre avec le défilement (--p)
-function Poster({ image, title, note, dark = false, low = false, wide = false, onOpen }: { image: string; title: string; note?: string; dark?: boolean; low?: boolean; wide?: boolean; onOpen: () => void }) {
+function Poster({
+  image,
+  video,
+  title,
+  note,
+  dark = false,
+  low = false,
+  wide = false,
+  soon = false,
+  children,
+  onOpen,
+}: {
+  image: string
+  video?: string
+  title: string
+  note?: string
+  dark?: boolean
+  low?: boolean
+  wide?: boolean
+  // Pas encore ouvert : image grisée sous un voile, « Bientôt » en filigrane
+  soon?: boolean
+  children?: ReactNode
+  onOpen: () => void
+}) {
+  const cls = ["poster", wide && "is-wide", dark && "is-dark", low && "is-low", soon && "is-soon"].filter(Boolean).join(" ")
   return (
-    <button className={`poster${wide ? " is-wide" : ""}${dark ? " is-dark" : ""}${low ? " is-low" : ""}`} data-sp onClick={onOpen}>
-      <img src={image} alt="" loading="lazy" />
-      <span>
+    <button className={cls} data-sp onClick={onOpen}>
+      {video ? <LoopFilm src={video} poster={image} /> : <img src={image} alt="" loading="lazy" />}
+      {children}
+      <span className="poster-copy">
         <b>{title}</b>
         {note && <small>{note}</small>}
       </span>
+      {soon && <em>Bientôt</em>}
     </button>
   )
+}
+
+// Film muet en boucle : il ne tourne que lorsqu'il est à l'écran
+function LoopFilm({ src, poster }: { src: string; poster: string }) {
+  const film = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = film.current
+    if (!el || reducedMotion()) return
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) el.play().catch(() => {})
+        else el.pause()
+      },
+      { threshold: 0.1 },
+    )
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [])
+  return <video ref={film} src={src} poster={poster} muted loop playsInline preload="metadata" aria-hidden="true" />
 }
 
 // Bande en boucle qui avance seule (de droite à gauche) et se fait défiler au doigt.
@@ -2036,15 +2081,17 @@ function Home({
               title={settings.home_gift_title?.trim() || "La carte cadeau"}
               note={gift ? `Dès ${euro(Math.min(...giftAmounts(settings)))}` : "Bientôt"}
               onOpen={() => go("gift")}
-            />
+            >
+              <GiftCardMini />
+            </Poster>
             {isOn(settings.feature_advisor) && (
-              <Poster dark low image="/vanora/atelier/conseiller.webp" title={settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"} onOpen={() => go("ai")} />
+              <Poster dark low image="/vanora/films/plume-impression.jpg" video="/vanora/films/plume-impression.mp4" title={settings.home_advisor_title?.trim() || "Quel parfum vous ressemble ?"} onOpen={() => go("ai")} />
             )}
             {!(experiencesOn && experience) && (
-              <Poster dark image="/vanora/atelier/experience.webp" title="Expérience en boutique" note="Bientôt" onOpen={() => setSoon("Expérience en boutique")} />
+              <Poster soon image="/vanora/atelier/experience.webp" video="/vanora/atelier/experience.mp4" title="Expérience en boutique" onOpen={() => setSoon("Expérience en boutique")} />
             )}
             {upcomingEvents.length === 0 && (
-              <Poster image="/vanora/atelier/evenements.webp" title="Les événements VANORA" note="Bientôt" onOpen={() => setSoon("Événements")} />
+              <Poster soon image="/vanora/films/obvious.jpg" video="/vanora/films/obvious.mp4" title="Les événements VANORA" onOpen={() => setSoon("Événements")} />
             )}
           </div>
           {/* Sortie et expérience : deux vitrines au format du coffret et de la carte cadeau, un peu plus hautes,

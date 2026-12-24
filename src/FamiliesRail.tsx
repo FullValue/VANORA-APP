@@ -1,133 +1,57 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 
 type Family = { label: string; color: string; image: string; notes: string }
 
-// « Votre famille olfactive » : un éventail de mouillettes (les touches à parfum en papier).
-// - Vrai défilement natif au doigt, chaque mouillette se cale au centre (aucun saut de position).
-// - La mouillette du centre se lève et se redresse, les autres s'inclinent en éventail : calculé par le
-//   navigateur à partir du défilement lui-même, sans script.
-// - Fil automatique : la barre se remplit, puis la mouillette suivante vient au centre.
-//   Au toucher tout se fige ; le fil repart après quelques secondes sans contact.
-const IDLE_AFTER_TOUCH = 5000
-const STEP_SECONDS = 3.2
-
+// « Votre famille olfactive » : des bulles de tailles différentes, une grande puis deux petites, etc.
+// - Vrai défilement natif au doigt ; la bulle coupée au bord droit montre qu'il y a une suite.
+// - À l'arrivée à l'écran elles montent une à une, puis flottent doucement, chacune à son rythme.
+// - Elles grossissent en entrant et la photo glisse dedans : calculé par le navigateur à partir du défilement.
+// - Rien n'avance tout seul ; hors écran, le flottement s'arrête. Un toucher ouvre la famille.
 export function FamiliesRail({ families, onOpen }: { families: Family[]; onOpen: (label: string) => void }) {
-  const track = useRef<HTMLDivElement>(null)
-  const idleTimer = useRef(0)
-  const frame = useRef(0)
-  const [index, setIndex] = useState(0)
-  const [held, setHeld] = useState(false)
-  const [visible, setVisible] = useState(true)
-  const [round, setRound] = useState(0)
-  const reduced =
-    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  const running = families.length > 1 && !reduced && !held && visible
-
-  // Rangée calée à gauche (comme le titre) : la famille active est celle alignée sur le bord gauche
-  const EDGE = 20
-  const goTo = (i: number) => {
-    const el = track.current
-    const item = el?.children[i] as HTMLElement | undefined
-    if (!el || !item) return
-    const max = el.scrollWidth - el.clientWidth
-    const target = Math.min(Math.max(0, item.offsetLeft - EDGE), max)
-    // Les dernières bulles ne peuvent pas venir au bord : on les active sans bouger la rangée
-    if (Math.abs(target - el.scrollLeft) < 2) setIndex(i)
-    else el.scrollTo({ left: target, behavior: "smooth" })
-  }
-
-  const onScroll = () => {
-    cancelAnimationFrame(frame.current)
-    frame.current = requestAnimationFrame(() => {
-      const el = track.current
-      if (!el) return
-      const edge = el.scrollLeft + EDGE
-      let best = 0
-      let gap = Infinity
-      Array.from(el.children).forEach((child, i) => {
-        const d = Math.abs((child as HTMLElement).offsetLeft - edge)
-        if (d < gap) {
-          gap = d
-          best = i
-        }
-      })
-      const atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2
-      setIndex((current) => (atEnd && current >= best ? current : best))
-    })
-  }
-
-  const hold = () => {
-    setHeld(true)
-    clearTimeout(idleTimer.current)
-    idleTimer.current = window.setTimeout(() => {
-      setHeld(false)
-      setRound((r) => r + 1)
-    }, IDLE_AFTER_TOUCH)
-  }
+  const rail = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const el = track.current
+    const el = rail.current
     if (!el) return
-    const seen = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting && !document.hidden), {
-      threshold: 0.4,
-    })
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        // Pendant le chargement la page est encore courte et la rangée semble visible : on attend qu'elle le soit vraiment
+        if (entry.isIntersecting && !document.documentElement.classList.contains("app-entering")) el.classList.add("is-in")
+        el.classList.toggle("is-live", entry.isIntersecting)
+      },
+      { threshold: 0.15 },
+    )
     seen.observe(el)
-    const onVisibility = () => setVisible(!document.hidden)
-    document.addEventListener("visibilitychange", onVisibility)
-    return () => {
-      seen.disconnect()
-      document.removeEventListener("visibilitychange", onVisibility)
-      clearTimeout(idleTimer.current)
-      cancelAnimationFrame(frame.current)
-    }
+    return () => seen.disconnect()
   }, [])
 
-  // La carte suivante arrive au bout du temps prévu : une simple minuterie, rien ne tourne entre deux
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => goTo(index + 1 < families.length ? index + 1 : 0), STEP_SECONDS * 1000)
-    return () => clearInterval(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, index, round, families.length])
+  const columns: Family[][] = []
+  for (let i = 0; i < families.length; ) {
+    const size = columns.length % 2 === 0 ? 1 : 2
+    columns.push(families.slice(i, i + size))
+    i += size
+  }
 
-  const active = families[index]
-  if (!active) return null
+  let n = 0
   return (
-    <div className="fr">
-      <div
-        className="fr-track"
-        ref={track}
-        onScroll={onScroll}
-        onTouchStart={hold}
-        onPointerDown={hold}
-        onWheel={hold}
-        aria-roledescription="carrousel"
-      >
-        {families.map((f, i) => (
-          <button
-            key={f.label}
-            className={i === index ? "fp is-active" : "fp"}
-            style={{ ["--c1" as string]: f.color }}
-            onClick={() => (i === index ? onOpen(f.label) : goTo(i))}
-            aria-label={i === index ? `Ouvrir la famille ${f.label}` : `Voir : ${f.label}`}
-          >
-            <span className="fp-orb" aria-hidden="true">
-              <span className="fp-media" aria-hidden="true">
-                {/* Bichromie dans la couleur de la famille ; la photo se colore quand l'affiche arrive au centre */}
-                <img className="fp-duo" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
-                <img className="fp-true" src={f.image} alt="" loading={i < 4 ? "eager" : "lazy"} decoding="async" draggable={false} />
-              </span>
-            </span>
-            <span className="fp-name" aria-hidden="true" style={{ ["--len" as string]: String([...f.label].length) }}>
-              {[...f.label].map((ch, k) => (
-                <span key={k} style={{ ["--k" as string]: String(k) }}>
-                  {ch}
+    <div className="fb" ref={rail}>
+      {columns.map((column, c) => (
+        <div key={column[0].label} className={c % 2 === 0 ? "fb-col is-big" : "fb-col"}>
+          {column.map((f) => {
+            const k = n++
+            return (
+              <button key={f.label} className="fb-item" style={{ ["--k" as string]: String(k) }} onClick={() => onOpen(f.label)}>
+                <span className="fb-grow">
+                  <span className="fb-orb" style={{ background: f.color }}>
+                    <img src={f.image} alt="" loading={k < 5 ? "eager" : "lazy"} decoding="async" draggable={false} />
+                  </span>
                 </span>
-              ))}
-            </span>
-          </button>
-        ))}
-      </div>
+                <span className="fb-name">{f.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      ))}
     </div>
   )
 }
