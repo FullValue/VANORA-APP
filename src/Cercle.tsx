@@ -1,6 +1,7 @@
 // Le Cercle VANORA : carte, statut, bons, cadeaux de passage, anniversaire, panier, fiche produit, espace VIP.
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react"
 import qrcode from "qrcode-generator"
+import { shippingByCase } from "./commerce/shipping"
 import {
   availableSamples,
   chooseGift,
@@ -417,6 +418,9 @@ export type CercleCartItem = {
   giftCard?: boolean
 }
 
+// Repris par le récapitulatif du panier ; le port reste nul (inconnu) tant que Shopify ne l'a pas chiffré
+export type CercleTotals = { savingCents: number; shippingCents: number | null }
+
 export type CercleCheckout = { codes: string[]; attributes: { key: string; value: string }[] }
 
 type Option =
@@ -431,8 +435,13 @@ const optionKey = (o: Option) =>
 export function CartCercle({
   items,
   controller,
+  country,
+  onTotals,
 }: {
   items: CercleCartItem[]
+  // Destination du port comparé : pays du compte, France par défaut
+  country: string
+  onTotals: (t: CercleTotals | null) => void
   controller: MutableRefObject<(() => Promise<CercleCheckout>) | null>
 }) {
   const { cercle: c, vip, publicVariants } = useCercle()
@@ -447,7 +456,8 @@ export function CartCercle({
     if (c && c.samples > 0) void availableSamples().then(setSamples, () => setSamples([]))
   }, [c?.samples])
 
-  const analysis = useMemo(() => {
+  const grossCents = items.reduce((s, i) => s + i.unitCents * i.quantity, 0)
+  const offers = useMemo(() => {
     if (!c) return null
     const isPublic = (i: CercleCartItem) => Boolean(i.variantId && publicVariants.has(i.variantId))
     const hasPublic = items.some(isPublic)
@@ -476,16 +486,57 @@ export function CartCercle({
         })
       }
     }
-    // Meilleur total ; à égalité on préserve les bons, puis le bon qui expire en premier
+    return { hasPublic, eligible, eligibleCents, options, vipOf }
+  }, [c, vip, publicVariants, items])
+
+  // Port de chaque offre, chiffré par Shopify au montant après avantage
+  const [shipping, setShipping] = useState<{ key: string; costs: Record<string, number> } | null>(null)
+  const request =
+    offers && items.every((i) => i.variantId)
+      ? JSON.stringify({
+          country,
+          lines: items.map((i) => ({ variantId: i.variantId!, quantity: i.quantity })),
+          cases: offers.options.map((o) => ({
+            key: optionKey(o),
+            netCents: grossCents - o.saving,
+            codes:
+              o.kind === "voucher" ? [o.voucher.code]
+              : o.kind === "birthday" ? [o.code]
+              : o.kind === "vip" && o.offers.every((x) => x.code) ? o.offers.map((x) => x.code!)
+              : [],
+          })),
+        })
+      : null
+  useEffect(() => {
+    if (!request) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      const { lines, cases, country: to } = JSON.parse(request)
+      shippingByCase(lines, grossCents, cases, to).then(
+        (costs) => current && costs && setShipping({ key: request, costs }),
+        () => undefined,
+      )
+    }, 350)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [request])
+  const costs = shipping && shipping.key === request ? shipping.costs : null
+
+  const analysis = useMemo(() => {
+    if (!offers) return null
+    // Meilleur total livré ; à égalité on préserve les bons, puis le bon qui expire en premier
+    const gain = (o: Option) => o.saving - (costs?.[optionKey(o)] ?? 0)
     const rank = (o: Option) => (o.kind === "voucher" ? 1 : 0)
-    const best = [...options].sort(
+    const best = [...offers.options].sort(
       (a, b) =>
-        b.saving - a.saving ||
+        gain(b) - gain(a) ||
         rank(a) - rank(b) ||
         (a.kind === "voucher" && b.kind === "voucher" ? a.voucher.expires_at.localeCompare(b.voucher.expires_at) : 0),
     )[0]
-    return { hasPublic, eligible, eligibleCents, options, best, vipOf }
-  }, [c, vip, publicVariants, items])
+    return { ...offers, best }
+  }, [offers, costs])
 
   const selected: Option | undefined = analysis
     ? analysis.options.find((o) => optionKey(o) === (chosen ?? preferredOffer() ?? optionKey(analysis.best))) ?? analysis.best
@@ -512,6 +563,13 @@ export function CartCercle({
   }
   controller.current = c ? prepare : null
 
+  const savingCents = selected?.saving ?? 0
+  const shippingCents = selected && costs ? costs[optionKey(selected)] : null
+  useEffect(() => {
+    onTotals(c ? { savingCents, shippingCents } : null)
+  }, [Boolean(c), savingCents, shippingCents])
+  useEffect(() => () => onTotals(null), [])
+
   if (!c || !analysis || !selected) return null
 
   // Points prévus après validation, selon l'offre retenue
@@ -534,6 +592,10 @@ export function CartCercle({
     return { status, voucher }
   }
   const p = project()
+  // Solde prévisionnel vers le prochain bon, achats déjà en attente compris
+  const ahead = c.voucher_cents + c.pending.voucher_cents + p.voucher
+  const newVouchers = Math.floor(ahead / c.rules.tranche_cents)
+  const baseShipping = costs?.none ?? null
   const optionLabel = (o: Option) =>
     o.kind === "none"
       ? "Sans avantage"
@@ -585,9 +647,23 @@ export function CartCercle({
         {selected.kind !== "vip" && selected.saving > 0 && `${eur(selected.saving)} d’économie immédiate. `}
         Après validation, {pts(p.status)} points pour votre statut et {pts(p.voucher)} points vers votre bon.
       </p>
+      <p className="cc-note">
+        Solde prévisionnel :{" "}
+        {newVouchers > 0 && `${newVouchers} nouveau${newVouchers > 1 ? "x" : ""} bon${newVouchers > 1 ? "s" : ""} et `}
+        {pts(ahead % c.rules.tranche_cents)} points sur {pts(c.rules.tranche_cents)}.
+      </p>
+      {shippingCents !== null && baseShipping !== null && shippingCents !== baseShipping && (
+        <p className="cc-note cc-shipping" role="status">
+          {shippingCents === 0
+            ? "Avec cet avantage, la livraison devient offerte."
+            : baseShipping === 0
+              ? `Avec cet avantage, la livraison n’est plus offerte : ${eur(shippingCents)}.`
+              : `Avec cet avantage, la livraison passe de ${eur(baseShipping)} à ${eur(shippingCents)}.`}
+        </p>
+      )}
       <p className="cc-fine">
-        Le port est calculé sur la page de paiement selon la destination et le montant après avantage ; il ne rapporte pas
-        de points.
+        {shippingCents !== null && "Avantages comparés livraison comprise, au tarif le moins cher. "}
+        Le port définitif dépend de l’adresse saisie au paiement ; il ne rapporte pas de points.
       </p>
       {c.samples > 0 && samples.length > 0 && (
         <div className="cc-samples">
@@ -610,6 +686,69 @@ export function CartCercle({
           })}
         </div>
       )}
+    </section>
+  )
+}
+
+// --- Après le paiement : points de la commande, date de validation et prochain bon
+export function PurchaseRecap({ order, onCard }: { order: string; onCard: () => void }) {
+  const { cercle: c } = useCercle()
+  const [picking, setPicking] = useState<CercleGiftRight | null>(null)
+  const lines = c?.history.filter((h) => h.order_ref === order) ?? []
+  const known = lines.length > 0
+  // La commande vient d'arriver : la carte est relue jusqu'à ce que ses points y figurent
+  useEffect(() => {
+    if (known) return
+    void refreshCercle()
+    const timers = [4000, 12000].map((d) => window.setTimeout(() => void refreshCercle(), d))
+    return () => timers.forEach(clearTimeout)
+  }, [order, known])
+  if (!c) return null
+  if (!known) return <p className="cc-note" role="status">Vos points apparaîtront dans votre carte du Cercle dans quelques instants.</p>
+  const status = lines.reduce((s, l) => s + l.status_cents, 0)
+  const voucher = lines.reduce((s, l) => s + l.voucher_cents, 0)
+  const waiting = lines.some((l) => l.state === "en_attente")
+  const date = lines.map((l) => l.validate_after).filter(Boolean).sort().at(-1)
+  const ahead = c.voucher_cents + c.pending.voucher_cents
+  const left = c.rules.tranche_cents - (ahead % c.rules.tranche_cents)
+  const earned = Math.floor(ahead / c.rules.tranche_cents)
+  const right = c.gifts.find((g) => g.status === "ouvert")
+  return (
+    <section className="cc-recap">
+      <h2>Vos points du Cercle</h2>
+      {lines.map((l, i) => (
+        <article className="cc-line" key={i}>
+          <div>
+            <b>{l.title}</b>
+            <small>{reasonLabel[l.reason] ?? l.reason}</small>
+          </div>
+          <span>{l.status_cents > 0 ? `+${pts(l.status_cents)}` : "0"}</span>
+        </article>
+      ))}
+      <p className="cc-projection">
+        {pts(status)} points pour votre statut et {pts(voucher)} points vers votre bon.
+      </p>
+      {waiting && (
+        <p className="cc-note">
+          {date
+            ? `Validation prévue le ${dateFr(date)}.`
+            : `Validation prévue ${c.rules.return_days} jours après la remise de votre commande.`}
+        </p>
+      )}
+      <p className="cc-note">
+        {earned > 0
+          ? `Une fois vos points validés, ${earned > 1 ? `${earned} nouveaux bons vous attendront` : "un nouveau bon vous attendra"}.`
+          : `${waiting ? "Une fois vos points validés, plus" : "Plus"} que ${Math.ceil(left / 100)} points pour débloquer votre bon de ${eur(c.next_voucher_value_cents)}.`}
+      </p>
+      {right && (
+        <button type="button" className="cc-primary" onClick={() => setPicking(right)}>
+          Choisir mon cadeau
+        </button>
+      )}
+      <button type="button" className="cc-link" onClick={onCard}>
+        Voir ma carte du Cercle
+      </button>
+      {picking && <GiftPicker right={picking} onClose={() => setPicking(null)} />}
     </section>
   )
 }

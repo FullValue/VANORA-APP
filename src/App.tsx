@@ -1,5 +1,5 @@
 import { HomeCarousel } from "./HomeCarousel"
-import { CartCercle, CercleSpace, ProductCercleNote, VipSelection, type CercleCheckout } from "./Cercle"
+import { CartCercle, CercleSpace, ProductCercleNote, PurchaseRecap, VipSelection, type CercleCheckout, type CercleTotals } from "./Cercle"
 import { joinEventWaitlist, onEventWaitlist } from "./backend"
 import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
 import { FamiliesRail } from "./FamiliesRail"
@@ -117,6 +117,7 @@ import {
   updateProfile,
   useOrders,
   afterShopifyCheckout,
+  knownOrders,
 } from "./commerce/customerAccount"
 import {
   orderProgress,
@@ -4549,8 +4550,10 @@ function CartEmpty({ go, openProduct }: { go: (s: Screen) => void; openProduct: 
 function Cart({
   go,
   openProduct,
+  onPaid,
 }: {
   go: (s: Screen) => void
+  onPaid: (order: string) => void
   openProduct: OpenProduct
 }) {
   const cart = useCart()
@@ -4559,6 +4562,13 @@ function Cart({
   const { customer } = useOrders()
   // Le Cercle : avantage choisi et échantillons, transmis au paiement Shopify
   const cercleCheckout = useRef<(() => Promise<CercleCheckout>) | null>(null)
+  const [cercleTotals, setCercleTotals] = useState<CercleTotals | null>(null)
+  const { cercle } = useCercle()
+  // Un panier avec coffret se règle dans l'app, sans les codes du Cercle : rien ne doit y être promis
+  const hasBox = cart.lines.some((l) => l.handle === BOX_HANDLE)
+  const saving = (cercleTotals?.savingCents ?? 0) / 100
+  const shipping = cercleTotals?.shippingCents ?? null
+  const estimated = cart.subtotal - saving + (shipping ?? 0) / 100
   const cercleItems = cart.lines
     .filter((l) => l.handle !== BOX_HANDLE)
     .map((l) => ({
@@ -4585,7 +4595,10 @@ function Cart({
         cart.lines.map(({ handle, variant, quantity }) => ({ handle, variant, quantity })),
         { email: customer?.email, userId: await currentUserId(), discountCodes: cercle.codes, attributes: cercle.attributes },
       )
-      await openExternalCheckout(url, () => afterShopifyCheckout(cart.clear))
+      const known = knownOrders()
+      await openExternalCheckout(url, () => {
+        void afterShopifyCheckout(known, cart.clear).then((order) => order && onPaid(order.name))
+      })
       setPaying(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Le paiement n’a pas pu démarrer.")
@@ -4656,19 +4669,35 @@ function Cart({
                 )}
               </article>
             ))}
-            <CartCercle items={cercleItems} controller={cercleCheckout} />
+            {!hasBox && (
+              <CartCercle
+                items={cercleItems}
+                controller={cercleCheckout}
+                country={customer?.countryCode || "FR"}
+                onTotals={setCercleTotals}
+              />
+            )}
+            {hasBox && cercle && (
+              <p className="cc-note">Commandez le coffret séparément pour utiliser vos avantages du Cercle sur vos parfums.</p>
+            )}
             <div className="summary">
               <div>
                 <span>Sous-total</span>
                 <b>{euro(cart.subtotal)}</b>
               </div>
+              {saving > 0 && (
+                <div>
+                  <span>Avantage du Cercle</span>
+                  <b>− {euro(saving)}</b>
+                </div>
+              )}
               <div>
-                <span>Livraison</span>
-                <span>Calculée à l’étape suivante</span>
+                <span>Livraison{shipping ? " (à partir de)" : ""}</span>
+                <span>{shipping === null ? "Calculée à l’étape suivante" : shipping === 0 ? "Offerte" : euro(shipping / 100)}</span>
               </div>
               <div className="total">
                 <span>Total TTC estimé</span>
-                <strong>{euro(cart.subtotal)}</strong>
+                <strong>{euro(estimated)}</strong>
               </div>
             </div>
             <div className="checkout-actions">
@@ -5047,7 +5076,8 @@ function Payment({ go }: { go: (s: Screen) => void }) {
   )
 }
 
-function Paid({ go }: { go: (s: Screen) => void }) {
+// order : numéro de la commande réglée sur Shopify ; rien après un paiement dans l'app
+function Paid({ go, order }: { go: (s: Screen) => void; order: string | null }) {
   return (
     <>
       <Header title="Commande" onNavigate={go} cart={false} />
@@ -5059,8 +5089,11 @@ function Paid({ go }: { go: (s: Screen) => void }) {
         <p>
           {demoMode
             ? "Commande simulée : aucun montant n’a été débité. Son suivi apparaît dans vos commandes."
-            : "Votre commande est enregistrée. Son suivi arrive dans vos notifications, et Stripe vous envoie le reçu par e-mail."}
+            : order
+              ? `Votre commande ${order} est enregistrée. Son suivi arrive dans vos notifications.`
+              : "Votre commande est enregistrée. Son suivi arrive dans vos notifications, et Stripe vous envoie le reçu par e-mail."}
         </p>
+        {order && <PurchaseRecap order={order} onCard={() => go("loyalty")} />}
         <Button variant="outline" onClick={() => go("orders")}>
           Suivre ma commande
         </Button>
@@ -9091,6 +9124,10 @@ function App() {
   const [createur, setCreateur] = useState("")
   const [booking, setBooking] = useState<ConfirmedBooking | null>(null)
   const [orderId, setOrderId] = useState<string | null>(null)
+  const [paidOrder, setPaidOrder] = useState<string | null>(null)
+  useEffect(() => {
+    if (screen !== "paid") setPaidOrder(null)
+  }, [screen])
   const [productHandle, setProductHandle] = useState(
     () => featuredProducts()[0]?.handle ?? catalogue.products[0].handle,
   )
@@ -9258,9 +9295,20 @@ function App() {
         openCollection={openCollection}
       />
     ),
-    cart: <Cart go={go} openProduct={openProduct} />,
+    cart: (
+      <Cart
+        go={go}
+        openProduct={openProduct}
+        onPaid={(order) => {
+          // Le client est peut-être déjà parti ailleurs : on ne le dérange pas
+          if (navRef.current.screen !== "cart") return
+          setPaidOrder(order)
+          go("paid")
+        }}
+      />
+    ),
     payment: <Payment go={go} />,
-    paid: <Paid go={go} />,
+    paid: <Paid go={go} order={paidOrder} />,
     orders: <Orders go={go} openOrder={openOrder} />,
     order: <Order go={go} orderId={orderId} />,
     experiences: <Experiences

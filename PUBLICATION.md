@@ -77,12 +77,12 @@ Restent aussi :
 
 ## Le Cercle VANORA V2 (cahier des charges)
 
-1. Base : exécuter `supabase/032_cercle_v2.sql` dans l'éditeur SQL (idempotent). Le Cercle reste **désactivé** : les clients gardent l'ancienne carte.
-2. Fonctions serveur : déployer `cercle` et `shopify-orders` (`--no-verify-jwt`).
+1. Base : exécuter `supabase/032_cercle_v2.sql` dans l'éditeur SQL (idempotent, avant ou après 033). Le Cercle reste **désactivé** : les clients gardent l'ancienne carte.
+2. Fonctions serveur : déployer `cercle` (`--no-verify-jwt`) ; `shopify-orders` est déjà en ligne.
 3. Shopify, application reliée à `SHOPIFY_ADMIN_TOKEN` ou `SHOPIFY_CLIENT_ID` : autorisations `read_orders`, `read_customers`, `write_customers`, `read_discounts`, `write_discounts`.
 4. Webhooks Shopify vers `https://ccwtjmkejpcbeihnoynr.supabase.co/functions/v1/shopify-orders` : `orders/create`, `orders/updated`, `orders/cancelled`, `refunds/create`, signés avec `SHOPIFY_WEBHOOK_SECRET`.
 5. Recette (voir `supabase/tests/cercle_recette.sql`, 39 cas), puis **Administration › Le Cercle V2 › Mettre en service**. Seuls les achats payés après cette date comptent.
 
 Hors de l'app (Shopify Basic) : Shopify ne contrôle que le minimum de sous-total du bon. L'app refuse un bon avec une promotion publique ; sur le site et en caisse, la commande passe, puis l'équipe reçoit une alerte (« cumul » ou « minimum_bon »). Les lignes en promotion publique ne rapportent alors aucun point ; les autres lignes gardent les leurs.
 
-Reste à construire hors de l'app : la rubrique VIP sur le site, l'affichage des droits dans Shopify POS, les précommandes VIP 72 h (application compatible à choisir), la comparaison des offres livraison comprise.
+Reste à construire hors de l'app : la rubrique VIP sur le site, l'affichage des droits dans Shopify POS et les précommandes VIP 72 h (application compatible à choisir).

@@ -79,6 +79,8 @@ export type VipOffer = {
   variants: string[]
   ends_at: string | null
   quota_per_account: number | null
+  // Code nominatif déjà créé pour ce membre
+  code?: string | null
 }
 
 type State = {

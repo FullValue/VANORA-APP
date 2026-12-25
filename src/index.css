@@ -2799,8 +2799,13 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .cc-options label, .cc-samples label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--soft-line); background: #fff; font-size: 14px; }
 .cc-options label.is-on, .cc-samples label.is-on { border-color: var(--bronze); }
 .cc-options label span { flex: 1; }
-.cc-options input, .cc-samples input { accent-color: var(--bronze); }
+.cc-options label, .cc-samples label { margin: 0; font-weight: 400; }
+.cc-options label b { flex: none; white-space: nowrap; font-weight: 600; }
+.cc-options input, .cc-samples input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--bronze); }
 .cc-projection { margin: 0; font-size: 13.5px; color: var(--ink); }
+.cc-shipping { color: var(--ink); }
+.cc-recap { display: grid; gap: 8px; margin: 22px 0 10px; padding: 16px; border-radius: 18px; background: #f6f1e9; text-align: left; }
+.cc-recap h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .cc-product-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
 .cc-product-note.is-vip { color: var(--bronze); }
 .cc-locked { padding: 16px; border-radius: 18px; border: 1px dashed var(--line); margin: 16px 0; }
