@@ -24,18 +24,22 @@ Deno.serve(async (req) => {
   const { data } = token ? await db.auth.getUser(token) : { data: { user: null } }
   if (!data.user) return reply({ error: "Accès refusé." }, 403)
   const { data: admin } = await db.from("admins").select("user_id").eq("user_id", data.user.id).maybeSingle()
-  if (!admin) return reply({ error: "Accès refusé." }, 403)
-  const { data: settings } = await db.from("settings").select("email").eq("id", 1).maybeSingle()
   const body = await req.json().catch(() => ({}))
+  // Un vendeur ne peut envoyer que le numéro de suivi d'une commande expédiée
+  if (!admin) {
+    const { data: seller } = await db.from("sellers").select("user_id").eq("user_id", data.user.id).maybeSingle()
+    if (!seller || body.action !== "shipped") return reply({ error: "Accès refusé." }, 403)
+  }
+  const { data: settings } = await db.from("settings").select("email").eq("id", 1).maybeSingle()
   // Numéro de suivi saisi dans l'admin : le client reçoit le lien pour suivre son colis
   if (body.action === "shipped") {
     const { data: order } = await db
       .from("checkouts")
-      .select("email, order_code, tracking_number, payload")
+      .select("email, order_code, order_status, tracking_number, payload")
       .eq("id", String(body.checkoutId ?? ""))
       .maybeSingle()
     const tracking = order?.tracking_number?.trim()
-    if (!order?.order_code || !tracking) return reply({ error: "Commande ou numéro de suivi introuvable." }, 400)
+    if (!order?.order_code || !tracking || (!admin && order.order_status !== "expediee")) return reply({ error: "Commande ou numéro de suivi introuvable." }, 400)
     const url = `https://www.laposte.fr/outils/suivre-vos-envois?code=${encodeURIComponent(tracking)}`
     try {
       await sendEmail({

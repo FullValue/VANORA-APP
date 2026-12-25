@@ -2,6 +2,8 @@ import { demoMode } from "../commerce/demoMode"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { HomeCarousel } from "../HomeCarousel"
 import CercleAdmin from "./CercleAdmin"
+import { HistoryView, OrdersView, ScannerView } from "../seller/Seller"
+import { adminSetRole, adminStaff, type Role, type StaffMember } from "../backend/seller"
 import { supabase } from "../backend"
 import { FAMILIES, productsForTarget, targetIsEmpty, targetOptions, type ShopTarget } from "../commerce/shopTarget"
 import { Capacitor } from "@capacitor/core"
@@ -12,7 +14,6 @@ import createursData from "../data/createurs.json"
 import visuels from "../data/visuels.json"
 import { NotificationCenter, type CenterItem, type NotificationCategory } from "../notifications/NotificationCenter"
 import {
-  adminAddAdmin,
   adminAnswerFavor,
   adminInsertMany,
   adminAdjustGiftCard,
@@ -32,8 +33,6 @@ import {
   readNotifications,
   watchNotifications,
   type NotificationRow,
-  adminRemoveAdmin,
-  adminTeam,
   adminRemove,
   cardLive,
   useContent,
@@ -65,7 +64,6 @@ import {
   type MaisonOverride,
   type CreatorOverride,
   type ProductOverride,
-  type TeamMember,
   type Row,
   type Slot,
   type TableName,
@@ -388,6 +386,13 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
         type: "number",
         help: "Appliqué aux nouvelles commandes passées avec un compte : changer ce nombre ne modifie pas les points déjà gagnés. Une commande annulée ne rapporte rien.",
       },
+      {
+        key: "store_points_enabled",
+        label: "Points en boutique avec le scanner",
+        type: "bool",
+        help: "Un vendeur scanne la carte du client et saisit le montant payé. À laisser éteint si la caisse Shopify de la boutique enregistre déjà l’e-mail du client : l’achat compterait deux fois.",
+      },
+      { key: "store_purchase_max_euros", label: "Montant maximum par achat scanné, en euros", type: "number" },
       { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
     ],
   },
@@ -1490,7 +1495,7 @@ const orderStatusLabels: Record<OrderStatus, string> = {
 const euros = (cents: number) =>
   (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })
 
-function Orders() {
+function Orders({ onPrepare }: { onPrepare: () => void }) {
   const { rows, error, reload } = useRows<Checkout>("checkouts")
   const [open, setOpen] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -1504,13 +1509,8 @@ function Orders() {
     setSaveError(null)
     setShipped(null)
     setShippingId(order.id)
-    const status = order.order_status ?? "confirmee"
     try {
-      await adminSave("checkouts", {
-        id: order.id,
-        tracking_number: number,
-        ...(status === "confirmee" || status === "preparation" ? { order_status: "expediee" } : {}),
-      })
+      await adminSave("checkouts", { id: order.id, tracking_number: number })
       try {
         await invokeFunction("notify", { action: "shipped", checkoutId: order.id })
         setShipped(`Numéro envoyé à ${order.email}.`)
@@ -1542,7 +1542,8 @@ function Orders() {
   return (
     <>
       <p className="adm-intro">
-        Changez le statut d’une commande : le client reçoit aussitôt une notification dans l’app.
+        Le détail de chaque commande, les annulations et les numéros de suivi. Pour faire avancer une commande, ouvrez
+        « Préparation » : les articles s’y cochent un par un et le client est prévenu à chaque étape.
       </p>
       {error && <p className="adm-error">{error}</p>}
       {saveError && <p className="adm-error">{saveError}</p>}
@@ -1563,21 +1564,13 @@ function Orders() {
                     {address.firstName} {address.lastName} · {dateTime(order.created_at)}
                   </small>
                 </button>
-                <select
-                  aria-label={`Statut de la commande ${order.order_code}`}
-                  value={order.order_status ?? "confirmee"}
-                  onChange={(e) => void change(order, e.target.value as OrderStatus)}
-                >
-                  {Object.entries(orderStatusLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {shipping.pickup && value === "expediee"
-                        ? "Prête à retirer"
-                        : shipping.pickup && value === "livree"
-                          ? "Retirée"
-                          : label}
-                    </option>
-                  ))}
-                </select>
+                <em className={order.order_status === "annulee" ? "" : "is-on"}>
+                  {shipping.pickup && order.order_status === "expediee"
+                    ? "Prête à retirer"
+                    : shipping.pickup && order.order_status === "livree"
+                      ? "Retirée"
+                      : orderStatusLabels[order.order_status ?? "confirmee"]}
+                </em>
               </div>
               {order.refund_requested_at && (
                 <p className="adm-refund">
@@ -1632,7 +1625,26 @@ function Orders() {
                       {address.zip} {address.city}, {address.countryCode}
                     </p>
                   )}
-                  {!shipping.pickup && (
+                  {order.order_status !== "annulee" && (
+                    <div className="adm-actions">
+                      {order.order_status !== "livree" && (
+                        <button className="adm-primary" onClick={onPrepare}>
+                          Préparer
+                        </button>
+                      )}
+                      <button
+                        className="adm-secondary"
+                        onClick={() => {
+                          if (window.confirm(`Annuler la commande ${order.order_code} ? Le client est prévenu. Le remboursement se fait dans Stripe.`)) {
+                            void change(order, "annulee")
+                          }
+                        }}
+                      >
+                        Annuler la commande
+                      </button>
+                    </div>
+                  )}
+                  {!shipping.pickup && (order.order_status === "expediee" || order.order_status === "livree") && (
                     <form
                       className="adm-tracking"
                       onSubmit={(e) => {
@@ -1656,7 +1668,7 @@ function Orders() {
                           (tracking[order.id] ?? order.tracking_number) === order.tracking_number
                         }
                       >
-                        {shippingId === order.id ? "Envoi…" : order.tracking_number ? "Corriger" : "Expédier"}
+                        {shippingId === order.id ? "Envoi…" : order.tracking_number ? "Corriger" : "Envoyer"}
                       </button>
                     </form>
                   )}
@@ -2012,13 +2024,6 @@ function LoyaltyMembers() {
       setError("Le scan n’a pas abouti. Saisissez le numéro de membre.")
     }
   }
-  // Arrivée par le raccourci de l'accueil : l'appareil photo s'ouvre tout de suite
-  useEffect(() => {
-    if (!adminEntry.scan) return
-    adminEntry.scan = false
-    if (Capacitor.isNativePlatform()) void scan()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   const setStatus = async (id: string, status: "utilisee" | "annulee") => {
     setError(null)
     try {
@@ -2937,7 +2942,85 @@ function CustomerMessage({ customer }: { customer: AdminCustomer }) {
   )
 }
 
+// « Accès » : client, vendeur ou administrateur. Le serveur vérifie que la demande vient d'un administrateur.
+const roleLabels: Record<Role, string> = { client: "Client", vendeur: "Vendeur", admin: "Administrateur" }
+function useStaff() {
+  const [staff, setStaff] = useState<StaffMember[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const reload = useCallback(async () => {
+    try {
+      setStaff(await adminStaff())
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lecture impossible.")
+    }
+  }, [])
+  useEffect(() => {
+    void reload()
+  }, [reload])
+  return { staff, error, reload }
+}
+
+function AccessChoice({
+  userId,
+  name,
+  role,
+  isMe,
+  onChanged,
+}: {
+  userId: string
+  name: string
+  role: Role
+  isMe: boolean
+  onChanged: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <label className="adm-field">
+      <span>Accès</span>
+      <select
+        value={role}
+        disabled={busy || isMe}
+        onChange={async (e) => {
+          const next = e.target.value as Role
+          const ask =
+            next === "admin"
+              ? `Donner à ${name} tous les droits d’administration : clients, prix, réglages et accès ?`
+              : role === "admin"
+                ? `Retirer à ${name} les droits d’administration ?`
+                : null
+          if (ask && !window.confirm(ask)) return
+          setBusy(true)
+          setError(null)
+          try {
+            await adminSetRole(userId, next)
+            await onChanged()
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Le changement a échoué.")
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {(Object.keys(roleLabels) as Role[]).map((r) => (
+          <option key={r} value={r}>
+            {roleLabels[r]}
+          </option>
+        ))}
+      </select>
+      <small>
+        {isMe
+          ? "Vous ne pouvez pas changer votre propre accès."
+          : "Un vendeur prépare les commandes, scanne les cartes et consulte le stock. Rien d’autre."}
+      </small>
+      {error && <p className="adm-error">{error}</p>}
+    </label>
+  )
+}
+
 function Customers({ onLoyalty }: { onLoyalty: () => void }) {
+  const team = useStaff()
   const [query, setQuery] = useState("")
   const [rows, setRows] = useState<AdminCustomer[] | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -2991,11 +3074,24 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
                   {c.orders} commande{c.orders > 1 ? "s" : ""} · {euros(c.spent_cents)} · {c.points} points
                 </small>
               </button>
-              {c.is_vip ? <em className="is-on">VIP</em> : c.is_admin && <em className="is-on">Équipe</em>}
+              {team.staff?.some((m) => m.user_id === c.user_id) ? (
+                <em className="is-on">{roleLabels[team.staff.find((m) => m.user_id === c.user_id)!.role]}</em>
+              ) : (
+                c.is_vip && <em className="is-on">VIP</em>
+              )}
             </div>
             {open === c.user_id && (
               <div className="adm-order-detail">
                 <p>Numéro de membre : {c.member_code}</p>
+                {team.staff && (
+                  <AccessChoice
+                    userId={c.user_id}
+                    name={[c.first_name, c.last_name].filter(Boolean).join(" ") || c.email}
+                    role={team.staff.find((m) => m.user_id === c.user_id)?.role ?? "client"}
+                    isMe={Boolean(team.staff.find((m) => m.user_id === c.user_id)?.is_me)}
+                    onChanged={team.reload}
+                  />
+                )}
                 <p>
                   Cercle VIP :{" "}
                   <b>
@@ -3040,75 +3136,30 @@ function Customers({ onLoyalty }: { onLoyalty: () => void }) {
   )
 }
 
-function Team() {
-  const [rows, setRows] = useState<TeamMember[] | null>(null)
-  const [email, setEmail] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const reload = useCallback(async () => {
-    try {
-      setRows(await adminTeam())
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Lecture impossible.")
-    }
-  }, [])
-  useEffect(() => {
-    void reload()
-  }, [reload])
+function Team({ onCustomers }: { onCustomers: () => void }) {
+  const { staff, error, reload } = useStaff()
   return (
     <>
       <p className="adm-intro">
-        La personne crée d’abord son compte dans l’app, puis vous l’ajoutez ici avec son e-mail. L’accès
-        « Administration » apparaît alors dans son onglet Mon compte.
+        La personne crée d’abord son compte dans l’app. Ouvrez ensuite sa fiche dans « Clients » et choisissez son accès :
+        vendeur ou administrateur.
       </p>
       {error && <p className="adm-error">{error}</p>}
-      <form
-        className="adm-panel adm-form"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          setError(null)
-          try {
-            await adminAddAdmin(email)
-            setEmail("")
-            await reload()
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "L’ajout a échoué.")
-          }
-        }}
-      >
-        <label className="adm-field">
-          <span>E-mail du compte à ajouter</span>
-          <input type="email" required autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <div className="adm-actions">
-          <button className="adm-primary">Ajouter à l’équipe</button>
-        </div>
-      </form>
-      <div className="adm-panel adm-list">
-        {rows?.map((m) => (
-          <div key={m.user_id} className="adm-row">
-            <span>
-              <b>{m.email}</b>
-              <small>{m.is_me ? "Vous" : `Depuis le ${dateTime(m.created_at)}`}</small>
-            </span>
-            {!m.is_me && (
-              <div className="adm-actions">
-                <button
-                  className="adm-secondary"
-                  onClick={async () => {
-                    if (!window.confirm(`Retirer ${m.email} de l’équipe ?`)) return
-                    try {
-                      await adminRemoveAdmin(m.user_id)
-                      await reload()
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : "Le retrait a échoué.")
-                    }
-                  }}
-                >
-                  Retirer
-                </button>
-              </div>
-            )}
+      <div className="adm-actions">
+        <button className="adm-primary" onClick={onCustomers}>
+          Choisir une personne
+        </button>
+      </div>
+      <div className="adm-panel adm-form">
+        {!staff && !error && <p className="adm-empty">Chargement…</p>}
+        {staff?.map((m) => (
+          <div key={m.user_id}>
+            <p>
+              <b>{m.name ?? m.email}</b>
+              {m.name && ` · ${m.email}`}
+              {m.is_me && " · vous"}
+            </p>
+            <AccessChoice userId={m.user_id} name={m.name ?? m.email} role={m.role} isMe={m.is_me} onChanged={reload} />
           </div>
         ))}
       </div>
@@ -3342,7 +3393,7 @@ function TeamNotifications({
 }
 
 const menu: { title: string; tabs: string[] }[] = [
-  { title: "Ventes", tabs: ["Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Le Cercle V2", "Récompenses"] },
+  { title: "Ventes", tabs: ["Préparation", "Scanner", "Historique", "Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Le Cercle V2", "Récompenses"] },
   { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Créateurs", "Shopify"] },
   { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
   { title: "Contenus", tabs: ["Carrousel d’accueil", "L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
@@ -3352,12 +3403,16 @@ const menu: { title: string; tabs: string[] }[] = [
   },
 ]
 
-// Raccourci « Scanner une carte » de l'accueil : ouvre directement la fidélité clients et l'appareil photo
+// Raccourci « Scanner une carte » de l'accueil : ouvre directement le scanner et l'appareil photo
 export const adminEntry = { scan: false }
 
 export default function Admin({ onExit }: { onExit: () => void }) {
   const [session, setSession] = useState<AdminSession | undefined>(undefined)
-  const [tab, setTab] = useState<string | null>(adminEntry.scan ? "Fidélité clients" : null)
+  const [tab, setTab] = useState<string | null>(adminEntry.scan ? "Scanner" : null)
+  const scanNow = useRef(adminEntry.scan)
+  useEffect(() => {
+    adminEntry.scan = false
+  }, [])
   const notifications = useTeamNotifications()
   const unreadTeam = notifications.rows.filter((n) => !n.read_at).length
   useEffect(() => {
@@ -3458,7 +3513,10 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Demandes de faveur" && <Favors open={setTab} />}
         {tab === "Films et visuels" && <Visuals />}
         {tab === "Alertes sorties" && <Alerts />}
-        {tab === "Commandes" && <Orders />}
+        {tab === "Préparation" && <OrdersView />}
+        {tab === "Scanner" && <ScannerView autoStart={scanNow.current} />}
+        {tab === "Historique" && <HistoryView />}
+        {tab === "Commandes" && <Orders onPrepare={() => setTab("Préparation")} />}
         {tab === "Fidélité clients" && <LoyaltyMembers />}
         {tab === "Le Cercle V2" && <CercleAdmin />}
         {tab === "Cartes cadeaux" && <GiftCards />}
@@ -3466,7 +3524,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Produits" && <Products />}
         {tab === "Maisons" && <Maisons />}
         {tab === "Créateurs" && <Creators />}
-        {tab === "Équipe" && <Team />}
+        {tab === "Équipe" && <Team onCustomers={() => setTab("Clients")} />}
         {tab === "Shopify" && <ShopifyLinks />}
         {tab && settingsGroups[tab] && <SettingsPanel key={tab} group={tab} />}
         {tab && sections[tab] && <Collection key={tab} section={sections[tab]} />}

@@ -156,7 +156,7 @@ async function variantIds(lines: Line[]) {
     // et comme l'app l'affiche (src/commerce/mergeCatalogue.ts). Les promotions de l'admin Vanora
     // (product_promotions) s'appliquent ensuite sur ce prix.
     const unitPrice = Number(match.price?.amount ?? 0)
-    return { merchandiseId: match.id as string, quantity: line.quantity, title: product.title as string, unitPrice }
+    return { merchandiseId: match.id as string, quantity: line.quantity, title: product.title as string, variant: match.title as string, unitPrice }
   })
 }
 

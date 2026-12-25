@@ -52,7 +52,11 @@ type ShopifyOrder = {
     discount_allocations?: { amount: string; discount_application_index: number }[]
   }[]
   shipping_lines?: { title: string; price: string }[]
-  shipping_address?: { first_name?: string; last_name?: string; zip?: string; city?: string } | null
+  shipping_address?: {
+    first_name?: string; last_name?: string; address1?: string | null; address2?: string | null
+    zip?: string; city?: string; country_code?: string; phone?: string | null
+  } | null
+  phone?: string | null
   billing_address?: { first_name?: string; last_name?: string } | null
   fulfillment_status?: string | null
   fulfillments?: {
@@ -72,10 +76,17 @@ function statusOf(order: ShopifyOrder): Status {
   if (order.cancelled_at) return "annulee"
   const shipments = order.fulfillments ?? []
   if (shipments.some((f) => f.shipment_status === "delivered")) return "livree"
+  // Vente à la caisse : le client repart avec ses articles
+  if (order.source_name === "pos" && order.fulfillment_status === "fulfilled") return "livree"
   if (order.fulfillment_status === "fulfilled" || shipments.some((f) => f.status === "success")) return "expediee"
   if (order.fulfillment_status === "partial") return "preparation"
   return "confirmee"
 }
+
+// Shopify ne connaît pas la préparation faite dans l'app : une simple mise à jour de la commande chez lui
+// ne doit jamais la faire reculer (« En préparation » redevenait « Confirmée »)
+const ORDER: Status[] = ["confirmee", "preparation", "expediee", "livree", "annulee"]
+const movesForward = (from: Status | null, to: Status) => ORDER.indexOf(to) > ORDER.indexOf(from ?? "confirmee")
 
 const cents = (amount: string | number | null | undefined) => Math.round(Number(amount ?? 0) * 100)
 const PAID = ["paid", "partially_refunded", "refunded"]
@@ -189,6 +200,9 @@ Deno.serve(async (req) => {
   const amountCents = Math.round(Number(order.total_price) * 100)
   if (!email || !(amountCents > 0)) return await done("ignorée")
 
+  // Une commande se prépare une fois payée : Shopify rappelle cette fonction quand le paiement arrive
+  const paid = PAID.includes(order.financial_status ?? "paid")
+
   const attribute = (name: string) => order.note_attributes?.find((a) => a.name === name)?.value ?? null
   const userId = attribute("_vanora_user")
   const shipping = order.shipping_lines?.[0]
@@ -198,10 +212,22 @@ Deno.serve(async (req) => {
   const payload = {
     source: "shopify",
     fromApp: attribute("_vanora_app") === "1",
-    address: { email, firstName: person.first_name ?? "", lastName: person.last_name ?? "", zip: order.shipping_address?.zip, city: order.shipping_address?.city },
+    ...(order.source_name === "pos" ? { channel: "caisse" } : {}),
+    address: {
+      email,
+      firstName: person.first_name ?? "",
+      lastName: person.last_name ?? "",
+      address1: order.shipping_address?.address1 ?? "",
+      address2: order.shipping_address?.address2 ?? "",
+      zip: order.shipping_address?.zip,
+      city: order.shipping_address?.city,
+      countryCode: order.shipping_address?.country_code,
+      phone: order.shipping_address?.phone ?? order.phone ?? "",
+    },
     lines: order.line_items.map((l) => ({
       title: l.variant_title ? `${l.title} – ${l.variant_title}` : l.title,
       quantity: l.quantity,
+      ...(l.variant_id ? { merchandiseId: `gid://shopify/ProductVariant/${l.variant_id}` } : {}),
     })),
     shipping: {
       title: shipping?.title ?? "Livraison",
@@ -219,6 +245,7 @@ Deno.serve(async (req) => {
   if (readError) return new Response("base indisponible", { status: 500 })
 
   if (!existing) {
+    if (!paid) return await done("en attente de paiement")
     // En deux temps, comme une commande payée dans l'app : l'attribution du numéro déclenche
     // les points de fidélité et la notification « Commande confirmée »
     const { data: created, error: insertError } = await db
@@ -245,7 +272,7 @@ Deno.serve(async (req) => {
   const history = (existing.status_history ?? []) as { status: Status; at: string }[]
   const update: Record<string, unknown> = { payload, tracking_number: tracking }
   if (!existing.user_id && userId) update.user_id = userId
-  if (existing.order_status !== status) {
+  if (movesForward(existing.order_status as Status | null, status)) {
     update.order_status = status
     update.status_history = [...history, { status, at: now }]
   }

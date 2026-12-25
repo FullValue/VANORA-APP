@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from "react"
 
-type Screen = "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery" | "event" | "tickets" | "createurs" | "createur"
+type Screen = "seller" | "onboarding" | "home" | "shop" | "product" | "article" | "contact" | "favorites" | "auth" | "profile" | "bookings" | "payment" | "paid" | "cart" | "orders" | "order" | "experiences" | "booking" | "booking-confirmed" | "journal" | "launch" | "account" | "loyalty" | "vip" | "gift" | "ai" | "notifications" | "preferences" | "admin" | "discovery" | "event" | "tickets" | "createurs" | "createur"
 
 type IconName = "home" | "bag" | "spark" | "journal" | "user" | "search" | "bell" | "arrow" | "back" | "heart" | "plus" | "minus" | "calendar" | "check" | "close" | "filter" | "gift" | "star" | "clock" | "map" | "chevron" | "scan" | "settings" | "share" | "flacon" | "medal" | "phone" | "mail" | "video" | "ticket" | "store" | "help" | "shield" | "box"
 
@@ -37,6 +37,8 @@ import {
 import qrcode from "qrcode-generator"
 import { addLoyaltyCardToWallet, walletKind } from "./commerce/wallet"
 import Admin, { adminEntry } from "./admin/Admin"
+import Seller, { sellerEntry } from "./seller/Seller"
+import { dismissTeamLive, readTeamInbox, removeTeamNotification, startTeam, useTeam } from "./seller/team"
 import {
   NotificationCenter,
   NotificationToast,
@@ -1940,6 +1942,7 @@ function Home({
   const promotedAll = catalogue.products.filter((p) => p.available && p.price > 0 && discountOf(p))
   const families = useMemo(() => familyShelf(), [])
   const isAdmin = useIsAdmin()
+  const { role } = useTeam()
   const { cercle } = useCercle()
   const promoCount = promotedAll.length
   const promoted = promotedAll.slice(0, 12).map(toCard)
@@ -1953,13 +1956,18 @@ function Home({
               <img src="/vanora/logo-wordmark.png" alt="VANORA" />
             </button>
             <div className="home-top-actions">
-              {isAdmin && (
+              {(isAdmin || role === "vendeur") && (
                 <IconButton
                   icon="scan"
-                  label="Scanner une carte de fidélité"
+                  label="Scanner une carte"
                   onClick={() => {
-                    adminEntry.scan = true
-                    go("admin")
+                    if (isAdmin) {
+                      adminEntry.scan = true
+                      go("admin")
+                    } else {
+                      Object.assign(sellerEntry, { tab: "scan", scan: true })
+                      go("seller")
+                    }
                   }}
                 />
               )}
@@ -6195,6 +6203,8 @@ function Account({
   const signedIn = ordersState.status === "ready"
   // L'accès administrateur n'apparaît que pour un compte de l'équipe réellement connecté
   const isAdmin = useIsAdmin()
+  const team = useTeam()
+  const toPrepare = team.inbox.filter((n) => !n.read_at).length
   const { cercle } = useCercle()
   const displayName =
     [ordersState.customer?.firstName, ordersState.customer?.lastName].filter(Boolean).join(" ") || null
@@ -6373,6 +6383,15 @@ function Account({
           ))}
         </div>
 
+        {team.role === "vendeur" &&
+          lines([
+            {
+              icon: "store",
+              label: "Espace vendeur",
+              note: toPrepare > 0 ? `${toPrepare} nouvelle${toPrepare > 1 ? "s" : ""}` : undefined,
+              screen: "seller",
+            },
+          ])}
         {lines(universe)}
         {lines(settings)}
 
@@ -7418,12 +7437,17 @@ function GiftCardTicket({ card }: { card: GiftCardRow }) {
         {card.origin === "recompense" ? "Avoir membre" : "Carte cadeau"}
         {card.recipient_name && ` · pour ${card.recipient_name}`}
       </span>
+      {usable && <QrCode value={card.code} />}
       <b className="gift-ticket-code">{code}</b>
       <p>
         Solde : <strong>{euro(card.balance_cents / 100)}</strong> sur {euro(card.initial_cents / 100)}
         {card.expires_at && ` · valable jusqu’au ${orderDate(card.expires_at)}`}
       </p>
-      {!usable && <p className="checkout-error">Cette carte n’est plus utilisable.</p>}
+      {usable ? (
+        <p>À saisir au paiement, ou à présenter en boutique.</p>
+      ) : (
+        <p className="checkout-error">Cette carte n’est plus utilisable.</p>
+      )}
       <div className="gift-ticket-actions">
         <button
           className="inline-link"
@@ -7947,10 +7971,11 @@ type FeedItem = CenterItem & { target: string | null; stored: boolean }
 
 function useFeed() {
   const { notifications, inbox } = useOrders()
+  const team = useTeam()
   const { announcements } = useContent()
   const lastRead = notificationsLastRead()
   const items: FeedItem[] = [
-    ...inbox.map((n) => ({
+    ...[...inbox, ...team.inbox].map((n) => ({
       id: n.id,
       category: n.category as NotificationCategory,
       title: n.title,
@@ -7998,7 +8023,11 @@ function openNotificationTarget(
 ) {
   if (target?.startsWith("order:")) openOrder(target.slice(6))
   else if (target?.startsWith("product:")) openProduct(target.slice(8))
-  else if (target?.startsWith("screen:")) go(target.slice(7) as Screen)
+  else if (target?.startsWith("vendeur:")) {
+    Object.assign(sellerEntry, { tab: "orders", order: target.slice(8) })
+    window.dispatchEvent(new CustomEvent("vanora:seller-order", { detail: target.slice(8) }))
+    go("seller")
+  } else if (target?.startsWith("screen:")) go(target.slice(7) as Screen)
 }
 
 function Notifications({
@@ -8011,6 +8040,7 @@ function Notifications({
   openProduct: OpenProduct
 }) {
   const { items } = useFeed()
+  const { role } = useTeam()
   const { customer } = useOrders()
   return (
     <>
@@ -8030,7 +8060,7 @@ function Notifications({
           onOpen={(item) => {
             const feed = item as FeedItem
             if (feed.stored) {
-              if (!feed.read) void readInbox([feed.id])
+              if (!feed.read) void (feed.target?.startsWith("vendeur:") ? readTeamInbox : readInbox)([feed.id])
             } else {
               markNotificationsRead()
             }
@@ -8039,8 +8069,11 @@ function Notifications({
           onReadAll={() => {
             markNotificationsRead()
             if (customer) void readInbox(null)
+            if (role === "vendeur") void readTeamInbox(null)
           }}
-          onRemove={(item) => void removeFromInbox(item.id)}
+          onRemove={(item) =>
+            void ((item as FeedItem).target?.startsWith("vendeur:") ? removeTeamNotification : removeFromInbox)(item.id)
+          }
           footer={
             !customer && (
               <div className="nc-signin">
@@ -8873,7 +8906,7 @@ type NavState = {
 // Onglets de la barre du bas : y aller remet le fil d'Ariane à zéro
 const ROOT_SCREENS: Screen[] = ["home", "shop", "journal", "account"]
 // Écrans de fin de parcours : on n'y revient pas avec « retour »
-const END_SCREENS: Screen[] = ["paid", "booking-confirmed", "admin", "onboarding"]
+const END_SCREENS: Screen[] = ["paid", "booking-confirmed", "admin", "seller", "onboarding"]
 
 // Les carrousels avancent tout doucement tant qu'on ne les touche pas ; un toucher rend la main pour 6 s
 function useAutoCarousels() {
@@ -9032,7 +9065,17 @@ function App() {
           ? "onboarding"
           : "home",
   )
-  const { passwordRecovery, liveNotification } = useOrders()
+  const { passwordRecovery, liveNotification, customer: account } = useOrders()
+  const accountEmail = account?.email ?? null
+  useEffect(() => {
+    void startTeam(accountEmail)
+  }, [accountEmail])
+  const { live: newOrder } = useTeam()
+  useEffect(() => {
+    if (!newOrder) return
+    const timer = window.setTimeout(dismissTeamLive, 8000)
+    return () => clearTimeout(timer)
+  }, [newOrder])
   // Le préloader (index.html) attend la première image de l'app avant de se retirer
   useEffect(() => {
     window.dispatchEvent(new Event("vanora:ready"))
@@ -9159,6 +9202,8 @@ function App() {
       setSearchOpen(false)
       return
     }
+    // Une fiche ouverte dans l'espace vendeur se ferme avant de quitter l'espace
+    if (!window.dispatchEvent(new Event("vanora:back", { cancelable: true }))) return
     if (navRef.current.screen === "home" && trail.current.length === 0) {
       void NativeApp.exitApp()
       return
@@ -9172,7 +9217,7 @@ function App() {
       startOffscreenPause(),
       startEdgeBack(
         () =>
-          !["home", "payment", "onboarding", "admin"].includes(navRef.current.screen) &&
+          !["home", "payment", "onboarding", "admin", "seller"].includes(navRef.current.screen) &&
           (trail.current.length > 0 || !ROOT_SCREENS.includes(navRef.current.screen)) &&
           !document.querySelector(".lightbox, .search-layer, .sheet-backdrop, .cc-sheet"),
         () => hardwareBack.current(),
@@ -9267,6 +9312,7 @@ function App() {
     profile: <Profile go={go} />,
     bookings: <Reservations go={go} />,
     favorites: <Favorites go={go} openProduct={openProduct} />,
+    seller: <Seller onExit={() => go("account")} />,
     admin: (
       <Admin
         onExit={() => {
@@ -9278,12 +9324,12 @@ function App() {
   }
   // La barre du bas reste sur toutes les pages, sauf l'accueil de premier lancement, l'administration
   // et le paiement sécurisé, qui garde tout l'écran jusqu'à la fin
-  const noNav: Screen[] = ["onboarding", "payment", "admin"]
+  const noNav: Screen[] = ["onboarding", "payment", "admin", "seller"]
   return (
     <SearchContext.Provider value={() => setSearchOpen(true)}>
       <NavContext.Provider value={goBack}>
       <CreateurContext.Provider value={openCreateur}>
-      <div className={screen === "admin" ? "app admin-mode" : noNav.includes(screen) ? "app" : "app has-nav"}>
+      <div className={screen === "admin" ? "app admin-mode" : screen === "seller" ? "app seller-mode" : noNav.includes(screen) ? "app" : "app has-nav"}>
         <StoneFilters />
         {passwordRecovery ? (
           <>
@@ -9303,7 +9349,21 @@ function App() {
             Démonstration · <u>Quitter</u>
           </button>
         )}
-        {liveNotification && screen !== "admin" && screen !== "notifications" && (
+        {newOrder && (
+          <NotificationToast
+            key={newOrder.id}
+            category="commande"
+            title={newOrder.title}
+            body={newOrder.body}
+            onClose={dismissTeamLive}
+            onOpen={() => {
+              dismissTeamLive()
+              void readTeamInbox([newOrder.id])
+              openNotificationTarget(newOrder.target, go, openOrder, openProduct)
+            }}
+          />
+        )}
+        {!newOrder && liveNotification && screen !== "admin" && screen !== "notifications" && (
           <NotificationToast
             category={liveNotification.category}
             title={liveNotification.title}

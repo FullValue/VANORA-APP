@@ -145,6 +145,8 @@ export type Settings = {
   vip_benefits: string | null
   loyalty_enabled?: boolean
   loyalty_points_per_euro?: number | null
+  store_points_enabled?: boolean
+  store_purchase_max_euros?: number | null
   wallet_enabled?: boolean
   wallet_background?: string | null
   wallet_foreground?: string | null
@@ -1129,7 +1131,7 @@ export async function requestFavor(message: string, products: { handle: string; 
 // --- Notifications : un fil par client, un fil partagé par l'équipe
 export type NotificationRow = {
   id: string
-  audience: "client" | "admin"
+  audience: "client" | "admin" | "vendeur"
   user_id: string | null
   category: "commande" | "remboursement" | "reservation" | "fidelite" | "carte_cadeau" | "sortie" | "message" | "promotion" | "faveur" | "vip"
   title: string
