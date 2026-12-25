@@ -149,6 +149,8 @@ async function toCercle(order: ShopifyOrder) {
       })),
     },
   })
+  // Le Cercle V2 (032) n'est pas encore installé : la commande est enregistrée quand même
+  if (error?.code === "PGRST202") return
   if (error) throw new Error(error.message)
   await syncMemberCodes(db, userId).catch((e) => console.error("codes du Cercle", e))
 }
