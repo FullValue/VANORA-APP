@@ -5,7 +5,10 @@ import { useCatalogueVersion, type CatalogueProduct } from "../commerce/liveCata
 import type { OrderStatus } from "../backend"
 import {
   LostReply,
+  publicPointsRule,
   sellerAdvance,
+  sellerBenefitPurchase,
+  sellerBenefits,
   sellerCheckLine,
   sellerGiftDebit,
   sellerHistory,
@@ -15,6 +18,8 @@ import {
   sellerSendTracking,
   sellerStepBack,
   sellerStock,
+  type Benefits,
+  type BenefitUse,
   type HistoryRow,
   type Purchase,
   type Scanned,
@@ -696,8 +701,43 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
   const [error, setError] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
   const working = useRef(false)
+  const [benefits, setBenefits] = useState<Benefits | null>(null)
+  const [use, setUse] = useState<BenefitUse | null>(null)
+  const [noPromo, setNoPromo] = useState(false)
+  const [onPromo, setOnPromo] = useState(false)
+  useEffect(() => {
+    if (!card.enabled || card.mine) return
+    let current = true
+    // Sans réponse, l'achat reste possible sans avantage
+    void sellerBenefits(code).then((b) => current && setBenefits(b), () => undefined)
+    void publicPointsRule().then((on) => current && setOnPromo(on === true), () => undefined)
+    return () => {
+      current = false
+    }
+  }, [card.enabled, card.mine, code])
   const cents = toCents(text)
   const over = cents > card.max_cents
+  const choices = benefits?.open
+    ? [
+        ...(benefits.vouchers ?? []).map((v) => ({
+          use: { kind: "bon", id: v.id } as BenefitUse,
+          label: `Bon de ${euros(v.value_cents)}`,
+          until: v.expires_at,
+          saving: Math.min(v.value_cents, cents),
+          short: cents < (benefits.min_cents ?? 0),
+        })),
+        ...(benefits.birthday
+          ? [{
+              use: { kind: "anniversaire", id: benefits.birthday.id } as BenefitUse,
+              label: `Anniversaire −${benefits.birthday.rate} %`,
+              until: benefits.birthday.expires_at,
+              saving: Math.round((cents * benefits.birthday.rate) / 100),
+              short: false,
+            }]
+          : []),
+      ]
+    : []
+  const chosen = choices.find((c) => c.use.id === use?.id)
   const name = `${card.first_name}${card.initial ? ` ${card.initial}.` : ""}`
   const add = async () => {
     if (!pending || working.current) return
@@ -705,7 +745,7 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
     setBusy(true)
     setError(null)
     try {
-      setDone(await sellerPurchase(pending.key, code, pending.cents))
+      setDone(chosen ? await sellerBenefitPurchase(pending.key, code, pending.cents, chosen.use) : await sellerPurchase(pending.key, code, pending.cents))
       void vibrate()
     } catch (e) {
       if (e instanceof LostReply || !(e instanceof Error) || e.name === "AbortError") setLost(true)
@@ -725,7 +765,10 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
       </button>
       <p className="sl-kind">Carte membre</p>
       <p className="sl-big">{name}</p>
-      <p className="sl-sub">{plural(points, "point")}</p>
+      <p className="sl-sub">
+        {plural(points, "point")}
+        {benefits?.tier && ` · ${{ bronze: "Bronze", silver: "Silver", vip: "VIP" }[benefits.tier]}`}
+      </p>
       {!done && card.last && (
         <p className="sl-last">
           Dernier achat en boutique : {euros(card.last.amount_cents)} le {stamp(card.last.at)}
@@ -739,7 +782,8 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
               {done.pending ? `${plural(done.points, "point")} à venir` : `+${plural(done.points, "point")}`}
             </b>
             <p>
-              Achat de {euros(done.amount_cents)} enregistré.
+              Achat de {euros(done.amount_cents)} enregistré
+              {done.saving_cents ? `, avantage de ${euros(done.saving_cents)} déduit` : ""}.
               {done.pending && " Les points seront ajoutés après le délai de retour."} Le client est prévenu.
             </p>
           </div>
@@ -757,10 +801,25 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
         </div>
       ) : pending ? (
         <div className="sl-confirm">
-          <b>Enregistrer {euros(pending.cents)} ?</b>
-          <p>Montant payé en boutique par {name}</p>
-          <button type="button" className="sl-main" disabled={busy} onClick={() => void add()}>
-            {busy ? "Enregistrement…" : "Confirmer l’achat"}
+          {chosen ? (
+            <>
+              <b>À encaisser : {euros(pending.cents - chosen.saving)}</b>
+              <p>
+                {euros(pending.cents)} − {euros(chosen.saving)} ({chosen.label.toLowerCase()}) pour {name}
+              </p>
+              <label className="sl-check">
+                <input type="checkbox" checked={noPromo} disabled={busy} onChange={(e) => setNoPromo(e.target.checked)} />
+                <span>{onPromo ? "Aucune autre offre en cours ni carte cadeau dans cet achat" : "Aucun article en promotion ni carte cadeau dans cet achat"}</span>
+              </label>
+            </>
+          ) : (
+            <>
+              <b>Enregistrer {euros(pending.cents)} ?</b>
+              <p>Montant payé en boutique par {name}</p>
+            </>
+          )}
+          <button type="button" className="sl-main" disabled={busy || Boolean(chosen && !noPromo)} onClick={() => void add()}>
+            {busy ? "Enregistrement…" : chosen ? "Utiliser l’avantage et enregistrer" : "Confirmer l’achat"}
           </button>
           <button type="button" className="sl-undo" disabled={busy} onClick={() => setPending(null)}>
             Modifier le montant
@@ -771,13 +830,37 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
           onSubmit={(e: FormEvent) => {
             e.preventDefault()
             setError(null)
-            if (cents > 0 && !over) setPending({ key: crypto.randomUUID(), cents })
+            setNoPromo(false)
+            if (cents > 0 && !over && !chosen?.short) setPending({ key: crypto.randomUUID(), cents })
           }}
         >
-          <Amount label="Montant payé en boutique" value={text} onChange={setText} />
+          <Amount label={benefits?.open ? (onPromo ? "Montant des articles" : "Articles au prix hors promotion") : "Montant payé en boutique"} value={text} onChange={setText} />
+          {benefits?.open && <p className="sl-last">{onPromo ? "Au prix affiché, promotions comprises, sans les cartes cadeaux. Avant tout avantage." : "Sans les articles en promotion ni les cartes cadeaux, avant tout avantage."}</p>}
           {over && <p className="sl-hint">Maximum {euros(card.max_cents)} par achat.</p>}
-          <button className="sl-main" disabled={cents <= 0 || over}>
-            Ajouter les points
+          {choices.length > 0 && (
+            <fieldset className="sl-benefits">
+              <legend>Avantage du client, un seul par achat</legend>
+              <label>
+                <input type="radio" name="avantage" checked={!chosen} onChange={() => setUse(null)} />
+                <span>Sans avantage</span>
+              </label>
+              {choices.map((c) => (
+                <label key={c.use.id}>
+                  <input type="radio" name="avantage" checked={chosen?.use.id === c.use.id} onChange={() => setUse(c.use)} />
+                  <span>
+                    {c.label}
+                    <small>
+                      Jusqu’au {new Date(c.until).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}
+                      {c.use.kind === "bon" && ` · dès ${euros(benefits?.min_cents ?? 0)}`}
+                    </small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {chosen?.short && cents > 0 && <p className="sl-hint">Ce bon s’utilise dès {euros(benefits?.min_cents ?? 0)} d’achat.</p>}
+          <button className="sl-main" disabled={cents <= 0 || over || Boolean(chosen?.short)}>
+            {chosen ? "Voir le montant à encaisser" : "Ajouter les points"}
           </button>
         </form>
       )}

@@ -31,7 +31,8 @@ const promoUnitPrice = (price: number, percent: number) => Math.round(price * (1
 function applyPromotions() {
   const now = Date.now()
   for (const product of productByHandle.values()) {
-    const promo = promotions.find(
+    // Paiement sur la page Shopify : c'est Shopify qui fixe le prix. Une réduction ajoutée ici s'afficherait sans être appliquée.
+    const promo = shopifyConfigured ? undefined : promotions.find(
       (p) =>
         p.handle === product.handle &&
         p.active &&

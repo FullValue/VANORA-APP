@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { adminFindMember, invokeFunction, supabase } from "../backend"
 import { CercleSpace } from "../Cercle"
 import type { Cercle, Tier } from "../commerce/cercle"
+import { productByHandle, useCatalogueVersion } from "../commerce/liveCatalogue"
 
 const db = () => {
   if (!supabase) throw new Error("Base de données indisponible.")
@@ -133,6 +134,9 @@ function RulesPanel() {
             patch[k] = t === "cents" ? Math.round(n * 100) : Math.round(n)
           }
           patch.rules_version = String(rules.rules_version ?? "V2.0")
+          if ("public_points" in rules) patch.public_points = Boolean(rules.public_points)
+          // Colonne ajoutée par 034 : absente d'une base plus ancienne, on n'y touche pas
+          if ("eligible_collection" in rules) patch.eligible_collection = String(rules.eligible_collection ?? "").trim() || null
           void save(patch)
         }}
       >
@@ -142,6 +146,31 @@ function RulesPanel() {
             <input inputMode="decimal" value={draft[k] ?? ""} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
           </label>
         ))}
+        {"eligible_collection" in rules && (
+          <label className="adm-field">
+            <span>Collection des produits éligibles aux bons et à l’anniversaire</span>
+            <input
+              value={String(rules.eligible_collection ?? "")}
+              placeholder="eligible-cercle"
+              autoCapitalize="none"
+              onChange={(e) => setRules({ ...rules, eligible_collection: e.target.value })}
+            />
+            <small>
+              Fin de l’adresse de la collection dans Shopify, sans les articles en promotion. Vide : toute la boutique.
+              S’applique aux bons créés ensuite.
+            </small>
+          </label>
+        )}
+        {"public_points" in rules && (
+          <label className="adm-check">
+            <input
+              type="checkbox"
+              checked={Boolean(rules.public_points)}
+              onChange={(e) => setRules({ ...rules, public_points: e.target.checked })}
+            />
+            Les articles en promotion rapportent aussi des points, sur le prix payé
+          </label>
+        )}
         <label className="adm-field">
           <span>Version des règles</span>
           <input value={String(rules.rules_version ?? "")} onChange={(e) => setRules({ ...rules, rules_version: e.target.value })} />
@@ -333,7 +362,7 @@ function VipOffersPanel() {
   const { rows, error, refresh } = useTable<Offer>("cercle_vip_offers")
   const [ok, setOk] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const blank = { title: "", kind: "permanente", rate: "10", house: "", variants: "", starts_at: "", ends_at: "", quota: "", stock: "", justification: "" }
+  const blank = { title: "", kind: "permanente", rate: "10", house: "", variants: [] as string[], starts_at: "", ends_at: "", quota: "", stock: "", justification: "" }
   const [f, setF] = useState(blank)
   const move = async (o: Offer, state: string) => {
     setErr(null)
@@ -391,6 +420,7 @@ function VipOffersPanel() {
         onSubmit={async (e) => {
           e.preventDefault()
           setErr(null)
+          if (f.variants.length === 0) return setErr("Choisissez au moins un article.")
           const { error } = await db()
             .from("cercle_vip_offers")
             .insert({
@@ -398,10 +428,7 @@ function VipOffersPanel() {
               kind: f.kind,
               rate: Number(f.rate),
               house: f.house || null,
-              variants: f.variants
-                .split(/[\s,]+/)
-                .filter(Boolean)
-                .map((v) => (v.startsWith("gid://") ? v : `gid://shopify/ProductVariant/${v}`)),
+              variants: f.variants,
               starts_at: f.starts_at ? new Date(f.starts_at).toISOString() : null,
               ends_at: f.ends_at ? new Date(f.ends_at).toISOString() : null,
               quota_per_account: f.quota ? Number(f.quota) : null,
@@ -435,10 +462,7 @@ function VipOffersPanel() {
           <span>Maison</span>
           <input value={f.house} onChange={(e) => setF({ ...f, house: e.target.value })} />
         </label>
-        <label className="adm-field">
-          <span>Références Shopify (identifiants de variantes)</span>
-          <textarea value={f.variants} onChange={(e) => setF({ ...f, variants: e.target.value })} />
-        </label>
+        <References value={f.variants} onChange={(variants) => setF({ ...f, variants })} />
         <label className="adm-field">
           <span>Début</span>
           <input type="datetime-local" value={f.starts_at} onChange={(e) => setF({ ...f, starts_at: e.target.value })} />
@@ -467,18 +491,94 @@ function VipOffersPanel() {
   )
 }
 
+// Articles choisis par leur nom : l'équipe n'a jamais à recopier un identifiant Shopify
+type Reference = { id: string; name: string; label: string; crossed: boolean }
+function References({ value, onChange, crossedPrices = false }: { value: string[]; onChange: (ids: string[]) => void; crossedPrices?: boolean }) {
+  useCatalogueVersion()
+  const [query, setQuery] = useState("")
+  const [showAll, setShowAll] = useState(false)
+  const clean = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const products = [...productByHandle.values()].map((p) => ({
+    name: `${p.name} · ${p.brand}`,
+    variants: (p.variants as { id?: string; label: string; price: number; compareAt?: number | null }[])
+      .filter((v) => v.id)
+      .map((v): Reference => ({ id: v.id!, name: `${p.name} · ${p.brand}`, label: v.label, crossed: Number(v.compareAt ?? 0) > v.price })),
+  }))
+  const all = products.flatMap((p) => p.variants)
+  const known = new Map(all.map((r) => [r.id, r]))
+  const words = clean(query.trim()).split(/\s+/).filter(Boolean)
+  const found = words.length ? products.filter((p) => p.variants.length && words.every((w) => clean(p.name).includes(w))).slice(0, 12) : []
+  const crossed = all.filter((r) => r.crossed && !value.includes(r.id))
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id])
+  return (
+    <div className="adm-refs">
+      <label className="adm-field">
+        <span>Articles concernés</span>
+        <input
+          type="search"
+          value={query}
+          placeholder="Rechercher un parfum ou une maison"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+        />
+      </label>
+      {words.length > 0 && found.length === 0 && <p className="adm-empty">Aucun article trouvé.</p>}
+      {found.map((p) => (
+        <div className="adm-ref" key={p.name}>
+          <span>{p.name}</span>
+          <div>
+            {p.variants.map((v) => (
+              <button type="button" key={v.id} aria-pressed={value.includes(v.id)} onClick={() => toggle(v.id)}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {crossedPrices && crossed.length > 0 && (
+        <button type="button" className="adm-secondary" onClick={() => onChange([...value, ...crossed.map((r) => r.id)])}>
+          Ajouter les {crossed.length} formats en prix barré
+        </button>
+      )}
+      <p className="adm-intro">
+        {value.length === 0 ? "Aucun article choisi." : `${value.length} format${value.length > 1 ? "s" : ""} choisi${value.length > 1 ? "s" : ""} :`}
+      </p>
+      {(showAll ? value : value.slice(0, 8)).map((id) => (
+        <div className="adm-ref" key={id}>
+          <span>{known.has(id) ? `${known.get(id)!.name} · ${known.get(id)!.label}` : "Article retiré du catalogue"}</span>
+          <div>
+            <button type="button" onClick={() => toggle(id)}>
+              Retirer
+            </button>
+          </div>
+        </div>
+      ))}
+      {value.length > 8 && (
+        <div className="adm-actions">
+          <button type="button" className="adm-secondary" onClick={() => setShowAll(!showAll)}>
+            {showAll ? "Réduire la liste" : `Voir les ${value.length - 8} autres`}
+          </button>
+          <button type="button" className="adm-secondary" onClick={() => onChange([])}>
+            Tout retirer
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // --- Campagnes publiques : 0 point et aucun autre avantage sur les références concernées
 type Campaign = { id: string; title: string; starts_at: string; ends_at: string; variants: string[]; active: boolean }
 
 function CampaignsPanel() {
   const { rows, error, refresh } = useTable<Campaign>("cercle_public_campaigns")
-  const [f, setF] = useState({ title: "", starts_at: "", ends_at: "", variants: "" })
+  const [f, setF] = useState({ title: "", starts_at: "", ends_at: "", variants: [] as string[] })
   const [err, setErr] = useState<string | null>(null)
   return (
     <>
       <p className="adm-intro">
-        Promotions publiques (soldes, ventes privées…). Les codes et remises automatiques Shopify sont déjà reconnus ; déclarez ici
-        les prix barrés pour qu’ils ne rapportent pas de points.
+        Promotions ouvertes à tous (Noël, soldes…). Déclarez ici une opération avec ses dates : ses articles ne se cumulent
+        pas avec un bon. Leurs points suivent le réglage « Les articles en promotion rapportent aussi des points ». Les codes et remises automatiques Shopify sont déjà reconnus.
       </p>
       {(error || err) && <p className="adm-error">{error ?? err}</p>}
       {rows.map((c) => (
@@ -505,19 +605,19 @@ function CampaignsPanel() {
         className="adm-form"
         onSubmit={async (e) => {
           e.preventDefault()
+          setErr(null)
+          if (f.variants.length === 0) return setErr("Choisissez au moins un article.")
+          if (f.ends_at <= f.starts_at) return setErr("La fin doit être après le début.")
           const { error } = await db()
             .from("cercle_public_campaigns")
             .insert({
               title: f.title,
               starts_at: new Date(f.starts_at).toISOString(),
               ends_at: new Date(f.ends_at).toISOString(),
-              variants: f.variants
-                .split(/[\s,]+/)
-                .filter(Boolean)
-                .map((v) => (v.startsWith("gid://") ? v : `gid://shopify/ProductVariant/${v}`)),
+              variants: f.variants,
             })
           if (error) return setErr(errorText(error))
-          setF({ title: "", starts_at: "", ends_at: "", variants: "" })
+          setF({ title: "", starts_at: "", ends_at: "", variants: [] })
           await refresh()
         }}
       >
@@ -533,10 +633,7 @@ function CampaignsPanel() {
           <span>Fin</span>
           <input type="datetime-local" required value={f.ends_at} onChange={(e) => setF({ ...f, ends_at: e.target.value })} />
         </label>
-        <label className="adm-field">
-          <span>Références Shopify (identifiants de variantes)</span>
-          <textarea value={f.variants} onChange={(e) => setF({ ...f, variants: e.target.value })} />
-        </label>
+        <References value={f.variants} onChange={(variants) => setF({ ...f, variants })} crossedPrices />
         <div className="adm-actions">
           <button className="adm-primary">Ajouter</button>
         </div>
@@ -684,6 +781,18 @@ function MemberPanel() {
                   {l.returned_quantity > 0 ? ` · ${l.returned_quantity}/${l.quantity} retourné` : ""}
                 </small>
               </div>
+              {l.order_ref.startsWith("BOUTIQUE-") && l.returned_quantity < l.quantity && (
+                <button
+                  className="adm-secondary"
+                  onClick={() =>
+                    window.confirm(
+                      `Annuler cet achat de ${eur(l.net_cents)} ? Ses points seront repris. Pour un retour partiel, scannez ensuite la carte avec le montant conservé.`,
+                    ) && void act(() => db().rpc("admin_cercle_cancel_store", { p_order: l.order_ref }))
+                  }
+                >
+                  Annuler l’achat
+                </button>
+              )}
               {l.reason === "A_VERIFIER" && (
                 <select
                   defaultValue=""
@@ -863,6 +972,39 @@ function Settle() {
   )
 }
 
+// Commandes Shopify relues chaque nuit, pour rattraper une notification perdue
+function OrdersControl() {
+  const [last, setLast] = useState<{ at: string | null; result: string | null } | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const run = useCallback(async (start: boolean) => {
+    const { data, error } = await db().rpc("admin_cercle_controle", { p_lancer: start })
+    if (error) return setMsg(errorText(error))
+    setLast(data as { at: string | null; result: string | null })
+    setMsg(start ? "Contrôle lancé. Touchez « Actualiser » dans une minute pour lire le résultat." : null)
+  }, [])
+  useEffect(() => {
+    void run(false)
+  }, [run])
+  return (
+    <>
+      <p className="adm-intro">
+        {last?.at
+          ? `Dernier contrôle : ${new Date(last.at).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}. ${last.result ?? ""}`
+          : "Aucun contrôle pour le moment. L’application Shopify doit être reliée."}
+      </p>
+      {msg && <p className="adm-ok">{msg}</p>}
+      <div className="adm-actions">
+        <button className="adm-secondary" onClick={() => void run(true)}>
+          Vérifier les commandes maintenant
+        </button>
+        <button className="adm-secondary" onClick={() => void run(false)}>
+          Actualiser
+        </button>
+      </div>
+    </>
+  )
+}
+
 export default function CercleAdmin() {
   return (
     <div className="adm-cc">
@@ -880,6 +1022,9 @@ export default function CercleAdmin() {
       </Section>
       <Section title="Alertes à vérifier">
         <AlertsPanel />
+      </Section>
+      <Section title="Contrôle des commandes Shopify">
+        <OrdersControl />
       </Section>
       <Section title="Cadeaux de passage">
         <GiftsPanel />

@@ -7,8 +7,13 @@
 // Déploiement : supabase functions deploy shopify-orders --no-verify-jwt
 // Le Cercle VANORA : chaque ligne payée est rangée dans le registre de fidélité avec son motif ; ajouter aussi
 // le webhook « Création de remboursement » pour inverser les lignes retournées.
+// Rattachement au membre : compte de l'app, numéro de carte saisi au panier (attribut « Carte VANORA »),
+// compte Shopify connu, puis e-mail. Base nécessaire : supabase/034_cercle_rattachement.sql.
+// Contrôle quotidien : appelée par la base avec l'en-tête « x-vanora-controle », la fonction relit les commandes
+// récentes chez Shopify (autorisation read_orders) et rattrape celles dont la notification s'est perdue.
 import { createClient } from "npm:@supabase/supabase-js@2"
-import { syncMemberCodes } from "../_shared/cercle.ts"
+import { cutOffer, syncMemberCodes } from "../_shared/cercle.ts"
+import { shopifyAdminToken } from "../_shared/order.ts"
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
 
@@ -25,11 +30,14 @@ async function signedByShopify(body: string, signature: string) {
   return diff === 0
 }
 
+type Refund = { refund_line_items?: { id: number; line_item_id: number; quantity: number }[] }
+
 type ShopifyOrder = {
   id: number
   name: string
   email?: string | null
   contact_email?: string | null
+  customer?: { id: number } | null
   created_at: string
   processed_at?: string | null
   cancelled_at?: string | null
@@ -59,6 +67,7 @@ type ShopifyOrder = {
   phone?: string | null
   billing_address?: { first_name?: string; last_name?: string } | null
   fulfillment_status?: string | null
+  refunds?: Refund[]
   fulfillments?: {
     status?: string
     shipment_status?: string | null
@@ -91,20 +100,36 @@ const movesForward = (from: Status | null, to: Status) => ORDER.indexOf(to) > OR
 const cents = (amount: string | number | null | undefined) => Math.round(Number(amount ?? 0) * 100)
 const PAID = ["paid", "partially_refunded", "refunded"]
 
-// Membre de la commande : compte de l'app transmis au panier, sinon e-mail du client (site, caisse)
-async function memberOf(order: ShopifyOrder): Promise<string | null> {
-  const fromApp = order.note_attributes?.find((a) => a.name === "_vanora_user")?.value
-  if (fromApp) return fromApp
-  const email = (order.email || order.contact_email || "").trim().toLowerCase()
-  if (!email) return null
-  const { data } = await db.rpc("cercle_user_by_email", { p_email: email })
-  return (data as string | null) ?? null
+const attributeOf = (order: ShopifyOrder, name: string) =>
+  order.note_attributes?.find((a) => a.name.trim().toLowerCase() === name.toLowerCase())?.value?.trim() || null
+
+const emailOf = (order: ShopifyOrder) => (order.email || order.contact_email || "").trim().toLowerCase()
+
+type Member = { user_id: string | null; via?: string; personnel?: boolean; carte_inconnue?: boolean }
+
+// Membre de la commande ; « personnel » : la commande est bien la sienne et peut s'afficher dans son compte
+async function memberOf(order: ShopifyOrder): Promise<Member> {
+  const card = attributeOf(order, "Carte VANORA")
+  const { data, error } = await db.rpc("cercle_member_of", {
+    p_app: attributeOf(order, "_vanora_user"),
+    p_card: card,
+    p_customer: order.customer?.id ? `gid://shopify/Customer/${order.customer.id}` : null,
+    p_email: emailOf(order),
+  })
+  // 034 n'est pas encore installé : seules les commandes de l'app sont rattachées
+  if (error?.code === "PGRST202") {
+    console.error("supabase/034_cercle_rattachement.sql n'est pas installé")
+    return { user_id: attributeOf(order, "_vanora_user"), via: "app", personnel: true }
+  }
+  if (error) throw new Error(error.message)
+  const member = data as Member
+  if (card && member.carte_inconnue) await db.rpc("cercle_unknown_card", { p_order: order.name, p_card: card })
+  return member
 }
 
 // Lignes de la commande pour le registre : le motif de chaque remise vient du décompte Shopify
-async function toCercle(order: ShopifyOrder) {
+async function toCercle(order: ShopifyOrder, userId: string | null) {
   if (!PAID.includes(order.financial_status ?? "paid") && !order.cancelled_at) return
-  const userId = await memberOf(order)
   if (!userId) return
   const apps = order.discount_applications ?? []
   const tags = (order.tags ?? "").split(",").map((t) => t.trim())
@@ -120,7 +145,7 @@ async function toCercle(order: ShopifyOrder) {
     ?? (shipments[0]?.created_at
       ? new Date(new Date(shipments[0].created_at).getTime() + (order.shipping_address ? 5 : 0) * 86_400_000).toISOString()
       : null)
-  const { error } = await db.rpc("cercle_ingest_order", {
+  const { error } = await db.rpc("cercle_ingest_shopify", {
     p_order: {
       order_ref: order.name,
       user_id: userId,
@@ -149,71 +174,69 @@ async function toCercle(order: ShopifyOrder) {
       })),
     },
   })
-  // Le Cercle V2 (032) n'est pas encore installé : la commande est enregistrée quand même
+  // Le Cercle V2 (032 et 034) n'est pas encore installé : la commande est enregistrée quand même
   if (error?.code === "PGRST202") return
   if (error) throw new Error(error.message)
+  // Remboursements déjà connus de Shopify : sans effet s'ils ont été pris en compte
+  for (const refund of order.refunds ?? []) await refundToCercle(refund)
   await syncMemberCodes(db, userId).catch((e) => console.error("codes du Cercle", e))
+  await cutSoldOut().catch((e) => console.error("offres VIP épuisées", e))
 }
 
-// Remboursement : seules les lignes retournées sont inversées
-async function refundToCercle(refund: { refund_line_items?: { line_item_id: number; quantity: number }[] }) {
+// Offre VIP dont le stock alloué est épuisé : ses codes ne passent plus, ni sur le site ni en caisse
+async function cutSoldOut() {
+  const { data } = await db.from("cercle_vip_offers").select("id").eq("stock", 0)
+  for (const offer of data ?? []) await cutOffer(db, offer.id)
+}
+
+// Remboursement : seules les lignes retournées sont inversées, chacune une seule fois
+async function refundToCercle(refund: Refund) {
   const users = new Set<string>()
   for (const item of refund.refund_line_items ?? []) {
-    const { data: line } = await db.from("cercle_lines").select("order_ref, user_id").eq("line_ref", String(item.line_item_id)).maybeSingle()
-    if (!line) continue
-    const { error } = await db.rpc("cercle_return_line", { p_order: line.order_ref, p_line: String(item.line_item_id), p_quantity: item.quantity })
+    const { data, error } = await db.rpc("cercle_refund_line", {
+      p_refund_line: String(item.id),
+      p_line: String(item.line_item_id),
+      p_quantity: item.quantity,
+    })
+    if (error?.code === "PGRST202") return
     if (error) throw new Error(error.message)
-    users.add(line.user_id)
+    if (data) users.add(data as string)
   }
   for (const u of users) await syncMemberCodes(db, u).catch((e) => console.error("codes du Cercle", e))
 }
 
-Deno.serve(async (req) => {
-  if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 })
-  const body = await req.text()
-  if (!(await signedByShopify(body, req.headers.get("x-shopify-hmac-sha256") ?? ""))) {
-    return new Response("Signature invalide", { status: 401 })
-  }
-  // Une notification relancée par Shopify n'a jamais de second effet
-  const eventId = req.headers.get("x-shopify-webhook-id")
-  const topic = req.headers.get("x-shopify-topic") ?? ""
-  if (eventId) {
-    const { data: seen } = await db.from("cercle_webhook_events").select("id").eq("id", eventId).maybeSingle()
-    if (seen) return new Response("déjà traitée")
-  }
-  const done = async (message: string) => {
-    if (eventId) await db.rpc("cercle_first_delivery", { p_id: eventId, p_topic: topic })
-    return new Response(message)
-  }
-  try {
-    if (topic === "refunds/create") {
-      await refundToCercle(JSON.parse(body))
-      return await done("remboursement pris en compte")
-    }
-    await toCercle(JSON.parse(body) as ShopifyOrder)
-  } catch (e) {
-    console.error("Le Cercle", e)
-    return new Response("registre indisponible", { status: 500 })
-  }
-  const order = JSON.parse(body) as ShopifyOrder
+// Enregistre une commande, nouvelle ou connue, et renvoie ce qui a été fait
+async function handleOrder(order: ShopifyOrder, reread = false): Promise<string> {
+  const member = await memberOf(order)
+  await toCercle(order, member.user_id)
   // Commandes payées dans l'app par Stripe et recopiées dans Shopify : déjà enregistrées
-  if ((order.tags ?? "").split(",").map((t) => t.trim()).includes("app-vanora")) return await done("déjà connue")
-  const email = (order.email || order.contact_email || "").trim().toLowerCase()
+  if ((order.tags ?? "").split(",").map((t) => t.trim()).includes("app-vanora")) return "déjà connue"
+  const email = emailOf(order)
   const amountCents = Math.round(Number(order.total_price) * 100)
-  if (!email || !(amountCents > 0)) return await done("ignorée")
-
   // Une commande se prépare une fois payée : Shopify rappelle cette fonction quand le paiement arrive
   const paid = PAID.includes(order.financial_status ?? "paid")
 
-  const attribute = (name: string) => order.note_attributes?.find((a) => a.name === name)?.value ?? null
-  const userId = attribute("_vanora_user")
+  // Commande réglée avec la carte d'un membre et un autre e-mail : ses points, sans l'adresse de l'acheteur
+  const byCard = member.via === "carte"
+  const userId = member.user_id && (member.via === "app" || (byCard && member.personnel)) ? member.user_id : null
+  if (member.user_id && byCard && !member.personnel && order.source_name !== "pos" && (paid || order.cancelled_at)) {
+    const { error } = await db.rpc("card_order_points", {
+      p_user: member.user_id,
+      p_order: order.name,
+      p_cents: amountCents,
+      p_cancelled: Boolean(order.cancelled_at),
+    })
+    if (error) throw new Error(error.message)
+  }
+  if (!email || !(amountCents > 0)) return "ignorée"
+
   const shipping = order.shipping_lines?.[0]
   const person = order.shipping_address ?? order.billing_address ?? {}
   const status = statusOf(order)
   const tracking = order.fulfillments?.find((f) => f.tracking_number)?.tracking_number ?? null
   const payload = {
     source: "shopify",
-    fromApp: attribute("_vanora_app") === "1",
+    fromApp: attributeOf(order, "_vanora_app") === "1",
     ...(order.source_name === "pos" ? { channel: "caisse" } : {}),
     address: {
       email,
@@ -244,10 +267,10 @@ Deno.serve(async (req) => {
     .select("id, order_status, status_history, user_id")
     .eq("shopify_order", order.name)
     .maybeSingle()
-  if (readError) return new Response("base indisponible", { status: 500 })
+  if (readError) throw new Error(readError.message)
 
   if (!existing) {
-    if (!paid) return await done("en attente de paiement")
+    if (!paid) return "en attente de paiement"
     // En deux temps, comme une commande payée dans l'app : l'attribution du numéro déclenche
     // les points de fidélité et la notification « Commande confirmée »
     const { data: created, error: insertError } = await db
@@ -255,7 +278,7 @@ Deno.serve(async (req) => {
       .insert({ email, amount_cents: amountCents, payload, status: "creation", shopify_order: order.name, user_id: userId, created_at: order.created_at })
       .select("id")
       .single()
-    if (insertError) return new Response("enregistrement impossible", { status: 500 })
+    if (insertError) throw new Error(insertError.message)
     const { error: codeError } = await db
       .from("checkouts")
       .update({
@@ -266,19 +289,110 @@ Deno.serve(async (req) => {
         tracking_number: tracking,
       })
       .eq("id", created.id)
-    if (codeError) return new Response("enregistrement impossible", { status: 500 })
-    return await done("enregistrée")
+    if (codeError) throw new Error(codeError.message)
+    return "enregistrée"
   }
 
   // Commande déjà connue : seul un changement d'état (expédition, livraison, annulation) est repris
   const history = (existing.status_history ?? []) as { status: Status; at: string }[]
-  const update: Record<string, unknown> = { payload, tracking_number: tracking }
+  // Contrôle quotidien : l'API peut masquer l'adresse du client, celle déjà enregistrée est gardée
+  const update: Record<string, unknown> = reread ? {} : { payload, tracking_number: tracking }
   if (!existing.user_id && userId) update.user_id = userId
   if (movesForward(existing.order_status as Status | null, status)) {
     update.order_status = status
     update.status_history = [...history, { status, at: now }]
   }
+  if (Object.keys(update).length === 0) return "à jour"
   const { error: updateError } = await db.from("checkouts").update(update).eq("id", existing.id)
-  if (updateError) return new Response("mise à jour impossible", { status: 500 })
-  return await done("mise à jour")
+  if (updateError) throw new Error(updateError.message)
+  return "mise à jour"
+}
+
+// --- Contrôle quotidien
+async function control(since: string | null) {
+  const started = new Date()
+  const save = (result: string, complete: boolean) =>
+    db.from("cercle_controle").update({
+      last_run_at: started.toISOString(),
+      last_result: result,
+      ...(complete ? { checked_until: started.toISOString() } : {}),
+    }).eq("id", 1)
+  try {
+    const token = await shopifyAdminToken()
+    if (!token) {
+      await save("Impossible : l’application Shopify n’est pas reliée.", false)
+      return
+    }
+    // Une journée de recouvrement ; Shopify ne donne pas accès aux commandes de plus de soixante jours
+    const from = new Date(Math.max(
+      since ? new Date(since).getTime() - 86_400_000 : Date.now() - 3 * 86_400_000,
+      Date.now() - 59 * 86_400_000,
+    ))
+    let url: string | null = `https://${Deno.env.get("SHOPIFY_STORE_DOMAIN")}/admin/api/2026-10/orders.json?` +
+      new URLSearchParams({ status: "any", limit: "100", order: "updated_at asc", updated_at_min: from.toISOString() })
+    let read = 0, added = 0
+    const failed: string[] = []
+    while (url) {
+      const res: Response = await fetch(url, { headers: { "X-Shopify-Access-Token": token } })
+      if (!res.ok) throw new Error(`Shopify ${res.status}`)
+      const { orders } = await res.json() as { orders: ShopifyOrder[] }
+      for (const order of orders) {
+        read++
+        try {
+          if (await handleOrder(order, true) === "enregistrée") added++
+        } catch (e) {
+          console.error("contrôle", order.name, e)
+          failed.push(order.name)
+        }
+      }
+      url = res.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null
+    }
+    // Une commande en échec sera relue au prochain contrôle
+    await save(
+      `${read} commande(s) relue(s), ${added} rattrapée(s)${failed.length ? `, en échec : ${failed.slice(0, 10).join(", ")}` : ""}.`,
+      failed.length === 0,
+    )
+  } catch (e) {
+    console.error("contrôle quotidien", e)
+    await save(`Interrompu : ${e instanceof Error ? e.message : e}`, false)
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 })
+  const secret = req.headers.get("x-vanora-controle")
+  if (secret) {
+    const { data } = await db.from("cercle_controle").select("secret, checked_until").eq("id", 1).maybeSingle()
+    if (!data || data.secret !== secret) return new Response("Accès refusé", { status: 401 })
+    // La base n'attend pas la fin : le résultat est noté dans « cercle_controle »
+    // deno-lint-ignore no-explicit-any
+    ;(globalThis as any).EdgeRuntime.waitUntil(control(data.checked_until))
+    return new Response("contrôle lancé", { status: 202 })
+  }
+  const body = await req.text()
+  if (!(await signedByShopify(body, req.headers.get("x-shopify-hmac-sha256") ?? ""))) {
+    return new Response("Signature invalide", { status: 401 })
+  }
+  // Une notification relancée par Shopify n'a jamais de second effet
+  const eventId = req.headers.get("x-shopify-webhook-id")
+  const topic = req.headers.get("x-shopify-topic") ?? ""
+  if (eventId) {
+    const { data: seen } = await db.from("cercle_webhook_events").select("id").eq("id", eventId).maybeSingle()
+    if (seen) return new Response("déjà traitée")
+  }
+  const done = async (message: string) => {
+    if (eventId) await db.rpc("cercle_first_delivery", { p_id: eventId, p_topic: topic })
+    return new Response(message)
+  }
+  try {
+    if (topic === "refunds/create") {
+      await refundToCercle(JSON.parse(body))
+      return await done("remboursement pris en compte")
+    }
+    return await done(await handleOrder(JSON.parse(body) as ShopifyOrder))
+  } catch (e) {
+    // Shopify renverra la notification
+    console.error("commande Shopify", e)
+    return new Response("enregistrement impossible", { status: 500 })
+  }
 })

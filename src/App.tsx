@@ -1924,9 +1924,11 @@ function Home({
   const openOr = (ready: boolean, screen: Screen, label: string) => () => (ready ? go(screen) : setSoon(label))
   const launchOn = launches.length > 0 && isOn(settings.feature_launches)
   const experiencesOn = isOn(settings.feature_experiences)
+  const { cercle } = useCercle()
+  // Une fois le Cercle V2 en service, son espace VIP est toujours visible : verrouillé avec ses conditions, ou ouvert
   const vipOn =
-    isOn(settings.feature_vip) &&
-    Boolean(settings.vip_intro || settings.vip_threshold_euros || vip?.vip)
+    Boolean(cercle) ||
+    (isOn(settings.feature_vip) && Boolean(settings.vip_intro || settings.vip_threshold_euros || vip?.vip))
   const upcomingEvents = upcomingOf(vipEvents)
   const experience = experiences[0]
   const launch = launches[0]
@@ -1944,7 +1946,6 @@ function Home({
   const families = useMemo(() => familyShelf(), [])
   const isAdmin = useIsAdmin()
   const { role } = useTeam()
-  const { cercle } = useCercle()
   const promoCount = promotedAll.length
   const promoted = promotedAll.slice(0, 12).map(toCard)
   return (
@@ -2184,7 +2185,7 @@ function Home({
               <span className="circle-pass-copy">
                 <small>{vip?.vip ? "Vous êtes membre" : "Accès privé"}</small>
                 <b>Le Cercle VIP</b>
-                <em>{vip?.vip ? "Vos places et vos attentions" : "Sur demande ou sur invitation"}</em>
+                <em>{vip?.vip ? (cercle ? "Votre sélection et vos invitations" : "Vos places et vos attentions") : cercle ? "Voir les conditions d’accès" : "Sur demande ou sur invitation"}</em>
               </span>
               <span className="circle-pass-go">
                 <Icon name="arrow" size={17} />
@@ -4578,6 +4579,7 @@ function Cart({
       unitCents: Math.round(l.price * 100),
       quantity: l.quantity,
       giftCard: Boolean((l.product as { isGiftCard?: boolean }).isGiftCard),
+      collections: (l.product as { collections?: string[] }).collections,
     }))
   // Les parfums se paient sur la page de paiement Shopify : la commande arrive dans Shopify comme celles du site.
   // Le coffret découverte n'existe pas dans Shopify : il reste réglé dans l'app (Stripe).
@@ -6252,8 +6254,8 @@ function Account({
   const experiencesOn = isOn(shop.feature_experiences)
   const giftOn = giftAmounts(shop).length > 0
   const vipOn =
-    isOn(shop.feature_vip) &&
-    Boolean(shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip)
+    Boolean(cercle) ||
+    (isOn(shop.feature_vip) && Boolean(shop.vip_intro || shop.vip_threshold_euros || ordersState.vip?.vip))
   const SOON = "Bientôt disponible"
   const tiles: { icon: IconName; label: string; note: string; ready: boolean; screen: Screen }[] = [
     {
@@ -6702,6 +6704,7 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
               c={cercle}
               onShop={() => go("shop")}
               onCart={() => go(cartCount > 0 ? "cart" : "shop")}
+              onVip={() => go("vip")}
               shopAddress={settings.address ?? null}
             />
           </>
@@ -6918,6 +6921,7 @@ function TicketCard({ ticket, fresh = false, onOpen }: { ticket: EventTicket; fr
 function EventPage({ go, eventId }: { go: (s: Screen) => void; eventId: string | null }) {
   const { settings, vipEvents, loaded } = useContent()
   const { customer, vip, tickets } = useOrders()
+  const { cercle } = useCercle()
   const event = vipEvents.find((e) => e.id === eventId)
   const [availability, setAvailability] = useState<Record<string, number | null>>({})
   const [quantity, setQuantity] = useState(1)
@@ -7081,9 +7085,13 @@ function EventPage({ go, eventId }: { go: (s: Screen) => void; eventId: string |
                 <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
               </span>
               <b>Les places sont réservées aux membres VIP</b>
-              <p>Le Cercle VANORA s’ouvre sur demande, ou sur invitation de VANORA.</p>
-              {vipOn && <CircleRequest go={go} tone="dark" />}
-              {vipOn && (
+              <p>
+                {cercle
+                  ? "Le statut VIP s’obtient avec vos achats. Suivez votre progression sur votre carte."
+                  : "Le Cercle VANORA s’ouvre sur demande, ou sur invitation de VANORA."}
+              </p>
+              {vipOn && !cercle && <CircleRequest go={go} tone="dark" />}
+              {(vipOn || cercle) && (
                 <button type="button" className="event-gate-link" onClick={() => go("vip")}>
                   Découvrir le Cercle <Icon name="arrow" size={15} />
                 </button>
@@ -7264,6 +7272,7 @@ const perkIcon = (text: string): IconName => {
 function Vip({ go, openEvent, openProduct }: { go: (s: Screen) => void; openEvent: (id: string) => void; openProduct: OpenProduct }) {
   const { settings, vipEvents, loaded } = useContent()
   const { vip, tickets, customerName } = useOrders()
+  const { cercle } = useCercle()
   const isVip = Boolean(vip?.vip)
   const benefits = (settings.vip_benefits ?? "")
     .split("\n")
@@ -7305,7 +7314,7 @@ function Vip({ go, openEvent, openProduct }: { go: (s: Screen) => void; openEven
             </div>
           </section>
         ) : (
-          loaded && (
+          loaded && !cercle && (
             <section className="circle-door">
               <h2>Entrer dans le Cercle</h2>
               <div className="circle-ways">

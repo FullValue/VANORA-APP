@@ -87,13 +87,17 @@ type State = {
   cercle: Cercle | null
   loaded: boolean
   publicVariants: Set<string>
+  // Collection Shopify des produits éligibles aux bons et à l'anniversaire ; null : toute la boutique
+  eligibleCollection: string | null
+  // Les articles en promotion rapportent aussi des points, sur le prix payé
+  publicPoints: boolean
   vip: { unlocked: boolean; offers: VipOffer[] }
   // Sorties découvertes en avance (Silver et VIP)
   previews: Launch[]
 }
 
 const locked = () => ({ vip: { unlocked: false, offers: [] as VipOffer[] }, previews: [] as Launch[] })
-let state: State = { cercle: null, loaded: false, publicVariants: new Set(), ...locked() }
+let state: State = { cercle: null, loaded: false, publicVariants: new Set(), eligibleCollection: null, publicPoints: false, ...locked() }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
   state = { ...state, ...patch }
@@ -149,14 +153,19 @@ export function refreshCercle(): Promise<void> {
         const again = await supabase.rpc("my_cercle")
         if (!again.error && again.data?.enabled) cercle = again.data as Cercle
       }
-      const [vip, previews] = await Promise.all([supabase.rpc("my_vip_selection"), supabase.rpc("my_cercle_previews")])
+      const [vip, previews, eligible, onPublic] = await Promise.all([
+        supabase.rpc("my_vip_selection"),
+        supabase.rpc("my_cercle_previews"),
+        supabase.rpc("cercle_eligible_collection"),
+        supabase.rpc("cercle_public_points"),
+      ])
       // Déconnexion ou autre compte entre-temps : ces données privées ne sont plus à afficher
       const { data: now } = await supabase.auth.getSession()
       if (now.session?.user.id !== userId) {
         window.setTimeout(() => void refreshCercle(), 0)
         return
       }
-      set({ cercle, loaded: true, previews: (previews.data as Launch[] | null) ?? [], vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
+      set({ cercle, loaded: true, eligibleCollection: (eligible.data as string | null) ?? null, publicPoints: onPublic.data === true, previews: (previews.data as Launch[] | null) ?? [], vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
     } catch {
       set({ loaded: true })
     } finally {
@@ -232,7 +241,7 @@ export const dateFr = (iso: string) =>
 
 export const reasonLabel: Record<string, string> = {
   HORS_REMISE: "Prix hors remise",
-  PUBLIC: "Offre en cours, sans points",
+  PUBLIC: "Article en promotion",
   TARIF_VIP: "Tarif VIP, pour le statut",
   BON: "Payé avec un bon",
   ANNIVERSAIRE: "Offre anniversaire",

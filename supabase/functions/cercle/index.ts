@@ -2,7 +2,7 @@
 // Le compte vient du jeton vérifié par Supabase : personne n'obtient le code d'un autre membre.
 // Réponses privées, jamais mises en cache. Déploiement : supabase functions deploy cercle --no-verify-jwt
 import { createClient } from "npm:@supabase/supabase-js@2"
-import { cutOffer, syncMemberCodes, vipCode } from "../_shared/cercle.ts"
+import { cutOffer, giveBack, syncMemberCodes, takeInStore, vipCode } from "../_shared/cercle.ts"
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -43,6 +43,48 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error(e)
       return reply({ error: "Shopify n’a pas confirmé la coupure de tous les codes. Réessayez." }, 503)
+    }
+  }
+  // Vendeur : achat en boutique réglé avec un bon ou l'offre anniversaire du client. La base vérifie le rôle et les règles.
+  if (body.action === "boutique") {
+    const purchase = async (final: boolean) => {
+      const { data: answer, error } = await db.rpc("seller_benefit_purchase", {
+        p_staff: data.user!.id, p_key: body.key, p_code: String(body.code ?? ""), p_cents: body.cents,
+        p_kind: String(body.kind ?? ""), p_benefit: body.benefit, p_final: final,
+      })
+      if (error) throw new Error(error.message)
+      return answer as { done?: unknown; discount_id?: string | null }
+    }
+    const refused = (code: string, status = 409) => reply({ error: code, code }, status)
+    let taken: string | null = null
+    try {
+      const check = await purchase(false)
+      if (check.done) return reply(check.done)
+      if (check.discount_id) {
+        try {
+          const free = await takeInStore(check.discount_id)
+          if (!free) return refused("AVANTAGE_DEJA_UTILISE")
+          taken = check.discount_id
+        } catch (e) {
+          // Shopify indisponible : l'avantage est suspendu, il pourrait encore servir en ligne
+          console.error("avantage en boutique", e)
+          await giveBack(check.discount_id).catch(() => undefined)
+          return refused("AVANTAGE_SUSPENDU", 503)
+        }
+      }
+      return reply((await purchase(true)).done)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      const code = message.match(/^[A-Z_]{6,}$/)?.[0]
+      // Refus certain de la base : rien n'est enregistré. Sinon le doute profite au contrôle : le code reste coupé.
+      if (code && taken) await giveBack(taken).catch((err) => console.error("avantage à réactiver", taken, err))
+      if (code) return refused(code)
+      console.error("achat en boutique", message)
+      if (taken) {
+        await db.rpc("cercle_alert", { p_user: null, p_order: null, p_kind: "avantage_a_verifier",
+          p_message: "Un avantage utilisé en boutique n’a pas pu être confirmé. Scannez de nouveau la carte du client pour vérifier son dernier achat." })
+      }
+      return reply({ error: "INCERTAIN" }, 500)
     }
   }
   if (tooMany(data.user.id)) {

@@ -60,7 +60,16 @@ export type ScannedMember = {
   last: LastUse
 }
 export type Scanned = ScannedGift | ScannedMember | { type: "inconnue" | "qr_expire" | "trop_d_essais" }
-export type Purchase = { amount_cents: number; points: number; pending: boolean; total: number }
+export type Purchase = { amount_cents: number; points: number; pending: boolean; total: number; saving_cents?: number }
+// Avantages du Cercle utilisables en boutique ; les codes ne quittent jamais le serveur
+export type Benefits = {
+  open: boolean
+  tier?: "bronze" | "silver" | "vip"
+  min_cents?: number
+  vouchers?: { id: string; value_cents: number; expires_at: string }[]
+  birthday?: { id: string; rate: number; expires_at: string } | null
+}
+export type BenefitUse = { kind: "bon" | "anniversaire"; id: string }
 
 export type HistoryRow = {
   id: number
@@ -96,6 +105,10 @@ const messages: Record<string, string> = {
   MONTANT_TROP_FAIBLE: "Ce montant ne rapporte aucun point.",
   PROPRE_CARTE: "Vous ne pouvez pas ajouter de points sur votre propre carte.",
   POINTS_BOUTIQUE_INACTIFS: "Les points en boutique ne sont pas encore activés par VANORA.",
+  MINIMUM_NON_ATTEINT: "Le minimum d’achat du bon n’est pas atteint.",
+  AVANTAGE_INDISPONIBLE: "Cet avantage n’est plus disponible. Scannez la carte à nouveau.",
+  AVANTAGE_DEJA_UTILISE: "Cet avantage vient d’être utilisé en ligne. Enregistrez l’achat sans avantage.",
+  AVANTAGE_SUSPENDU: "Shopify ne répond pas : l’avantage ne peut pas être utilisé pour l’instant. Rien n’a été enregistré.",
   OPERATION_INVALIDE: "Cette opération n’est plus valable. Scannez la carte à nouveau.",
   RETRAIT_DE_SOI: "Vous ne pouvez pas changer votre propre accès.",
   COMPTE_INTROUVABLE: "Ce compte n’existe plus.",
@@ -145,6 +158,24 @@ export const sellerGiftDebit = (key: string, code: string, cents: number) =>
   call<ScannedGift>("seller_gift_debit", { p_key: key, p_code: code, p_cents: cents })
 export const sellerPurchase = (key: string, code: string, cents: number) =>
   call<Purchase>("seller_purchase", { p_key: key, p_code: code, p_cents: cents })
+
+// Les articles en promotion rapportent-ils aussi des points ? Règle commune, réglée dans l'administration
+export const publicPointsRule = () => call<boolean>("cercle_public_points")
+export const sellerBenefits = (code: string) => call<Benefits>("seller_benefits", { p_code: code })
+// Passe par le serveur, qui coupe le code dans Shopify avant d'enregistrer l'achat
+export async function sellerBenefitPurchase(key: string, code: string, cents: number, use: BenefitUse): Promise<Purchase> {
+  if (!supabase) throw new Error("L’espace vendeur n’est pas relié à sa base.")
+  const lost = () => new LostReply("Connexion interrompue. Vérifiez le réseau, puis réessayez.")
+  const { data, error } = await Promise.race([
+    supabase.functions.invoke("cercle", { body: { action: "boutique", key, code, cents, kind: use.kind, benefit: use.id } }),
+    new Promise<never>((_, reject) => window.setTimeout(() => reject(lost()), 25000)),
+  ])
+  if (!error) return data as Purchase
+  const detail = await (error as { context?: Response }).context?.json?.().catch(() => null)
+  const known = detail?.code && messages[detail.code as string]
+  if (known) throw new Error(known)
+  throw lost()
+}
 
 export const sellerHistory = (before: number | null) => call<HistoryRow[]>("seller_history", { p_before: before })
 export const sellerStock = (handle: string) => invokeFunction<StockLevels>("stock", { handle })

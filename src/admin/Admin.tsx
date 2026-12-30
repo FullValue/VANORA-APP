@@ -2,6 +2,7 @@ import { demoMode } from "../commerce/demoMode"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { HomeCarousel } from "../HomeCarousel"
 import CercleAdmin from "./CercleAdmin"
+import { shopifyConfigured } from "../commerce/shopify"
 import { HistoryView, OrdersView, ScannerView } from "../seller/Seller"
 import { adminSetRole, adminStaff, type Role, type StaffMember } from "../backend/seller"
 import { supabase } from "../backend"
@@ -390,7 +391,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
         key: "store_points_enabled",
         label: "Points en boutique avec le scanner",
         type: "bool",
-        help: "Un vendeur scanne la carte du client et saisit le montant payé. À laisser éteint si la caisse Shopify de la boutique enregistre déjà l’e-mail du client : l’achat compterait deux fois.",
+        help: "Un vendeur scanne la carte du client et saisit le montant payé hors promotions et cartes cadeaux. Une fois allumé, seul ce scan rapporte des points en boutique : les ventes reçues de la caisse Shopify ne comptent pas une seconde fois.",
       },
       { key: "store_purchase_max_euros", label: "Montant maximum par achat scanné, en euros", type: "number" },
       { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },
@@ -2487,16 +2488,19 @@ function Promotions() {
   return (
     <>
       <p className="adm-intro">
-        Cherchez un parfum pour le mettre en promotion : l’ancien prix barré et la réduction s’affichent partout dans
-        l’app, et le client paie ce nouveau prix.
+        {shopifyConfigured
+          ? "Les prix se décident dans Shopify : sur la fiche du produit, indiquez le prix réduit dans « Prix » et l’ancien prix dans « Prix comparé ». L’app les affiche aussitôt, et le client paie ce prix. Les promotions créées auparavant ici ne changent plus aucun prix : vous pouvez les supprimer."
+          : "Cherchez un parfum pour le mettre en promotion : l’ancien prix barré et la réduction s’affichent partout dans l’app, et le client paie ce nouveau prix."}
       </p>
       {error && <p className="adm-error">{error}</p>}
-      <div className="adm-panel adm-form">
-        <label className="adm-field">
-          <span>Rechercher un parfum ou une maison</span>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
-      </div>
+      {!shopifyConfigured && (
+        <div className="adm-panel adm-form">
+          <label className="adm-field">
+            <span>Rechercher un parfum ou une maison</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+        </div>
+      )}
       {found.length > 0 && (
         <div className="adm-panel adm-list">
           {found.map((p) => (
@@ -2526,7 +2530,7 @@ function Promotions() {
                 {r.notified_count} client{r.notified_count > 1 ? "s" : ""} prévenu{r.notified_count > 1 ? "s" : ""}
               </small>
             </span>
-            <em className={isLive(r) ? "is-on" : ""}>{isLive(r) ? "En cours" : "Arrêtée"}</em>
+            <em className={isLive(r) && !shopifyConfigured ? "is-on" : ""}>{shopifyConfigured ? "Sans effet" : isLive(r) ? "En cours" : "Arrêtée"}</em>
           </button>
         ))}
       </div>

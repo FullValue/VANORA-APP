@@ -69,6 +69,45 @@ async function deactivate(id: string) {
   if (errors.length) throw new Error(errors.map((e) => e.message).join(" ; "))
 }
 
+// Articles sur lesquels un bon ou l'anniversaire s'applique : la collection choisie par VANORA, sinon toute la boutique.
+// Shopify calcule alors le minimum d'achat sur les seuls articles de cette collection.
+async function eligibleItems(db: SupabaseClient): Promise<Record<string, unknown>> {
+  const { data: handle, error } = await db.rpc("cercle_eligible_collection")
+  if (error && error.code !== "PGRST202") throw new Error(error.message)
+  if (!handle) return { all: true }
+  const found = await admin<{ collectionByIdentifier: { id: string } | null }>(
+    `query Eligible($handle: String!) { collectionByIdentifier(identifier: { handle: $handle }) { id } }`,
+    { handle },
+  )
+  // Collection supprimée ou renommée : aucun bon n'est ouvert à toute la boutique par erreur
+  if (!found.collectionByIdentifier) throw new Error(`Collection « ${handle} » introuvable dans Shopify`)
+  return { collections: { add: [found.collectionByIdentifier.id] } }
+}
+
+// Bon ou anniversaire utilisé en boutique : son code est coupé dans Shopify avant tout enregistrement, puis on vérifie
+// qu'il n'a pas déjà servi en ligne. Renvoie faux s'il a déjà servi.
+export async function takeInStore(id: string): Promise<boolean> {
+  // Déjà coupé lors d'un essai précédent : l'erreur est sans importance, c'est l'état relu qui compte
+  const failure = await deactivate(id).then(() => null, (e) => e)
+  const data = await admin<{ codeDiscountNode: { codeDiscount: { asyncUsageCount?: number; status?: string } } | null }>(
+    `query Used($id: ID!) { codeDiscountNode(id: $id) { codeDiscount { ... on DiscountCodeBasic { asyncUsageCount status } } } }`,
+    { id },
+  )
+  const code = data.codeDiscountNode?.codeDiscount
+  if (code && code.status !== "EXPIRED") throw failure ?? new Error(`Code encore ${code.status}`)
+  return (code?.asyncUsageCount ?? 0) === 0
+}
+
+// L'achat en boutique n'a pas pu être enregistré : le client retrouve son avantage
+export async function giveBack(id: string) {
+  const data = await admin<{ discountCodeActivate: { userErrors: { message: string }[] } }>(
+    `mutation On($id: ID!) { discountCodeActivate(id: $id) { userErrors { message } } }`,
+    { id },
+  )
+  const errors = data.discountCodeActivate.userErrors
+  if (errors.length) throw new Error(errors.map((e) => e.message).join(" ; "))
+}
+
 // Met Shopify à jour pour un membre : nouveaux bons et anniversaire à créer, bons annulés à couper
 export async function syncMemberCodes(db: SupabaseClient, userId: string) {
   await cutIfNotVip(db, userId)
@@ -83,6 +122,7 @@ export async function syncMemberCodes(db: SupabaseClient, userId: string) {
   const pending = [...(vouchers ?? []), ...(birthdays ?? [])].filter((x) => new Date(x.expires_at ?? x.ends_at) > now)
   if (pending.length === 0 && (cancelled ?? []).length === 0) return
   const customer = pending.length > 0 ? await shopifyCustomer(db, userId) : null
+  const items = pending.length > 0 ? await eligibleItems(db) : null
 
   for (const v of (vouchers ?? []).filter((x) => new Date(x.expires_at) > now)) {
     const id = await createCode({
@@ -91,7 +131,7 @@ export async function syncMemberCodes(db: SupabaseClient, userId: string) {
       startsAt: now.toISOString(),
       endsAt: v.expires_at,
       context: { customers: { add: [customer] } },
-      customerGets: { value: { discountAmount: { amount: euros(v.value_cents), appliesOnEachItem: false } }, items: { all: true } },
+      customerGets: { value: { discountAmount: { amount: euros(v.value_cents), appliesOnEachItem: false } }, items },
       minimumRequirement: { subtotal: { greaterThanOrEqualToSubtotal: euros(rules?.voucher_min_cents ?? 15000) } },
       usageLimit: 1,
       appliesOncePerCustomer: true,
@@ -106,7 +146,7 @@ export async function syncMemberCodes(db: SupabaseClient, userId: string) {
       startsAt: b.starts_at,
       endsAt: b.ends_at,
       context: { customers: { add: [customer] } },
-      customerGets: { value: { percentage: b.rate / 100 }, items: { all: true } },
+      customerGets: { value: { percentage: b.rate / 100 }, items },
       usageLimit: 1,
       appliesOncePerCustomer: true,
       combinesWith: noCombination,

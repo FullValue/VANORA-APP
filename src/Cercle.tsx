@@ -96,12 +96,14 @@ export function CercleSpace({
   c,
   onShop,
   onCart,
+  onVip,
   shopAddress,
   preview = false,
 }: {
   c: Cercle
   onShop: () => void
   onCart: () => void
+  onVip?: () => void
   shopAddress: string | null
   // Aperçu de l'administration : compte fictif, aucun appel au serveur
   preview?: boolean
@@ -110,6 +112,7 @@ export function CercleSpace({
   const [picking, setPicking] = useState<CercleGiftRight | null>(null)
   const [pass, setPass] = useState<{ token: string; expires_at: string } | null>(null)
   const [passError, setPassError] = useState<string | null>(null)
+  const { publicPoints } = useCercle()
   const usable = c.vouchers.filter(isUsable)
   const openRights = c.gifts.filter((g) => g.status === "ouvert")
 
@@ -138,7 +141,12 @@ export function CercleSpace({
   return (
     <div className="cc-space">
       <CercleCard c={c} onOpen={() => setDetail(true)} />
-      <p className="cc-rule">1 € au prix hors remise = 1 point.</p>
+      <p className="cc-rule">{publicPoints ? "1 € payé = 1 point." : "1 € au prix hors remise = 1 point."}</p>
+      {onVip && (
+        <button type="button" className="cc-link" onClick={onVip}>
+          {c.tier === "vip" ? "Voir ma sélection privée VIP" : "La sélection privée VIP et ses conditions"}
+        </button>
+      )}
 
       {openRights.map((g) => (
         <section className="cc-gift-banner" key={g.id}>
@@ -235,6 +243,7 @@ export function CercleSpace({
 // --- Détail du statut et conditions
 function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
   const r = c.rules
+  const { publicPoints } = useCercle()
   const next = nextTierText(c)
   const rows: [string, string, string, string][] = [
     ["Accès sur 12 mois", "À l’inscription", `${pts(r.silver_cents)} points`, `${pts(r.vip_cents)} points et ${r.vip_days} jours d’achat distincts`],
@@ -281,8 +290,14 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
         </table>
         <h3>Les conditions</h3>
         <ul className="cc-conditions">
-          <li>1 € payé au prix hors remise = 1 point, vers le statut et vers le prochain bon.</li>
-          <li>Les articles en promotion publique, la livraison, les cartes cadeaux et les cadeaux ne rapportent pas de points.</li>
+          <li>
+            {publicPoints ? "1 € payé = 1 point, articles en promotion compris," : "1 € payé au prix hors remise = 1 point,"} vers le statut et
+            vers le prochain bon.
+          </li>
+          <li>
+            {publicPoints ? "La" : "Les articles en promotion publique, la"} livraison, les cartes cadeaux et les cadeaux ne rapportent pas de
+            points.
+          </li>
           <li>Un achat au tarif VIP compte uniquement pour le maintien du statut.</li>
           <li>Les points sont validés {r.return_days} jours après la remise de la commande ; le reliquat vers le bon est conservé.</li>
           <li>
@@ -416,6 +431,7 @@ export type CercleCartItem = {
   unitCents: number
   quantity: number
   giftCard?: boolean
+  collections?: string[]
 }
 
 // Repris par le récapitulatif du panier ; le port reste nul (inconnu) tant que Shopify ne l'a pas chiffré
@@ -444,7 +460,7 @@ export function CartCercle({
   onTotals: (t: CercleTotals | null) => void
   controller: MutableRefObject<(() => Promise<CercleCheckout>) | null>
 }) {
-  const { cercle: c, vip, publicVariants } = useCercle()
+  const { cercle: c, vip, publicVariants, eligibleCollection, publicPoints } = useCercle()
   const [chosen, setChosen] = useState<string | null>(null)
   const [samples, setSamples] = useState<CercleSample[]>([])
   const [picked, setPicked] = useState<string[]>([])
@@ -461,7 +477,9 @@ export function CartCercle({
     if (!c) return null
     const isPublic = (i: CercleCartItem) => Boolean(i.variantId && publicVariants.has(i.variantId))
     const hasPublic = items.some(isPublic)
-    const eligible = items.filter((i) => !i.giftCard && !isPublic(i))
+    const fullPrice = items.filter((i) => !i.giftCard && !isPublic(i))
+    // Bons et anniversaire : seulement la collection choisie par VANORA, si elle en a choisi une
+    const eligible = eligibleCollection ? fullPrice.filter((i) => i.collections?.includes(eligibleCollection)) : fullPrice
     const eligibleCents = eligible.reduce((s, i) => s + i.unitCents * i.quantity, 0)
     const vipOf = (i: CercleCartItem) =>
       vip.unlocked && i.variantId ? vip.offers.find((o) => o.variants.includes(i.variantId!)) : undefined
@@ -476,7 +494,7 @@ export function CartCercle({
       if (c.birthday && c.birthday.status === "disponible" && c.birthday.ready && new Date(c.birthday.starts_at) <= new Date()) {
         options.push({ kind: "birthday", code: c.birthday.code, rate: c.birthday.rate, saving: Math.round((eligibleCents * c.birthday.rate) / 100) })
       }
-      const vipItems = eligible.filter(vipOf)
+      const vipItems = fullPrice.filter(vipOf)
       if (vipItems.length > 0) {
         const offers = [...new Set(vipItems.map((i) => vipOf(i)!))]
         options.push({
@@ -486,8 +504,10 @@ export function CartCercle({
         })
       }
     }
-    return { hasPublic, eligible, eligibleCents, options, vipOf }
-  }, [c, vip, publicVariants, items])
+    // Articles qui rapportent des points : tout sauf les cartes cadeaux, promotions comprises si la règle le prévoit
+    const earning = publicPoints ? items.filter((i) => !i.giftCard) : fullPrice
+    return { hasPublic, earning, eligible, eligibleCents, options, vipOf }
+  }, [c, vip, publicVariants, eligibleCollection, publicPoints, items])
 
   // Port de chaque offre, chiffré par Shopify au montant après avantage
   const [shipping, setShipping] = useState<{ key: string; costs: Record<string, number> } | null>(null)
@@ -580,13 +600,15 @@ export function CartCercle({
     const ratio = selected.kind === "voucher" || selected.kind === "birthday"
       ? Math.max(0, analysis.eligibleCents - selected.saving) / Math.max(1, analysis.eligibleCents)
       : 1
-    for (const i of analysis.eligible) {
+    for (const i of analysis.earning) {
       const offer = vipSel ? analysis.vipOf(i) : undefined
       const gross = i.unitCents * i.quantity
       if (offer) status += Math.round((gross * (100 - offer.rate)) / 100)
       else {
-        status += Math.round(gross * ratio)
-        voucher += Math.round(gross * ratio)
+        // La remise ne porte que sur les articles éligibles
+        const net = Math.round(gross * (analysis.eligible.includes(i) ? ratio : 1))
+        status += net
+        voucher += net
       }
     }
     return { status, voucher }
@@ -610,7 +632,7 @@ export function CartCercle({
       <h2>Le Cercle · {tierLabel(c.tier)}</h2>
       {analysis.hasPublic && (
         <p className="cc-note">
-          Un article de votre panier bénéficie déjà d’une offre et ne rapporte pas de points. Bons et tarifs du Cercle ne
+          Un article de votre panier bénéficie déjà d’une offre{publicPoints ? "" : " et ne rapporte pas de points"}. Bons et tarifs du Cercle ne
           s’appliquent pas à cette commande ; vos bons restent disponibles.
         </p>
       )}
@@ -755,10 +777,16 @@ export function PurchaseRecap({ order, onCard }: { order: string; onCard: () => 
 
 // --- Fiche produit : ce que rapporte l'article
 export function ProductCercleNote({ variantId }: { variantId?: string }) {
-  const { cercle: c, vip, publicVariants } = useCercle()
+  const { cercle: c, vip, publicVariants, publicPoints } = useCercle()
   if (!c || !variantId) return null
   if (publicVariants.has(variantId)) {
-    return <p className="cc-product-note">Cet article bénéficie déjà d’une offre et ne rapporte pas de points.</p>
+    return (
+      <p className="cc-product-note">
+        {publicPoints
+          ? "Cet article bénéficie déjà d’une offre. Vos points sont calculés sur le prix payé."
+          : "Cet article bénéficie déjà d’une offre et ne rapporte pas de points."}
+      </p>
+    )
   }
   const offer = vip.unlocked ? vip.offers.find((o) => o.variants.includes(variantId)) : undefined
   if (offer) {

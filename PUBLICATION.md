@@ -78,10 +78,19 @@ Restent aussi :
 ## Le Cercle VANORA V2 (cahier des charges)
 
 1. Base : exécuter `supabase/032_cercle_v2.sql` dans l'éditeur SQL (idempotent, avant ou après 033). Le Cercle reste **désactivé** : les clients gardent l'ancienne carte.
-2. Fonctions serveur : déployer `cercle` (`--no-verify-jwt`) ; `shopify-orders` est déjà en ligne.
+   Exécuter ensuite `033_espace_vendeur.sql`, puis `034_cercle_rattachement.sql` (et de nouveau 034 si 032 est rejoué), `035_cercle_en_boutique.sql` et `036_points_sur_promotions.sql` (1 € payé = 1 point, promotions comprises : écart décidé par rapport au cahier des charges).
+2. Fonctions serveur : après 034, redéployer `cercle` et `shopify-orders` (`--no-verify-jwt`).
 3. Shopify, application reliée à `SHOPIFY_ADMIN_TOKEN` ou `SHOPIFY_CLIENT_ID` : autorisations `read_orders`, `read_customers`, `write_customers`, `read_discounts`, `write_discounts`.
 4. Webhooks Shopify vers `https://ccwtjmkejpcbeihnoynr.supabase.co/functions/v1/shopify-orders` : `orders/create`, `orders/updated`, `orders/cancelled`, `refunds/create`, signés avec `SHOPIFY_WEBHOOK_SECRET`.
 5. Recette (voir `supabase/tests/cercle_recette.sql`, 39 cas), puis **Administration › Le Cercle V2 › Mettre en service**. Seuls les achats payés après cette date comptent.
+
+L'application Shopify « VANORA App » appartient à l'organisation de la boutique (créée et installée le 30 décembre 2026). Il suffit de renseigner `SHOPIFY_CLIENT_ID` et `SHOPIFY_CLIENT_SECRET` ; `SHOPIFY_ADMIN_TOKEN`, s'il existe, passe avant. Le contrôle quotidien demande l'extension `pg_cron` : l'activer, puis rejouer 034.
+
+Rattachement des achats :
+- **En boutique**, le vendeur scanne la carte, choisit au besoin un bon ou l'offre anniversaire du client (coupé aussitôt dans Shopify) et saisit le montant hors promotions (réglage « Points en boutique avec le scanner »). Les ventes de la caisse Shopify ne comptent alors pas une seconde fois.
+- **Sur le site**, le panier doit envoyer un attribut nommé exactement `Carte VANORA` avec le numéro de carte (`VM` suivi de 10 caractères). Le champ reste à ajouter au thème Shopify. Un numéro inconnu crée une alerte.
+- **Contrôle quotidien** : chaque nuit, les commandes récentes sont relues dans Shopify (application reliée, autorisation `read_orders`). Résultat dans Administration › Le Cercle V2.
+- **Produits éligibles** : créer dans Shopify une collection sans les articles en promotion, puis saisir son identifiant dans les règles. Laissée vide, les bons s'appliquent à toute la boutique.
 
 Hors de l'app (Shopify Basic) : Shopify ne contrôle que le minimum de sous-total du bon. L'app refuse un bon avec une promotion publique ; sur le site et en caisse, la commande passe, puis l'équipe reçoit une alerte (« cumul » ou « minimum_bon »). Les lignes en promotion publique ne rapportent alors aucun point ; les autres lignes gardent les leurs.
 
