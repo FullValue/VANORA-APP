@@ -50,7 +50,8 @@ const areas: { id: Area; title: string; groups: { title: string; entries: Entry[
           { tab: "Scanner", text: "Lire la carte d’un client ou une carte cadeau", words: "qr code camera points achat" },
           { tab: "Clients", text: "Les fiches, les messages et les accès", words: "compte email message vip" },
           { tab: "Demandes de faveur", text: "Répondre aux demandes envoyées depuis les favoris", words: "reponse favoris" },
-          { tab: "Annonces", text: "Écrire à tous les clients", words: "notification message publier" },
+          { tab: "Notifications clients", text: "Envois ciblés et flows automatiques", words: "notification push message flow scenario campagne filtre cibler annonce" },
+          { tab: "Annonces", text: "Un message affiché à tous dans l’app", words: "notification message publier" },
         ],
       },
       {
@@ -319,7 +320,7 @@ const shortcuts = [
   { tab: "Scanner", label: "Scanner une carte", icon: "scan" },
   { tab: "Préparation", label: "Préparer les commandes", icon: "box" },
   { tab: "Promotions", label: "Faire une promotion", icon: "percent" },
-  { tab: "Annonces", label: "Écrire aux clients", icon: "megaphone" },
+  { tab: "Notifications clients", label: "Écrire aux clients", icon: "megaphone" },
 ]
 
 export function Shortcuts({ open }: { open: (tab: string) => void }) {

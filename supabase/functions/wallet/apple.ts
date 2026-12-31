@@ -79,22 +79,122 @@ const sha1 = async (data: Uint8Array<ArrayBuffer>) =>
 
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 
-export async function buildPkpass(card: Card, look: Look, webServiceURL: string): Promise<Uint8Array<ArrayBuffer>> {
-  const s = await getSigner()
+// --- Cartes en pierre du Cercle : images rangées dans le stockage public (media/wallet)
+type Files = Record<string, Uint8Array<ArrayBuffer>>
+const TIERS = {
+  bronze: { name: "Bronze", background: "rgb(42, 23, 12)" },
+  silver: { name: "Silver", background: "rgb(30, 31, 34)" },
+  vip: { name: "VIP", background: "rgb(34, 7, 10)" },
+}
+const artCache = new Map<string, Promise<Uint8Array<ArrayBuffer>>>()
+
+function art(name: string) {
+  let file = artCache.get(name)
+  if (!file) {
+    file = fetch(`${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/media/wallet/${name}`).then(async (res) => {
+      if (!res.ok) throw new Error(`Image Wallet ${name} : ${res.status}`)
+      return new Uint8Array(await res.arrayBuffer())
+    })
+    file.catch(() => artCache.delete(name))
+    // Le serveur garde peu d'images à la fois
+    if (artCache.size > 12) artCache.delete(artCache.keys().next().value!)
+    artCache.set(name, file)
+  }
+  return file
+}
+
+async function stoneCard(c: NonNullable<Card["cercle"]>, card: Card, backFields: unknown[]) {
+  const look = TIERS[c.tier]
+  // Un cran tous les dix points ; un bon à utiliser remplit le logo. En VIP, le logo est toujours en or.
+  const level = Math.max(0, Math.min(20, Math.floor((c.points / c.goal) * 20)))
+  const full = String(c.voucher ? 20 : level).padStart(2, "0")
+  const poster = c.tier === "vip" ? "affiche-vip" : `affiche-${c.tier}-${full}`
+  const strip = `bandeau-${c.tier}-${full}`
+  const [poster2, poster3, strip2, strip3] = await Promise.all(
+    [`${poster}@2x.png`, `${poster}@3x.png`, `${strip}@2x.png`, `${strip}@3x.png`].map(art),
+  )
+  const points = {
+    key: "points",
+    label: "Points",
+    value: `${c.points} / ${c.goal}`,
+    changeMessage: "Votre solde VANORA : %@ points.",
+  }
+  const header = c.voucher ? { key: "voucher", label: "Bon à utiliser", value: c.voucher, changeMessage: "Un bon de %@ vous attend." } : points
+  const member = { key: "member", label: "Membre", value: card.name ?? card.memberCode }
+  const reward = c.voucher
+    ? { ...points, textAlignment: "PKTextAlignmentRight" }
+    : { key: "reward", label: "À débloquer", value: c.reward, textAlignment: "PKTextAlignmentRight" }
+  const tier = { key: "tier", value: look.name }
+  return {
+    pass: {
+      backgroundColor: look.background,
+      foregroundColor: "rgb(251, 240, 220)",
+      labelColor: "rgb(222, 206, 180)",
+      // iOS 27 affiche l'image pleine carte ; les versions d'avant prennent la carte classique à bandeau
+      posterGeneric: { headerFields: [header], primaryFields: [member, reward], footerFields: [tier], backFields },
+      storeCard: {
+        headerFields: [header],
+        secondaryFields: [member, { ...tier, label: "Statut", textAlignment: "PKTextAlignmentRight" }],
+        auxiliaryFields: [{ ...reward, textAlignment: "PKTextAlignmentLeft" }],
+        backFields,
+      },
+    },
+    files: {
+      "artwork@2x.png": poster2,
+      "artwork@3x.png": poster3,
+      "strip@2x.png": strip2,
+      "strip@3x.png": strip3,
+      "primaryLogo.png": fromBase64(images["primary-logo.png"]),
+      "primaryLogo@2x.png": fromBase64(images["primary-logo@2x.png"]),
+      "primaryLogo@3x.png": fromBase64(images["primary-logo@3x.png"]),
+    } as Files,
+  }
+}
+
+// La carte simple d'avant le Cercle : couleurs réglées dans l'admin
+function plainCard(card: Card, look: Look, backFields: unknown[]) {
   const secondary = [{ key: "member", label: "MEMBRE", value: card.name ?? card.memberCode }]
   if (card.vip) secondary.push({ key: "status", label: "STATUT", value: "Cercle VIP" })
+  return {
+    pass: {
+      backgroundColor: rgb(look.background),
+      foregroundColor: rgb(look.foreground),
+      labelColor: rgb(look.label),
+      storeCard: {
+        headerFields: [{
+          key: "points",
+          label: "POINTS",
+          value: card.points,
+          changeMessage: "Votre solde VANORA est de %@ points.",
+        }],
+        secondaryFields: secondary,
+        auxiliaryFields: card.nextReward
+          ? [{
+            key: "next",
+            label: "PROCHAINE RÉCOMPENSE",
+            value: `${card.nextReward.title} · encore ${card.nextReward.points - card.points} pts`,
+          }]
+          : [],
+        backFields,
+      },
+    },
+    files: {} as Files,
+  }
+}
+
+// webServiceURL absent : carte d'essai, qui ne se met pas à jour
+export async function buildPkpass(card: Card, look: Look, webServiceURL: string | null): Promise<Uint8Array<ArrayBuffer>> {
+  const s = await getSigner()
+  const backFields = look.back.map((f, i) => ({ key: `back${i}`, label: f.label, value: f.value }))
+  const design = card.cercle ? await stoneCard(card.cercle, card, backFields) : plainCard(card, look, backFields)
   const pass = {
     formatVersion: 1,
     passTypeIdentifier: s.passTypeId,
     teamIdentifier: s.teamId,
     serialNumber: card.serial,
-    authenticationToken: card.authToken,
-    webServiceURL,
+    ...(webServiceURL ? { authenticationToken: card.authToken, webServiceURL } : {}),
     organizationName: look.organization,
     description: `Carte membre ${look.organization}`,
-    backgroundColor: rgb(look.background),
-    foregroundColor: rgb(look.foreground),
-    labelColor: rgb(look.label),
     sharingProhibited: true,
     barcodes: [{
       format: "PKBarcodeFormatQR",
@@ -102,27 +202,11 @@ export async function buildPkpass(card: Card, look: Look, webServiceURL: string)
       messageEncoding: "iso-8859-1",
       altText: card.memberCode,
     }],
-    storeCard: {
-      headerFields: [{
-        key: "points",
-        label: "POINTS",
-        value: card.points,
-        changeMessage: "Votre solde VANORA est de %@ points.",
-      }],
-      secondaryFields: secondary,
-      auxiliaryFields: card.nextReward
-        ? [{
-          key: "next",
-          label: "PROCHAINE RÉCOMPENSE",
-          value: `${card.nextReward.title} · encore ${card.nextReward.points - card.points} pts`,
-        }]
-        : [],
-      backFields: look.back.map((f, i) => ({ key: `back${i}`, label: f.label, value: f.value })),
-    },
+    ...design.pass,
   }
 
-  const logo = look.darkBackground ? "logo-light" : "logo-dark"
-  const files: Record<string, Uint8Array<ArrayBuffer>> = {
+  const logo = card.cercle || look.darkBackground ? "logo-light" : "logo-dark"
+  const files: Files = {
     "pass.json": new TextEncoder().encode(JSON.stringify(pass)),
     "icon.png": fromBase64(images["icon.png"]),
     "icon@2x.png": fromBase64(images["icon@2x.png"]),
@@ -130,6 +214,7 @@ export async function buildPkpass(card: Card, look: Look, webServiceURL: string)
     "logo.png": fromBase64(images[`${logo}.png`]),
     "logo@2x.png": fromBase64(images[`${logo}@2x.png`]),
     "logo@3x.png": fromBase64(images[`${logo}@3x.png`]),
+    ...design.files,
   }
   const manifest: Record<string, string> = {}
   for (const [name, data] of Object.entries(files)) manifest[name] = await sha1(data)

@@ -20,6 +20,7 @@ import {
 } from "./navigation"
 import { HomeCarousel } from "../HomeCarousel"
 import CercleAdmin from "./CercleAdmin"
+import NotificationsAdmin from "./NotificationsAdmin"
 import { shopifyConfigured } from "../commerce/shopify"
 import { HistoryView, OrdersView, ScannerView } from "../seller/Seller"
 import { adminSetRole, adminStaff, type Role, type StaffMember } from "../backend/seller"
@@ -3729,7 +3730,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
       <main className="adm-main">
         {backendMode === "local" && (
           <p className="adm-banner">
-            Mode développement : ces données restent sur cet appareil et ne sont pas en ligne.
+            Aperçu avec des exemples : rien n’est envoyé ni enregistré en ligne.
           </p>
         )}
         <FocusField.Provider value={wanted}>
@@ -3768,6 +3769,7 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Commandes" && <Orders onPrepare={() => setTab("Préparation")} />}
         {tab === "Fidélité clients" && <LoyaltyMembers />}
         {tab === "Le Cercle V2" && <CercleAdmin />}
+        {tab === "Notifications clients" && <NotificationsAdmin />}
         {tab === "Cartes cadeaux" && <GiftCards />}
         {tab === "Clients" && <Customers onLoyalty={() => setTab("Fidélité clients")} />}
         {tab === "Produits" && <Products />}

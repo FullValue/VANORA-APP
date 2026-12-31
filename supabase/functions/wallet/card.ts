@@ -12,6 +12,8 @@ export type Card = {
   name: string | null
   nextReward: { title: string; points: number } | null
   updatedAt: string
+  // Le Cercle V2 : statut, jauge vers le prochain bon et bon à utiliser ; null tant qu'il n'est pas en service
+  cercle: { tier: "bronze" | "silver" | "vip"; points: number; goal: number; reward: string; voucher: string | null } | null
 }
 
 export type Look = {
@@ -73,18 +75,49 @@ export async function ensurePass(db: SupabaseClient, userId: string): Promise<Pa
   return data as PassRow
 }
 
+const euros = (cents: number) =>
+  `${(cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}\u00a0€`
+
+async function loadCercle(db: SupabaseClient, userId: string): Promise<Card["cercle"]> {
+  const { data: rules } = await db.from("cercle_rules").select("*").eq("id", 1).maybeSingle()
+  if (!rules?.enabled) return null
+  const [tier, member, vouchers] = await Promise.all([
+    db.rpc("cercle_tier", { p_user: userId }),
+    db.from("cercle_members").select("voucher_cents").eq("user_id", userId).maybeSingle(),
+    db.from("cercle_vouchers").select("value_cents").eq("user_id", userId).eq("status", "disponible")
+      .gt("expires_at", new Date().toISOString()).order("expires_at").limit(1),
+  ])
+  const failed = tier.error ?? member.error ?? vouchers.error
+  if (failed) throw new Error(`Cercle illisible : ${failed.message}`)
+  const t = tier.data as "bronze" | "silver" | "vip"
+  const ready = vouchers.data?.[0]?.value_cents
+  return {
+    tier: t,
+    points: Math.floor(Number(member.data?.voucher_cents ?? 0) / 100),
+    goal: Math.round(Number(rules.tranche_cents) / 100),
+    reward: `Bon de ${euros(Number(rules[`voucher_${t}_cents`]))}`,
+    voucher: ready ? euros(Number(ready)) : null,
+  }
+}
+
 export async function loadCard(db: SupabaseClient, pass: PassRow): Promise<Card> {
-  const { data, error } = await db.rpc("wallet_card_data", { p_user: pass.user_id })
+  const [{ data, error }, cercle] = await Promise.all([
+    db.rpc("wallet_card_data", { p_user: pass.user_id }),
+    loadCercle(db, pass.user_id),
+  ])
   if (error || !data) throw new Error(`Carte illisible : ${error?.message ?? "client introuvable"}`)
   return {
     serial: pass.serial,
     authToken: pass.auth_token,
     userId: pass.user_id,
-    points: Number(data.points ?? 0),
+    points: cercle?.points ?? Number(data.points ?? 0),
     memberCode: data.member_code,
-    vip: Boolean(data.vip),
-    name: data.name ? String(data.name).toUpperCase() : null,
-    nextReward: data.next_reward
+    vip: cercle ? cercle.tier === "vip" : Boolean(data.vip),
+    cercle,
+    name: data.name ? (cercle ? String(data.name) : String(data.name).toUpperCase()) : null,
+    nextReward: cercle
+      ? { title: cercle.reward, points: cercle.goal }
+      : data.next_reward
       ? { title: data.next_reward.title, points: Number(data.next_reward.points) }
       : null,
     updatedAt: pass.updated_at,

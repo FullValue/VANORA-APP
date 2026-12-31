@@ -1196,7 +1196,7 @@ const adminMessages: Record<string, string> = {
 }
 
 async function adminCall<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  if (!supabase) throw new Error("L’administration n’est pas reliée à sa base.")
+  if (!supabase) throw new Error("Dans l’aperçu, cette rubrique reste vide : elle se remplit dans l’app, avec les vrais clients.")
   const { data, error } = await supabase.rpc(name, args)
   if (error) {
     const known = Object.keys(adminMessages).find((key) => error.message.includes(key))

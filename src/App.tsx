@@ -36,6 +36,7 @@ import {
 } from "./data/journal"
 import qrcode from "qrcode-generator"
 import { addLoyaltyCardToWallet, walletKind } from "./commerce/wallet"
+import { allowOffers, clearBadge, enablePush, offersAllowed, pushState, pushSupported, startPush, type PushState } from "./commerce/push"
 import Admin, { adminEntry } from "./admin/Admin"
 import Seller, { sellerEntry } from "./seller/Seller"
 import { dismissTeamLive, readTeamInbox, removeTeamNotification, startTeam, useTeam } from "./seller/team"
@@ -8077,6 +8078,77 @@ function openNotificationTarget(
   } else if (target?.startsWith("screen:")) go(target.slice(7) as Screen)
 }
 
+// Le client choisit : les nouvelles de ses commandes sur l'écran verrouillé, et à part, les offres
+function PushChoice() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [offers, setOffers] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    clearBadge()
+    const read = () => void pushState().then(setState, () => undefined)
+    read()
+    void offersAllowed().then(setOffers, () => undefined)
+    // Au retour des Réglages de l'iPhone, l'état peut avoir changé
+    const onVisible = () => !document.hidden && read()
+    document.addEventListener("visibilitychange", onVisible)
+    return () => document.removeEventListener("visibilitychange", onVisible)
+  }, [])
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Votre choix n’a pas été enregistré.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!state) return null
+  return (
+    <section className="push-choice">
+      {state !== "actif" ? (
+        <>
+          <h2>Soyez prévenu, même app fermée</h2>
+          <p>
+            {state === "refuse"
+              ? "Les notifications de VANORA sont coupées. Pour les recevoir : Réglages de l’iPhone, Apps, VANORA, Notifications."
+              : "Le suivi de vos commandes, vos rendez-vous et vos bons, directement sur votre écran."}
+          </p>
+          {state === "a_demander" && (
+            <button type="button" className="push-on" disabled={busy} onClick={() => void run(async () => setState(await enablePush()))}>
+              Activer les notifications
+            </button>
+          )}
+        </>
+      ) : (
+        <label>
+          <span>
+            <b>Offres et nouveautés</b>
+            <small>En plus du suivi de vos commandes. Vous pouvez arrêter à tout moment.</small>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={offers}
+            disabled={busy}
+            onChange={(e) => {
+              const on = e.target.checked
+              void run(async () => {
+                await allowOffers(on)
+                setOffers(on)
+              })
+            }}
+          />
+          <i aria-hidden="true" />
+        </label>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}
+
 function Notifications({
   go,
   openOrder,
@@ -8098,6 +8170,7 @@ function Notifications({
         cart={false}
       />
       <main className="page notifications-page">
+        {customer && pushSupported && <PushChoice />}
         <NotificationCenter
           title="Notifications"
           items={items}
@@ -9232,6 +9305,10 @@ function App() {
   const openEvent = (id: string) => travel({ screen: "event", eventId: id })
   const openCreateur = (name: string) => travel({ screen: "createur", createur: name })
   const openProduct: OpenProduct = (handle) => travel({ screen: "product", productHandle: handle })
+  // Une notification touchée depuis l'écran verrouillé ouvre la page dont elle parle
+  const openPush = useRef<(target: string | null) => void>(() => undefined)
+  openPush.current = (target) => (target ? openNotificationTarget(target, go, openOrder, openProduct) : go("notifications"))
+  useEffect(() => void startPush((target) => openPush.current(target)), [])
   const openArticle = (id: string) => travel({ screen: "article", articleId: id })
   const chooseCollection = (handle: string) => {
     setCollection(handle)

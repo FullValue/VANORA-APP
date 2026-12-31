@@ -1,3 +1,4 @@
+import { detachPush } from "./push"
 import { useSyncExternalStore } from "react"
 import { App as NativeApp } from "@capacitor/app"
 import { Capacitor } from "@capacitor/core"
@@ -579,6 +580,8 @@ export async function signOut() {
   guestOrders = []
   setOrdersState({ bookings: [], giftCards: [], inbox: [], inboxReady: false, liveNotification: null })
   applyUser(null)
+  // Ce téléphone ne reçoit plus les notifications du compte ; sans réseau, on n'attend pas plus de deux secondes
+  await Promise.race([detachPush().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))])
   // Sans réseau, Supabase garde la session : le client serait reconnecté à la prochaine ouverture
   const failed = await client().auth.signOut().then(
     ({ error }) => Boolean(error),

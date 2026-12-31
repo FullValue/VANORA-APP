@@ -21,6 +21,7 @@
     "@capacitor/core": "^8.6.0",
     "@capacitor/haptics": "^8.0.3",
     "@capacitor/ios": "^8.6.0",
+    "@capacitor/push-notifications": "^8.1.4",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",
     "@stripe/stripe-js": "^10.2.1",
