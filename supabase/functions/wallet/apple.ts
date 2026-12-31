@@ -79,19 +79,19 @@ const sha1 = async (data: Uint8Array<ArrayBuffer>) =>
 
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 
-// --- Cartes en pierre du Cercle : images rangées dans le stockage public (media/wallet)
+// --- Cartes en pierre du Cercle : images rangées dans le stockage public (media/wallet/v2)
 type Files = Record<string, Uint8Array<ArrayBuffer>>
 const TIERS = {
   bronze: { name: "Bronze", background: "rgb(42, 23, 12)" },
   silver: { name: "Silver", background: "rgb(30, 31, 34)" },
-  vip: { name: "VIP", background: "rgb(34, 7, 10)" },
+  vip: { name: "VIP", background: "rgb(36, 24, 12)" },
 }
 const artCache = new Map<string, Promise<Uint8Array<ArrayBuffer>>>()
 
 function art(name: string) {
   let file = artCache.get(name)
   if (!file) {
-    file = fetch(`${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/media/wallet/${name}`).then(async (res) => {
+    file = fetch(`${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/media/wallet/v2/${name}`).then(async (res) => {
       if (!res.ok) throw new Error(`Image Wallet ${name} : ${res.status}`)
       return new Uint8Array(await res.arrayBuffer())
     })
