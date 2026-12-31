@@ -1,6 +1,7 @@
 // Administration du Cercle VANORA V2 : mise en service, règles, cadeaux, échantillons, sélection VIP,
 // campagnes publiques, contrôle des membres, alertes et journal. Toute modification est journalisée en base.
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { FocusField } from "./navigation"
 import { adminFindMember, invokeFunction, supabase } from "../backend"
 import { CercleSpace } from "../Cercle"
 import type { Cercle, Tier } from "../commerce/cercle"
@@ -38,10 +39,17 @@ function useTable<T>(table: string, order = "created_at") {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+  const wanted = useContext(FocusField) === title
+  const [open, setOpen] = useState(wanted)
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!wanted) return
+    setOpen(true)
+    box.current?.scrollIntoView({ block: "start" })
+  }, [wanted])
   return (
-    <section className="adm-panel">
-      <button className="adm-cc-toggle" onClick={() => setOpen(!open)}>
+    <section className="adm-panel" ref={box}>
+      <button className="adm-cc-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <b>{title}</b>
         <span aria-hidden="true">{open ? "−" : "+"}</span>
       </button>

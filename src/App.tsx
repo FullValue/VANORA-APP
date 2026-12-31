@@ -2000,6 +2000,7 @@ function Home({
             <div className="home-card">
               <LoyaltyCard
                 name={customer ? customerName : null}
+                vip={Boolean(customer) && cercle?.tier === "vip"}
                 points={customer && cercle ? pts(cercle.voucher_cents) : customer && loyalty ? loyalty.points : undefined}
                 onOpen={() => go(customer ? "loyalty" : "auth")}
               />
@@ -6356,6 +6357,7 @@ function Account({
           <div className="account-card">
             <LoyaltyCard
               name={displayName}
+              vip={signedIn && cercle?.tier === "vip"}
               points={signedIn && cercle ? pts(cercle.voucher_cents) : signedIn && ordersState.loyalty ? ordersState.loyalty.points : undefined}
               onOpen={() => go("loyalty")}
             />
@@ -6456,9 +6458,12 @@ function Account({
 function LoyaltyCard({
   name,
   points,
+  vip = false,
   onOpen,
 }: {
   name: string | null
+  // Membre VIP : travertin et pierre bordeaux, monogramme doré
+  vip?: boolean
   // Sur l'accueil : les points s'affichent sur la carte et un toucher ouvre « Ma carte »
   points?: number
   onOpen?: () => void
@@ -6526,9 +6531,8 @@ function LoyaltyCard({
         onPointerLeave={untilt}
       >
         <span className="loyalty-card-body">
-          <span className="loyalty-face loyalty-front">
-            <span className="loyalty-label">Carte membre</span>
-            <img className="engraved-logo loyalty-mark" src="/vanora/logo.png" alt="VANORA" />
+          <span className={vip ? "loyalty-face loyalty-front is-vip" : "loyalty-face loyalty-front"}>
+            <span className="loyalty-label">{vip ? "Le Cercle VANORA" : "Carte membre"}</span>
             {name && <span className="loyalty-front-name">{name}</span>}
             {points != null && (
               <span className="loyalty-front-points">
@@ -6699,13 +6703,14 @@ function Loyalty({ go }: { go: (s: Screen) => void }) {
       <main className="page loyalty-page">
         {cercle && customer ? (
           <>
-            <LoyaltyCard name={customerName} />
+            <LoyaltyCard name={customerName} vip={cercle.tier === "vip"} />
             <CercleSpace
               c={cercle}
               onShop={() => go("shop")}
               onCart={() => go(cartCount > 0 ? "cart" : "shop")}
               onVip={() => go("vip")}
               shopAddress={settings.address ?? null}
+              wallet={settings.wallet_enabled ? <WalletButton /> : null}
             />
           </>
         ) : (

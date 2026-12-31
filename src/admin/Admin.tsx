@@ -1,5 +1,23 @@
 import { demoMode } from "../commerce/demoMode"
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import {
+  AdmIcon,
+  AdminSearch,
+  AdminTabs,
+  AreaPage,
+  areaOf,
+  areaTitle,
+  closeSheet,
+  FocusField,
+  leaveForm,
+  rememberTab,
+  Shortcuts,
+  Switch,
+  Toast,
+  unsaved,
+  type Area,
+  type SearchField,
+} from "./navigation"
 import { HomeCarousel } from "../HomeCarousel"
 import CercleAdmin from "./CercleAdmin"
 import { shopifyConfigured } from "../commerce/shopify"
@@ -39,6 +57,7 @@ import {
   useContent,
   type HomeCard,
   type Settings,
+  adminPatch,
   adminSave,
   adminSession,
   adminSetGiftCardStatus,
@@ -76,10 +95,13 @@ const SHOP = "https://admin.shopify.com/store/c60uks-ff"
 type Field = {
   key: string
   label: string
-  type?: "text" | "textarea" | "number" | "datetime" | "bool" | "image" | "video" | "select"
+  type?: "text" | "textarea" | "number" | "datetime" | "bool" | "image" | "video" | "select" | "color"
   options?: { value: string; label: string }[]
   required?: boolean
   help?: string
+  // Intertitre du formulaire ; « advanced » : rangé dans « Options avancées »
+  group?: string
+  advanced?: boolean
 }
 
 type Section = {
@@ -100,7 +122,8 @@ const position: Field = {
   key: "position",
   label: "Ordre d’affichage",
   type: "number",
-  help: "Le plus petit nombre s’affiche en premier.",
+  help: "Le plus petit nombre s’affiche en premier. Plus simple : le bouton « Changer l’ordre » de la liste.",
+  advanced: true,
 }
 
 const sections: Record<string, Section> = {
@@ -155,7 +178,7 @@ const sections: Record<string, Section> = {
   Journal: {
     table: "articles",
     title: "Journal",
-    intro: "Vos articles. Dans le texte : « ## » pour un intertitre, « > » pour une citation, une ligne vide entre les paragraphes. Le bouton sous le texte y insère une photo.",
+    intro: "Les articles du Journal.",
     singular: "un article",
     slugFrom: "title",
     defaults: { published: true, category: "matieres", minutes: 4, position: 0 },
@@ -179,8 +202,8 @@ const sections: Record<string, Section> = {
       { key: "image", label: "Photo principale", type: "image" },
       { key: "video", label: "Film (remplace la photo en tête d’article)", type: "video" },
       { key: "minutes", label: "Temps de lecture (minutes)", type: "number" },
-      { key: "collection", label: "Collection Shopify liée", help: "Son identifiant, par exemple nos-meilleures-ventes." },
-      { key: "body", label: "Texte", type: "textarea" },
+      { key: "collection", advanced: true, label: "Collection Shopify liée", help: "Son identifiant, par exemple nos-meilleures-ventes." },
+      { key: "body", label: "Texte", type: "textarea", help: "Une ligne vide sépare deux paragraphes. Commencez une ligne par ## pour un intertitre, par > pour une citation." },
       position,
       published,
     ],
@@ -244,7 +267,7 @@ const sections: Record<string, Section> = {
         help: "Payé dans l’app à la réservation ; le reste se règle sur place. Vide : le prix entier est payé dans l’app.",
       },
       { key: "booking_open", label: "Réservations ouvertes", type: "bool" },
-      { key: "date_label", label: "Date affichée en texte (facultatif)", help: "Utilisée seulement sans date précise." },
+      { key: "date_label", advanced: true, label: "Date affichée en texte (facultatif)", help: "Utilisée seulement sans date précise." },
       position,
       published,
     ],
@@ -311,7 +334,7 @@ const coffretSection: Section = {
     { key: "allow_duplicates", label: "Autoriser plusieurs fois le même parfum", type: "bool" },
     { key: "description", label: "Texte de présentation", type: "textarea" },
     { key: "image", label: "Photo", type: "image" },
-    { key: "position", label: "Ordre d’affichage", type: "number" },
+    position,
     { key: "published", label: "Proposé dans l’app", type: "bool" },
   ],
 }
@@ -330,51 +353,51 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
   "L’accueil": {
     intro: "Ce que le client voit en ouvrant l’app. Laissé vide, le contenu d’origine reste affiché.",
     fields: [
-      { key: "hero_image", label: "Photo d’accueil", type: "image" },
+      { key: "hero_image", group: "En haut de l’accueil", label: "Photo d’accueil", type: "image" },
       { key: "hero_subtitle", label: "Phrase d’accueil", help: "Sous « Bonjour » en haut de l’accueil." },
       { key: "home_explore_label", label: "Bouton « Explorer les parfums »" },
       { key: "home_advisor_label", label: "Bouton « Trouver mon parfum »" },
       { key: "home_promo_title", label: "Titre de la rangée promotions", help: "Par exemple : Promotions" },
       { key: "home_families_title", label: "Titre de la rangée des familles olfactives", help: "Par exemple : Votre famille olfactive" },
       {
-        key: "new_badge_days",
+        key: "new_badge_days", group: "Badge « Nouveau »",
         label: "Durée du badge « Nouveau » (jours)",
         type: "number",
         help: "Un parfum de la collection Shopify « Nouveautés » garde le badge tant qu’il a été mis en ligne il y a moins de ce nombre de jours. Vide : 45 jours.",
       },
-      { key: "home_maisons_title", label: "Titre du bandeau des maisons", help: "Ce bandeau est masqué sur l’accueil pour le moment : ce titre n’est pas affiché." },
+      { key: "home_maisons_title", group: "Titres des rubriques", label: "Titre du bandeau des maisons", help: "Ce bandeau est masqué sur l’accueil pour le moment : ce titre n’est pas affiché." },
       { key: "home_maisons_subtitle", label: "Titre de la page Créateurs", help: "Par exemple : Des créateurs singuliers" },
       { key: "home_gift_title", label: "Titre de la carte cadeau" },
       { key: "home_advisor_title", label: "Conseiller : titre" },
       { key: "home_advisor_text", label: "Conseiller : texte" },
       { key: "home_launch_title", label: "Titre des sorties" },
       { key: "home_experience_title", label: "Titre des expériences" },
-      { key: "onboarding_title", label: "Écran d’inscription : titre" },
+      { key: "onboarding_title", group: "Écran d’inscription", label: "Écran d’inscription : titre" },
       { key: "onboarding_subtitle", label: "Écran d’inscription : suite du titre" },
       { key: "onboarding_video", label: "Écran d’inscription : film", type: "video" },
-      { key: "vip_image", label: "Photo de l’espace VIP", type: "image" },
+      { key: "vip_image", group: "Espace VIP", label: "Photo de l’espace VIP", type: "image" },
     ],
   },
   "Fonctions de l’app": {
-    intro: "Décochez ce que vous ne voulez pas proposer : tout disparaît de l’app, sans mise à jour à publier.",
+    intro: "Chaque changement est enregistré aussitôt et visible dans l’app, sans mise à jour à publier.",
     fields: [
-      { key: "feature_delivery", label: "Livraison à domicile", type: "bool" },
+      { key: "feature_delivery", group: "Commander et recevoir", label: "Livraison à domicile", type: "bool" },
       { key: "feature_pickup", label: "Retrait en boutique", type: "bool" },
+      { key: "relay_enabled", label: "Mondial Relay au paiement", type: "bool", help: "Fonctionne une fois les identifiants Mondial Relay ajoutés." },
       { key: "feature_discount_codes", label: "Codes promotionnels au paiement", type: "bool" },
+      { key: "gift_cards_enabled", label: "Vente de cartes cadeaux", type: "bool" },
+      { key: "coffret_enabled", label: "Coffret découverte", type: "bool" },
       { key: "feature_refunds", label: "Bouton de demande de remboursement", type: "bool" },
-      { key: "feature_favors", label: "Bouton « Demander une faveur » dans les favoris", type: "bool" },
+      { key: "feature_favors", group: "Accueil et découverte", label: "Bouton « Demander une faveur » dans les favoris", type: "bool" },
       { key: "feature_promotions_home", label: "Rangée des promotions sur l’accueil", type: "bool" },
       { key: "feature_families_home", label: "Rangée des familles olfactives sur l’accueil", type: "bool" },
       { key: "feature_advisor", label: "Conseiller olfactif", type: "bool" },
       { key: "feature_journal", label: "Journal", type: "bool" },
-      { key: "feature_experiences", label: "Expériences et réservations", type: "bool" },
       { key: "feature_launches", label: "Prochaines sorties", type: "bool" },
+      { key: "feature_experiences", group: "Rendez-vous et VIP", label: "Expériences et réservations", type: "bool" },
       { key: "feature_vip", label: "Espace VIP", type: "bool" },
-      { key: "loyalty_enabled", label: "Programme de fidélité", type: "bool" },
+      { key: "loyalty_enabled", group: "Fidélité", label: "Programme de fidélité", type: "bool" },
       { key: "wallet_enabled", label: "Carte de fidélité dans Apple Wallet et Google Wallet", type: "bool" },
-      { key: "gift_cards_enabled", label: "Vente de cartes cadeaux", type: "bool" },
-      { key: "coffret_enabled", label: "Coffret découverte", type: "bool" },
-      { key: "relay_enabled", label: "Mondial Relay au paiement", type: "bool", help: "Fonctionne une fois les identifiants Mondial Relay ajoutés." },
     ],
   },
   "Système de points": {
@@ -403,11 +426,12 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
       { key: "wallet_enabled", label: "Proposer la carte Wallet dans l’écran Fidélité", type: "bool" },
       {
         key: "wallet_background",
+        type: "color",
         label: "Couleur de fond",
         help: "Code couleur, par exemple #F3ECE2 (crème, par défaut) ou #2B241D (brun). Le logo passe en clair sur un fond sombre.",
       },
-      { key: "wallet_foreground", label: "Couleur du texte", help: "Vide : choisie selon le fond. Par exemple #2B241D." },
-      { key: "wallet_label", label: "Couleur des intitulés", help: "Vide : choisie selon le fond. Par exemple #8A6F52." },
+      { key: "wallet_foreground", type: "color", label: "Couleur du texte", help: "Vide : choisie selon le fond. Par exemple #2B241D." },
+      { key: "wallet_label", type: "color", label: "Couleur des intitulés", help: "Vide : choisie selon le fond. Par exemple #8A6F52." },
       {
         key: "wallet_back_text",
         label: "Texte au dos de la carte",
@@ -505,8 +529,26 @@ function FieldInput({
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const text = value == null ? "" : String(value)
+  // Arrivée depuis la recherche : le réglage demandé est amené à l'écran et mis en évidence
+  const focused = useContext(FocusField) === field.key
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focused) box.current?.scrollIntoView({ block: "center" })
+  }, [focused])
   const control = () => {
     switch (field.type) {
+      case "color":
+        return (
+          <span className="ad-color">
+            <input
+              type="color"
+              aria-label={field.label}
+              value={/^#[0-9a-f]{6}$/i.test(text) ? text : "#f3ece2"}
+              onChange={(e) => onChange(e.target.value.toUpperCase())}
+            />
+            <input value={text} placeholder="Automatique" onChange={(e) => onChange(e.target.value || null)} />
+          </span>
+        )
       case "textarea":
         return (
           <textarea
@@ -557,8 +599,13 @@ function FieldInput({
         return (
           <div className="adm-image">
             {text && (field.type === "video" ? <video src={text} controls muted playsInline /> : <img src={text} alt="" />)}
+            <span className="ad-file">
+              {uploading
+                ? "Envoi en cours…"
+                : `${text ? "Changer" : "Choisir"} ${field.type === "video" ? "le film" : "la photo"}`}
             <input
               type="file"
+              aria-label={field.label}
               accept={field.type === "video" ? "video/mp4,video/*" : "image/*"}
               disabled={uploading}
               onChange={async (e) => {
@@ -575,12 +622,12 @@ function FieldInput({
                 }
               }}
             />
+            </span>
             {text && (
               <button type="button" className="adm-link" onClick={() => onChange(null)}>
                 Retirer
               </button>
             )}
-            {uploading && <small>Envoi…</small>}
             {error && <small className="adm-error">{error}</small>}
           </div>
         )
@@ -596,21 +643,17 @@ function FieldInput({
   }
   if (field.type === "bool") {
     return (
-      <label className="adm-check">
-        <input
-          type="checkbox"
-          checked={Boolean(value)}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-        {field.label}
-      </label>
+      <div ref={box} className={focused ? "ad-target" : undefined}>
+        <Switch checked={Boolean(value)} label={field.label} help={field.help} onChange={onChange} />
+      </div>
     )
   }
   return (
+    <div ref={box} className={focused ? "ad-target" : undefined}>
     <label className="adm-field">
       <span>
         {field.label}
-        {field.required && " *"}
+        {field.required && <i> obligatoire</i>}
       </span>
       {control()}
       {field.key === "body" && (
@@ -641,7 +684,24 @@ function FieldInput({
       )}
       {field.help && <small>{field.help}</small>}
     </label>
+    </div>
   )
+}
+
+// Relie la flèche « Retour » de l'en-tête à la fermeture de la fiche ouverte
+function useSheet(close?: () => void) {
+  const latest = useRef(close)
+  latest.current = close
+  const open = Boolean(close)
+  useEffect(() => {
+    if (!open) return
+    window.scrollTo(0, 0)
+    const handler = () => latest.current?.()
+    closeSheet.current = handler
+    return () => {
+      if (closeSheet.current === handler) closeSheet.current = null
+    }
+  }, [open])
 }
 
 function Editor({
@@ -664,6 +724,28 @@ function Editor({
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   useEffect(() => setRow(initial), [initial])
+  const dirty = fields.some((f) => (row[f.key] ?? "") !== (initial[f.key] ?? ""))
+  useEffect(() => {
+    unsaved.current = dirty
+    return () => {
+      unsaved.current = false
+    }
+  }, [dirty])
+  useSheet(onCancel)
+  const wanted = useContext(FocusField)
+  const main = fields.filter((f) => !f.advanced)
+  const advanced = fields.filter((f) => f.advanced)
+  const input = (field: Field) => (
+    <FieldInput
+      key={field.key}
+      field={field}
+      value={row[field.key]}
+      onChange={(value) => {
+        setSaved(false)
+        setRow((r) => ({ ...r, [field.key]: value }))
+      }}
+    />
+  )
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
     setError(null)
@@ -685,42 +767,41 @@ function Editor({
         void run(() => onSave(row))
       }}
     >
-      {fields.map((field) => (
-        <FieldInput
-          key={field.key}
-          field={field}
-          value={row[field.key]}
-          onChange={(value) => setRow((r) => ({ ...r, [field.key]: value }))}
-        />
-      ))}
+      {main.map((field) => [field.group && <h3 key={`h-${field.key}`}>{field.group}</h3>, input(field)])}
+      {advanced.length > 0 && (
+        <details className="ad-more" open={advanced.some((f) => f.key === wanted) || undefined}>
+          <summary>Options avancées</summary>
+          {advanced.map(input)}
+        </details>
+      )}
       {error && (
         <p className="adm-error" role="alert">
           {error}
         </p>
       )}
       {saved && !error && !onCancel && <p className="adm-ok">Enregistré.</p>}
-      <div className="adm-actions">
-        <button className="adm-primary" disabled={busy}>
-          {busy ? "Enregistrement…" : saveLabel}
+      <div className={dirty ? "adm-actions ad-save is-on" : "adm-actions ad-save"}>
+        <button className="adm-primary" disabled={busy || (!dirty && Boolean(initial.id))}>
+          {busy ? "Enregistrement…" : !dirty && initial.id ? "Aucun changement" : saveLabel}
         </button>
         {onCancel && (
-          <button type="button" className="adm-secondary" onClick={onCancel}>
+          <button type="button" className="adm-secondary" onClick={() => leaveForm() && onCancel()}>
             Annuler
           </button>
         )}
-        {onDelete && (
-          <button
-            type="button"
-            className="adm-danger"
-            disabled={busy}
-            onClick={() => {
-              if (window.confirm("Supprimer définitivement cet élément ?")) void run(onDelete)
-            }}
-          >
-            Supprimer
-          </button>
-        )}
       </div>
+      {onDelete && (
+        <button
+          type="button"
+          className="adm-danger ad-delete"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm("Supprimer définitivement cet élément ?")) void run(onDelete)
+          }}
+        >
+          Supprimer
+        </button>
+      )}
     </form>
   )
 }
@@ -745,10 +826,15 @@ function useRows<T>(table: TableName) {
 function Collection({ section }: { section: Section }) {
   const { rows, error, reload } = useRows<Row>(section.table)
   const [editing, setEditing] = useState<Row | null>(null)
+  const [query, setQuery] = useState("")
+  const [sorting, setSorting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ text: string; undo?: () => Promise<void> } | null>(null)
   if (editing) {
     return (
       <div className="adm-panel">
-        <h2>{editing.id ? "Modifier" : `Ajouter ${section.singular}`}</h2>
+        <h2>{editing.id ? section.summary(editing) : `Ajouter ${section.singular}`}</h2>
         <Editor
           fields={section.fields}
           initial={editing}
@@ -775,31 +861,108 @@ function Collection({ section }: { section: Section }) {
       </div>
     )
   }
+  const ordered = [...(rows ?? [])].sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+  const wanted = query.trim().toLowerCase()
+  const shown = wanted ? ordered.filter((r) => `${section.summary(r)} ${section.detail?.(r) ?? ""}`.toLowerCase().includes(wanted)) : ordered
+  const act = async (action: () => Promise<void>, done: string, undo?: () => Promise<void>) => {
+    setBusy(true)
+    setFail(null)
+    try {
+      await action()
+      await reload()
+      setToast({ text: done, undo })
+    } catch (err) {
+      setFail(err instanceof Error ? err.message : "L’enregistrement a échoué.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const show = (row: Row, on: boolean) => adminPatch(section.table, String(row.id), { published: on })
+  const move = (from: number, to: number) => {
+    const next = [...ordered]
+    next.splice(to, 0, ...next.splice(from, 1))
+    void act(async () => {
+      for (const [i, row] of next.entries()) if (Number(row.position ?? -1) !== i) await adminPatch(section.table, String(row.id), { position: i })
+    }, "Nouvel ordre enregistré.")
+  }
+  const sortable = section.fields.some((f) => f.key === "position") && ordered.length > 1
   return (
     <>
       <div className="adm-head">
         <p>{section.intro}</p>
-        <button className="adm-primary" onClick={() => setEditing({ ...section.defaults })}>
-          Ajouter {section.singular}
-        </button>
+        <div className="adm-actions">
+          <button className="adm-primary" onClick={() => setEditing({ ...section.defaults })}>
+            Ajouter {section.singular}
+          </button>
+          {sortable && (
+            <button className="adm-secondary" aria-pressed={sorting} onClick={() => setSorting(!sorting)}>
+              {sorting ? "Terminé" : "Changer l’ordre"}
+            </button>
+          )}
+        </div>
       </div>
       {error && <p className="adm-error">{error}</p>}
-      <div className="adm-panel adm-list">
-        {rows?.length === 0 && <p className="adm-empty">Rien pour le moment.</p>}
-        {[...(rows ?? [])]
-          .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
-          .map((row) => (
-            <button key={String(row.id)} onClick={() => setEditing(row)}>
+      {fail && <p className="adm-error">{fail}</p>}
+      {ordered.length > 7 && !sorting && (
+        <input className="ad-filter" type="search" placeholder="Chercher dans la liste" aria-label="Chercher dans la liste" value={query} onChange={(e) => setQuery(e.target.value)} />
+      )}
+      <div className="ad-list ad-rows">
+        {rows?.length === 0 && <p className="adm-empty">Rien pour le moment. Commencez par ajouter {section.singular}.</p>}
+        {rows && rows.length > 0 && shown.length === 0 && <p className="adm-empty">Aucun résultat pour « {query} ».</p>}
+        {(sorting ? ordered : shown).map((row, i) => (
+          <div key={String(row.id)} className={row.published ? "ad-item" : "ad-item is-off"}>
+            <button type="button" onClick={() => setEditing(row)}>
+              {typeof row.image === "string" && row.image && <img src={row.image} alt="" loading="lazy" />}
               <span>
                 <b>{section.summary(row)}</b>
-                <small>{section.detail?.(row)}</small>
+                <small>{[section.detail?.(row), !row.published && "masqué"].filter(Boolean).join(" · ")}</small>
               </span>
-              <em className={row.published ? "is-on" : ""}>
-                {row.published ? "Visible" : "Brouillon"}
-              </em>
             </button>
-          ))}
+            {sorting ? (
+              <span className="ad-order">
+                <button type="button" aria-label={`Monter ${section.summary(row)}`} disabled={busy || i === 0} onClick={() => move(i, i - 1)}>
+                  ↑
+                </button>
+                <button type="button" aria-label={`Descendre ${section.summary(row)}`} disabled={busy || i === ordered.length - 1} onClick={() => move(i, i + 1)}>
+                  ↓
+                </button>
+              </span>
+            ) : (
+              <label className="ad-switch is-bare">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={`${section.summary(row)} visible dans l’app`}
+                  checked={Boolean(row.published)}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const on = e.target.checked
+                    void act(
+                      () => show(row, on),
+                      on ? "Visible dans l’app." : "Masqué dans l’app.",
+                      () => show(row, !on),
+                    )
+                  }}
+                />
+                <i aria-hidden="true" />
+              </label>
+            )}
+          </div>
+        ))}
       </div>
+      {toast && (
+        <Toast
+          text={toast.text}
+          onClose={() => setToast(null)}
+          onUndo={
+            toast.undo &&
+            (() => {
+              const undo = toast.undo!
+              void act(undo, "Changement annulé.")
+            })
+          }
+        />
+      )}
     </>
   )
 }
@@ -2226,6 +2389,58 @@ function WalletStatus() {
   )
 }
 
+// Une page d'interrupteurs s'enregistre à chaque geste, avec retour en arrière
+function InstantSwitches({ fields, row, reload }: { fields: Field[]; row: Row; reload: () => Promise<void> }) {
+  const [pending, setPending] = useState<Row>({})
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const wanted = useContext(FocusField)
+  const target = useRef<HTMLDivElement>(null)
+  useEffect(() => target.current?.scrollIntoView({ block: "center" }), [])
+  const set = async (field: Field, on: boolean, undoable = true) => {
+    setPending((p) => ({ ...p, [field.key]: on }))
+    setError(null)
+    try {
+      await adminSave("settings", { id: 1, [field.key]: on })
+      await reload()
+      setToast({ text: `${field.label} : ${on ? "activé" : "désactivé"}`, undo: undoable ? () => void set(field, !on, false) : undefined })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "L’enregistrement a échoué.")
+    } finally {
+      setPending(({ [field.key]: _done, ...rest }) => rest)
+    }
+  }
+  const groups = fields.reduce<{ title: string; fields: Field[] }[]>((all, f) => {
+    if (f.group || all.length === 0) all.push({ title: f.group ?? "", fields: [] })
+    all[all.length - 1].fields.push(f)
+    return all
+  }, [])
+  return (
+    <>
+      {error && <p className="adm-error" role="alert">{error}</p>}
+      {groups.map((g) => (
+        <section className="ad-group" key={g.title}>
+          {g.title && <h2>{g.title}</h2>}
+          <div className="ad-list">
+            {g.fields.map((f) => (
+              <div key={f.key} ref={f.key === wanted ? target : undefined} className={f.key === wanted ? "ad-target" : undefined}>
+                <Switch
+                  label={f.label}
+                  help={f.help}
+                  checked={Boolean(f.key in pending ? pending[f.key] : row[f.key])}
+                  disabled={f.key in pending}
+                  onChange={(on) => void set(f, on)}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
+    </>
+  )
+}
+
 function SettingsPanel({ group }: { group: string }) {
   const { rows, error, reload } = useRows<Row>("settings")
   if (error) return <p className="adm-error">{error}</p>
@@ -2233,6 +2448,9 @@ function SettingsPanel({ group }: { group: string }) {
   return (
     <>
       <p className="adm-intro">{settingsGroups[group].intro}</p>
+      {settingsGroups[group].fields.every((f) => f.type === "bool") ? (
+        <InstantSwitches fields={settingsGroups[group].fields} row={rows[0] ?? { id: 1 }} reload={reload} />
+      ) : (
       <div className="adm-panel">
         <Editor
           key={group}
@@ -2244,6 +2462,7 @@ function SettingsPanel({ group }: { group: string }) {
           }}
         />
       </div>
+      )}
       {group === "La boutique" && <EmailTest />}
       {group === "Carte Wallet" && <WalletStatus />}
     </>
@@ -3171,7 +3390,7 @@ function Team({ onCustomers }: { onCustomers: () => void }) {
   )
 }
 
-function Dashboard({ open }: { open: (tab: string) => void }) {
+function Dashboard({ open, onCounts }: { open: (tab: string) => void; onCounts: (counts: Partial<Record<Area, number>>) => void }) {
   const orders = useRows<Checkout>("checkouts")
   const bookings = useRows<Booking>("bookings")
   const slots = useRows<Slot>("slots")
@@ -3194,33 +3413,57 @@ function Dashboard({ open }: { open: (tab: string) => void }) {
   const monthAgo = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString()
   const revenue = placed.filter((c) => c.created_at > monthAgo).reduce((sum, c) => sum + (c.amount_cents ?? 0), 0)
   const refunds = placed.filter((c) => c.refund_requested_at).length
+  const favors = useRows<FavorRequest>("favor_requests")
+  const waiting = (bookings.rows ?? []).filter((b) => b.status === "en_attente" && (slotOf(b)?.starts_at ?? "") > iso).length
+  const newFavors = (favors.rows ?? []).filter((f) => f.status === "nouvelle").length
+  const loading = [orders, bookings, slots, favors].some((t) => t.rows === null && !t.error)
+  const failed = [orders, bookings, slots, favors].some((t) => t.error)
+  const todo = [
+    { n: toPrepare, one: "commande à préparer", many: "commandes à préparer", tab: "Préparation" },
+    { n: refunds, one: "remboursement demandé", many: "remboursements demandés", tab: "Commandes" },
+    { n: waiting, one: "réservation à confirmer", many: "réservations à confirmer", tab: "Réservations" },
+    { n: newFavors, one: "demande de faveur à lire", many: "demandes de faveur à lire", tab: "Demandes de faveur" },
+    { n: todayList.length, one: "rendez-vous aujourd’hui", many: "rendez-vous aujourd’hui", tab: "Réservations" },
+  ].filter((t) => t.n > 0)
+  useEffect(() => {
+    onCounts({ ventes: toPrepare + refunds, clients: waiting + newFavors })
+  }, [toPrepare, refunds, waiting, newFavors])
   return (
     <>
-      <section className="adm-metrics">
-        <article onClick={() => open("Commandes")}>
-          <span>COMMANDES À TRAITER</span>
-          <strong>{toPrepare}</strong>
-        </article>
-        <article>
-          <span>VENTES SUR 30 JOURS</span>
-          <strong>{euros(revenue)}</strong>
-        </article>
-        <article onClick={() => open("Commandes")}>
-          <span>REMBOURSEMENTS DEMANDÉS</span>
-          <strong>{refunds}</strong>
-        </article>
-        <article>
-          <span>RENDEZ-VOUS AUJOURD’HUI</span>
-          <strong>{todayList.length}</strong>
-        </article>
-        <article>
-          <span>RÉSERVATIONS À VENIR</span>
-          <strong>{upcoming.length}</strong>
-        </article>
-        <article>
-          <span>CRÉNEAUX OUVERTS</span>
-          <strong>{openSlots}</strong>
-        </article>
+      <section className="ad-group ad-todo">
+        <h2>À faire maintenant</h2>
+        <div className="ad-list">
+          {todo.map((t) => (
+            <button key={t.one} type="button" onClick={() => open(t.tab)}>
+              <strong>{t.n}</strong>
+              <span>
+                <b>{t.n > 1 ? t.many : t.one}</b>
+              </span>
+              <span className="ad-arrow" aria-hidden="true">›</span>
+            </button>
+          ))}
+          {todo.length === 0 && (
+            <p className="ad-calm">{loading ? "Chargement…" : failed ? "Certaines informations n’ont pas pu être lues." : "Tout est à jour, rien ne vous attend."}</p>
+          )}
+        </div>
+      </section>
+      <Shortcuts open={open} />
+      <section className="ad-group">
+        <h2>En un coup d’œil</h2>
+        <div className="ad-figures">
+          <button type="button" onClick={() => open("Commandes")}>
+            <strong>{euros(revenue)}</strong>
+            <span>de ventes sur 30 jours</span>
+          </button>
+          <button type="button" onClick={() => open("Réservations")}>
+            <strong>{upcoming.length}</strong>
+            <span>{upcoming.length > 1 ? "réservations à venir" : "réservation à venir"}</span>
+          </button>
+          <button type="button" onClick={() => open("Créneaux")}>
+            <strong>{openSlots}</strong>
+            <span>{openSlots > 1 ? "créneaux ouverts" : "créneau ouvert"}</span>
+          </button>
+        </div>
       </section>
       {upcoming.length > 0 && <div className="adm-panel adm-list">
         <h2>Prochains rendez-vous</h2>
@@ -3396,15 +3639,13 @@ function TeamNotifications({
   )
 }
 
-const menu: { title: string; tabs: string[] }[] = [
-  { title: "Ventes", tabs: ["Préparation", "Scanner", "Historique", "Commandes", "Promotions", "Demandes de faveur", "Cartes cadeaux", "Clients", "Fidélité clients", "Le Cercle V2", "Récompenses"] },
-  { title: "Catalogue", tabs: ["Produits", "Coffrets", "Alertes de stock", "Maisons", "Créateurs", "Shopify"] },
-  { title: "Rendez-vous", tabs: ["Réservations", "Créneaux", "Expériences", "Événements VIP", "Participants"] },
-  { title: "Contenus", tabs: ["Carrousel d’accueil", "L’accueil", "Films et visuels", "Journal", "Sorties", "Alertes sorties", "Le Cercle VIP", "Annonces"] },
-  {
-    title: "Réglages",
-    tabs: ["Fonctions de l’app", "La boutique", "Coffret découverte", "Système de points", "Carte Wallet", "Vente de cartes", "Mondial Relay", "Équipe"],
-  },
+// Chaque réglage se trouve par son nom dans la recherche ; les fiches renvoient à leur liste
+const searchFields: SearchField[] = [
+  ...Object.entries(settingsGroups).flatMap(([tab, g]) => g.fields.map((f) => ({ tab, key: f.key, label: f.label, help: f.help }))),
+  ...[
+    "Mise en service et règles", "Aperçu par statut", "Avant-premières Silver et VIP", "Membre : contrôle et lignes", "Alertes à vérifier",
+    "Contrôle des commandes Shopify", "Cadeaux de passage", "Échantillons", "Sélection privée VIP", "Campagnes publiques", "Journal des modifications",
+  ].map((label) => ({ tab: "Le Cercle V2", key: label, label })),
 ]
 
 // Raccourci « Scanner une carte » de l'accueil : ouvre directement le scanner et l'appareil photo
@@ -3412,7 +3653,26 @@ export const adminEntry = { scan: false }
 
 export default function Admin({ onExit }: { onExit: () => void }) {
   const [session, setSession] = useState<AdminSession | undefined>(undefined)
-  const [tab, setTab] = useState<string | null>(adminEntry.scan ? "Scanner" : null)
+  const [tab, setCurrent] = useState<string | null>(adminEntry.scan ? "Scanner" : null)
+  const [area, setArea] = useState<Area | "home">(adminEntry.scan ? "clients" : "home")
+  const [wanted, setWanted] = useState<string | null>(null)
+  const [counts, setCounts] = useState<Partial<Record<Area, number>>>({})
+  const [version, setVersion] = useState(0)
+  // Ouvre une rubrique (et, depuis la recherche, un réglage précis) ; null revient à la liste
+  const setTab = (next: string | null, field?: string) => {
+    if (!leaveForm()) return
+    if (next) rememberTab(next)
+    setWanted(field ?? null)
+    setCurrent(next)
+    setVersion((v) => v + 1)
+  }
+  const goArea = (next: Area | "home") => {
+    if (!leaveForm()) return
+    setWanted(null)
+    setCurrent(null)
+    setArea(next)
+    window.scrollTo(0, 0)
+  }
   const scanNow = useRef(adminEntry.scan)
   useEffect(() => {
     adminEntry.scan = false
@@ -3423,8 +3683,8 @@ export default function Admin({ onExit }: { onExit: () => void }) {
     adminSession().then(setSession, () => setSession(null))
   }, [])
   useEffect(() => {
-    window.scrollTo(0, 0)
-  }, [tab])
+    if (!wanted) window.scrollTo(0, 0)
+  }, [tab, wanted])
   if (backendMode === "none") {
     return (
       <main className="adm-signin">
@@ -3442,13 +3702,29 @@ export default function Admin({ onExit }: { onExit: () => void }) {
   return (
     <div className="adm-shell">
       <header className="adm-bar">
-        <button
-          aria-label={tab ? "Retour au menu" : "Retour à l’app"}
-          onClick={() => (tab ? setTab(null) : onExit())}
-        >
-          ←
+        {tab ? (
+          <button
+            aria-label="Retour"
+            onClick={() => {
+              const close = closeSheet.current
+              if (!close) setTab(null)
+              else if (leaveForm()) close()
+            }}
+          >
+            ←
+          </button>
+        ) : null}
+        <b>
+          {tab ?? (area === "home" ? "Administration" : areaTitle(area))}
+          {tab && areaOf(tab) && <small>{areaTitle(areaOf(tab)!)}</small>}
+        </b>
+        <button className="ad-bell" aria-label={unreadTeam > 0 ? `Notifications, ${unreadTeam} à regarder` : "Notifications"} onClick={() => setTab("Notifications")}>
+          <AdmIcon name="bell" />
+          {unreadTeam > 0 && <em>{unreadTeam}</em>}
         </button>
-        <b>{tab ?? "Administration"}</b>
+        <button className="ad-exit" onClick={() => leaveForm() && onExit()}>
+          Voir l’app
+        </button>
       </header>
       <main className="adm-main">
         {backendMode === "local" && (
@@ -3456,56 +3732,25 @@ export default function Admin({ onExit }: { onExit: () => void }) {
             Mode développement : ces données restent sur cet appareil et ne sont pas en ligne.
           </p>
         )}
-        {tab === null && (
-          <>
-            <button className="adm-inbox" onClick={() => setTab("Notifications")}>
-              <span>
-                <b>Notifications</b>
-                <small>
-                  {unreadTeam > 0
-                    ? `${unreadTeam} à regarder`
-                    : "Commandes, réservations, remboursements…"}
-                </small>
-              </span>
-              {unreadTeam > 0 ? <i>{unreadTeam}</i> : <span aria-hidden="true">›</span>}
-            </button>
-            <Dashboard open={setTab} />
-            {menu.map((group) => (
-              <section key={group.title} className="adm-menu">
-                <h2>{group.title}</h2>
-                <div className="adm-panel adm-list">
-                  {group.tabs.map((name) => (
-                    <button key={name} onClick={() => setTab(name)}>
-                      <b>{name}</b>
-                      <span aria-hidden="true">›</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-            <section className="adm-menu">
-              <div className="adm-panel adm-list">
-                <button onClick={onExit}>
-                  <b>Retour à l’app</b>
-                  <span aria-hidden="true">›</span>
-                </button>
-                {backendMode === "supabase" && (
-                  <button
-                    onClick={async () => {
-                      await signOut()
-                      onExit()
-                    }}
-                  >
-                    <span>
-                      <b>Se déconnecter</b>
-                      <small>{session.email}</small>
-                    </span>
-                  </button>
-                )}
-              </div>
-            </section>
-          </>
+        <FocusField.Provider value={wanted}>
+        {tab === null && area === "home" && (
+          <AdminSearch fields={searchFields} open={setTab}>
+            <Dashboard open={setTab} onCounts={setCounts} />
+            {backendMode === "supabase" && (
+              <button
+                className="ad-signout"
+                onClick={async () => {
+                  await signOut()
+                  onExit()
+                }}
+              >
+                Se déconnecter
+                <small>{session.email}</small>
+              </button>
+            )}
+          </AdminSearch>
         )}
+        {tab === null && area !== "home" && <AreaPage area={area} open={setTab} />}
         {tab === "Notifications" && <TeamNotifications feed={notifications} open={setTab} />}
         {tab === "Réservations" && <Bookings />}
         {tab === "Créneaux" && <Slots open={setTab} />}
@@ -3530,9 +3775,11 @@ export default function Admin({ onExit }: { onExit: () => void }) {
         {tab === "Créateurs" && <Creators />}
         {tab === "Équipe" && <Team onCustomers={() => setTab("Clients")} />}
         {tab === "Shopify" && <ShopifyLinks />}
-        {tab && settingsGroups[tab] && <SettingsPanel key={tab} group={tab} />}
+        {tab && settingsGroups[tab] && <SettingsPanel key={`${tab}-${version}`} group={tab} />}
         {tab && sections[tab] && <Collection key={tab} section={sections[tab]} />}
+        </FocusField.Provider>
       </main>
+      <AdminTabs current={(tab && areaOf(tab)) || (tab ? "home" : area)} badges={counts} onChange={goArea} />
     </div>
   )
 }
@@ -3628,7 +3875,7 @@ function HomeCardsAdmin() {
     const changed = order.filter((c, i) => c.position !== i)
     if (changed.length === 0) return
     void run(async () => {
-      for (const c of changed) await adminSave("home_cards", { id: c.id, position: order.indexOf(c) })
+      for (const c of changed) await adminPatch("home_cards", String(c.id), { position: order.indexOf(c) })
     }, "Nouvel ordre enregistré.")
   }
 
@@ -3710,7 +3957,7 @@ function HomeCardsAdmin() {
                 aria-label={card.published ? "Désactiver la carte" : "Activer la carte"}
                 onClick={() =>
                   void run(
-                    () => adminSave("home_cards", { id: card.id, published: !card.published }),
+                    () => adminPatch("home_cards", String(card.id), { published: !card.published }),
                     card.published ? "Carte désactivée." : "Carte activée.",
                   )
                 }
@@ -3899,6 +4146,14 @@ function CardEditor({
 }) {
   useCatalogueVersion()
   const [row, setRow] = useState<Partial<HomeCard>>(initial)
+  useSheet(onCancel)
+  const dirty = JSON.stringify(row) !== JSON.stringify(initial)
+  useEffect(() => {
+    unsaved.current = dirty
+    return () => {
+      unsaved.current = false
+    }
+  }, [dirty])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = <K extends keyof HomeCard>(key: K, value: HomeCard[K] | null) => setRow((r) => ({ ...r, [key]: value }))

@@ -94,9 +94,11 @@ type State = {
   vip: { unlocked: boolean; offers: VipOffer[] }
   // Sorties découvertes en avance (Silver et VIP)
   previews: Launch[]
+  // Premier cadeau proposé au prochain statut, tel que VANORA l'a nommé dans l'admin
+  nextGift: string | null
 }
 
-const locked = () => ({ vip: { unlocked: false, offers: [] as VipOffer[] }, previews: [] as Launch[] })
+const locked = () => ({ vip: { unlocked: false, offers: [] as VipOffer[] }, previews: [] as Launch[], nextGift: null as string | null })
 let state: State = { cercle: null, loaded: false, publicVariants: new Set(), eligibleCollection: null, publicPoints: false, ...locked() }
 const listeners = new Set<() => void>()
 const set = (patch: Partial<State>) => {
@@ -153,11 +155,13 @@ export function refreshCercle(): Promise<void> {
         const again = await supabase.rpc("my_cercle")
         if (!again.error && again.data?.enabled) cercle = again.data as Cercle
       }
-      const [vip, previews, eligible, onPublic] = await Promise.all([
+      const nextTier = cercle.tier === "bronze" ? "silver" : cercle.tier === "silver" ? "vip" : null
+      const [vip, previews, eligible, onPublic, gifts] = await Promise.all([
         supabase.rpc("my_vip_selection"),
         supabase.rpc("my_cercle_previews"),
         supabase.rpc("cercle_eligible_collection"),
         supabase.rpc("cercle_public_points"),
+        nextTier ? giftsFor(nextTier).catch(() => []) : Promise.resolve([]),
       ])
       // Déconnexion ou autre compte entre-temps : ces données privées ne sont plus à afficher
       const { data: now } = await supabase.auth.getSession()
@@ -165,7 +169,7 @@ export function refreshCercle(): Promise<void> {
         window.setTimeout(() => void refreshCercle(), 0)
         return
       }
-      set({ cercle, loaded: true, eligibleCollection: (eligible.data as string | null) ?? null, publicPoints: onPublic.data === true, previews: (previews.data as Launch[] | null) ?? [], vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
+      set({ cercle, loaded: true, eligibleCollection: (eligible.data as string | null) ?? null, publicPoints: onPublic.data === true, previews: (previews.data as Launch[] | null) ?? [], nextGift: gifts.find((g) => g.stock_boutique > 0 || g.stock_colis > 0)?.title ?? null, vip: vip.data?.unlocked ? { unlocked: true, offers: vip.data.offers ?? [] } : { unlocked: false, offers: [] } })
     } catch {
       set({ loaded: true })
     } finally {
@@ -235,7 +239,7 @@ export const preferredOffer = () => preferred
 export const tierLabel = (t: Tier) => (t === "vip" ? "VIP" : t === "silver" ? "Silver" : "Bronze")
 export const pts = (cents: number) => Math.floor(cents / 100)
 export const eur = (cents: number) =>
-  (cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }) + " €"
+  (cents / 100).toLocaleString("fr-FR", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }) + "\u00a0€"
 export const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })
 

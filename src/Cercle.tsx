@@ -1,5 +1,5 @@
 // Le Cercle VANORA : carte, statut, bons, cadeaux de passage, anniversaire, panier, fiche produit, espace VIP.
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from "react"
 import qrcode from "qrcode-generator"
 import { shippingByCase } from "./commerce/shipping"
 import {
@@ -45,49 +45,54 @@ function Qr({ value }: { value: string }) {
   )
 }
 
-// --- Carte : statut, bon disponible, une seule barre vers le prochain bon
-export function CercleCard({ c, onOpen }: { c: Cercle; onOpen?: () => void }) {
+// --- Carte en pierre : statut, bon disponible, rainure dorée vers le prochain bon, prochain cadeau
+export function CercleCard({ c, nextGift, onOpen }: { c: Cercle; nextGift?: string | null; onOpen?: () => void }) {
   const usable = c.vouchers.filter(isUsable)
   const best = usable[0]
   const tranche = c.rules.tranche_cents
   const left = tranche - c.voucher_cents
   const next = c.next_voucher_value_cents
+  const progress = Math.max(0, Math.min(100, (c.voucher_cents / tranche) * 100))
+  const toChoose = c.gifts.some((g) => g.status === "ouvert")
   return (
-    <button type="button" className={`cc-card is-${c.tier}`} onClick={onOpen} aria-label="Voir le détail de mon statut">
-      <span className="cc-card-top">
-        <small>Le Cercle VANORA</small>
-        <b>{tierLabel(c.tier)}</b>
-      </span>
-      {best ? (
-        <>
-          <strong className="cc-card-title">
-            {usable.length > 1 ? `${usable.length} bons sont disponibles` : `Votre bon de ${eur(best.value_cents)} est disponible`}
-          </strong>
-          <span className="cc-card-sub">
-            Dès {eur(c.rules.voucher_min_cents)} sur la sélection éligible · Voir les conditions et la date limite
-          </span>
-        </>
-      ) : (
+    <>
+      <button type="button" className={`cc-card is-${c.tier}`} onClick={onOpen} aria-label="Voir le détail de mon statut">
+        <span className="cc-card-top">
+          <small>Le Cercle VANORA</small>
+          <b>Membre {tierLabel(c.tier)}</b>
+        </span>
         <strong className="cc-card-title">
-          Plus que {pts(left)} points pour débloquer votre bon de {eur(next)}
+          {usable.length > 1
+            ? `${usable.length} bons sont disponibles`
+            : best
+              ? `Votre bon de ${eur(best.value_cents)} est disponible`
+              : `Plus que ${pts(left)} points pour débloquer votre bon de ${eur(next)}`}
         </strong>
-      )}
-      <span className="cc-bar" aria-hidden="true">
-        <i style={{ width: `${Math.min(100, (c.voucher_cents / tranche) * 100)}%` }} />
-      </span>
-      <span className="cc-card-foot">
-        <b>{best ? `Encore ${pts(left)} points pour votre prochain bon` : "Vers votre prochain bon"}</b>
-        <span>
-          {pts(c.voucher_cents)} / {pts(tranche)}
+        {best && (
+          <span className="cc-card-sub">
+            Dès {eur(c.rules.voucher_min_cents)}, jusqu’au {dateFr(best.expires_at)}
+          </span>
+        )}
+        <span className="cc-rail" aria-hidden="true">
+          {progress > 0 && <i style={{ "--p": `${Math.max(4, progress)}%` } as CSSProperties} />}
         </span>
-      </span>
+        <span className="cc-card-foot">
+          <span>
+            <small>{toChoose ? "Votre cadeau" : nextGift ? "Prochain cadeau" : "Prochain bon"}</small>
+            <b>{toChoose ? "À choisir" : (nextGift ?? eur(next))}</b>
+          </span>
+          <em>
+            {pts(c.voucher_cents)} / {pts(tranche)}
+          </em>
+        </span>
+      </button>
       {c.pending.voucher_cents + c.pending.status_cents > 0 && (
-        <span className="cc-card-pending">
+        <p className="cc-card-pending">
           {pts(Math.max(c.pending.voucher_cents, c.pending.status_cents))} points en attente de validation
-          {c.pending.next_validation ? ` · prévue le ${dateFr(c.pending.next_validation)}` : " · après la remise de votre commande"}
-        </span>
+          {c.pending.next_validation ? `, prévue le ${dateFr(c.pending.next_validation)}` : ", après la remise de votre commande"}
+        </p>
       )}
-    </button>
+    </>
   )
 }
 
@@ -98,6 +103,7 @@ export function CercleSpace({
   onCart,
   onVip,
   shopAddress,
+  wallet,
   preview = false,
 }: {
   c: Cercle
@@ -105,6 +111,8 @@ export function CercleSpace({
   onCart: () => void
   onVip?: () => void
   shopAddress: string | null
+  // Bouton « Ajouter à Apple Wallet », fourni par la page
+  wallet?: ReactNode
   // Aperçu de l'administration : compte fictif, aucun appel au serveur
   preview?: boolean
 }) {
@@ -112,7 +120,7 @@ export function CercleSpace({
   const [picking, setPicking] = useState<CercleGiftRight | null>(null)
   const [pass, setPass] = useState<{ token: string; expires_at: string } | null>(null)
   const [passError, setPassError] = useState<string | null>(null)
-  const { publicPoints } = useCercle()
+  const { publicPoints, nextGift } = useCercle()
   const usable = c.vouchers.filter(isUsable)
   const openRights = c.gifts.filter((g) => g.status === "ouvert")
 
@@ -140,7 +148,7 @@ export function CercleSpace({
 
   return (
     <div className="cc-space">
-      <CercleCard c={c} onOpen={() => setDetail(true)} />
+      <CercleCard c={c} nextGift={preview ? "Coffret découverte" : nextGift} onOpen={() => setDetail(true)} />
       <p className="cc-rule">{publicPoints ? "1 € payé = 1 point." : "1 € au prix hors remise = 1 point."}</p>
       {onVip && (
         <button type="button" className="cc-link" onClick={onVip}>
@@ -206,6 +214,7 @@ export function CercleSpace({
         <b>{c.member_code}</b>
         <small>{passError ?? "Présentez ce QR code en caisse. Il change toutes les cinq minutes."}</small>
       </section>
+      {wallet}
 
       {c.birth_day == null && !preview && <BirthdayForm />}
 

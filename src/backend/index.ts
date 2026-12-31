@@ -1344,6 +1344,15 @@ const rowKey = (table: TableName) =>
         ? "name"
         : "id"
 
+// Change quelques champs d'une ligne existante, sans toucher aux autres
+export async function adminPatch(table: TableName, id: string, patch: Row) {
+  if (backendMode === "local") return adminSave(table, { ...patch, id })
+  const { data, error } = await supabase!.from(table).update(patch).eq("id", id).select("id")
+  if (error) throw new Error(error.message)
+  if (!data?.length) throw new Error("Cet élément n’existe plus, ou votre compte ne peut pas le modifier.")
+  await refreshContent()
+}
+
 export async function adminSave(table: TableName, row: Row) {
   if (backendMode === "local") {
     const rows = localRead<Row>(table)
