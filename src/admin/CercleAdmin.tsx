@@ -164,7 +164,8 @@ function RulesPanel() {
               onChange={(e) => setRules({ ...rules, eligible_collection: e.target.value })}
             />
             <small>
-              Fin de l’adresse de la collection dans Shopify, sans les articles en promotion. Vide : toute la boutique.
+              Fin de l’adresse de la collection dans Shopify, sans les articles en prix barré. Vide : sur le site, les bons
+              passent sur toute la boutique ; l’app, elle, les refuse toujours avec un prix barré.
               S’applique aux bons créés ensuite.
             </small>
           </label>
@@ -586,7 +587,7 @@ function CampaignsPanel() {
     <>
       <p className="adm-intro">
         Promotions ouvertes à tous (Noël, soldes…). Déclarez ici une opération avec ses dates : ses articles ne se cumulent
-        pas avec un bon. Leurs points suivent le réglage « Les articles en promotion rapportent aussi des points ». Les codes et remises automatiques Shopify sont déjà reconnus.
+        pas avec un bon. Les prix barrés bloquent déjà les bons dans l’app, sans rien déclarer. Leurs points suivent le réglage « Les articles en promotion rapportent aussi des points ». Les codes et remises automatiques Shopify sont déjà reconnus.
       </p>
       {(error || err) && <p className="adm-error">{error ?? err}</p>}
       {rows.map((c) => (

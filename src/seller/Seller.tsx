@@ -809,7 +809,7 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
               </p>
               <label className="sl-check">
                 <input type="checkbox" checked={noPromo} disabled={busy} onChange={(e) => setNoPromo(e.target.checked)} />
-                <span>{onPromo ? "Aucune autre offre en cours ni carte cadeau dans cet achat" : "Aucun article en promotion ni carte cadeau dans cet achat"}</span>
+                <span>Aucun article en prix barré ou en promotion, ni carte cadeau, dans cet achat</span>
               </label>
             </>
           ) : (
@@ -858,6 +858,7 @@ function MemberResult({ card, code, onScan, onClose }: { card: ScannedMember; co
               ))}
             </fieldset>
           )}
+          {chosen && <p className="sl-hint">Refusé si un article est en prix barré ou en promotion. Dans ce cas, choisissez « Sans avantage » : les points comptent quand même.</p>}
           {chosen?.short && cents > 0 && <p className="sl-hint">Ce bon s’utilise dès {euros(benefits?.min_cents ?? 0)} d’achat.</p>}
           <button className="sl-main" disabled={cents <= 0 || over || Boolean(chosen?.short)}>
             {chosen ? "Voir le montant à encaisser" : "Ajouter les points"}

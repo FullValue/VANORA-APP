@@ -4582,6 +4582,7 @@ function Cart({
       quantity: l.quantity,
       giftCard: Boolean((l.product as { isGiftCard?: boolean }).isGiftCard),
       collections: (l.product as { collections?: string[] }).collections,
+      crossed: Boolean(l.compareAt && l.compareAt > l.price),
     }))
   // Les parfums se paient sur la page de paiement Shopify : la commande arrive dans Shopify comme celles du site.
   // Le coffret découverte n'existe pas dans Shopify : il reste réglé dans l'app (Stripe).
@@ -6463,7 +6464,7 @@ function LoyaltyCard({
   onOpen,
 }: {
   name: string | null
-  // Membre VIP : travertin et pierre bordeaux, monogramme doré
+  // Membre VIP : travertin et plaque d'or poli, monogramme gravé
   vip?: boolean
   // Sur l'accueil : les points s'affichent sur la carte et un toucher ouvre « Ma carte »
   points?: number

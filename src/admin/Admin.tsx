@@ -415,7 +415,7 @@ const settingsGroups: Record<string, { intro: string; fields: Field[] }> = {
         key: "store_points_enabled",
         label: "Points en boutique avec le scanner",
         type: "bool",
-        help: "Un vendeur scanne la carte du client et saisit le montant payé hors promotions et cartes cadeaux. Une fois allumé, seul ce scan rapporte des points en boutique : les ventes reçues de la caisse Shopify ne comptent pas une seconde fois.",
+        help: "Un vendeur scanne la carte du client et saisit le montant payé, sans les cartes cadeaux. Un article en prix barré rapporte des points mais bloque les bons. Une fois allumé, seul ce scan rapporte des points en boutique : les ventes reçues de la caisse Shopify ne comptent pas une seconde fois.",
       },
       { key: "store_purchase_max_euros", label: "Montant maximum par achat scanné, en euros", type: "number" },
       { key: "loyalty_intro", label: "Présentation de la fidélité", type: "textarea" },

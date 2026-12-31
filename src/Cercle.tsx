@@ -203,7 +203,8 @@ export function CercleSpace({
             </article>
           ))}
           <p className="cc-fine">
-            Un seul avantage par commande, non cumulable avec une offre en cours ou le tarif VIP. Le bon est nominatif,
+            Un seul avantage par commande, non cumulable avec un article en promotion (prix barré), une offre en cours ou le
+            tarif VIP. Le bon est nominatif,
             ni fractionnable, ni échangeable contre de l’argent. En boutique ou sur le site, donnez le code du bon.
           </p>
         </section>
@@ -306,6 +307,9 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
           <li>
             {publicPoints ? "La" : "Les articles en promotion publique, la"} livraison, les cartes cadeaux et les cadeaux ne rapportent pas de
             points.
+          </li>
+          <li>
+            Un bon ou l’offre anniversaire ne s’applique pas à un achat contenant un article en promotion, prix barré compris.
           </li>
           <li>Un achat au tarif VIP compte uniquement pour le maintien du statut.</li>
           <li>Les points sont validés {r.return_days} jours après la remise de la commande ; le reliquat vers le bon est conservé.</li>
@@ -441,6 +445,8 @@ export type CercleCartItem = {
   quantity: number
   giftCard?: boolean
   collections?: string[]
+  // Prix barré dans Shopify : une promotion, qui rapporte des points mais bloque les bons et l'anniversaire
+  crossed?: boolean
 }
 
 // Repris par le récapitulatif du panier ; le port reste nul (inconnu) tant que Shopify ne l'a pas chiffré
@@ -486,6 +492,8 @@ export function CartCercle({
     if (!c) return null
     const isPublic = (i: CercleCartItem) => Boolean(i.variantId && publicVariants.has(i.variantId))
     const hasPublic = items.some(isPublic)
+    // Tout article en promotion, prix barré compris, bloque les bons et l'anniversaire pour la commande entière
+    const noVoucher = hasPublic || items.some((i) => i.crossed && !i.giftCard)
     const fullPrice = items.filter((i) => !i.giftCard && !isPublic(i))
     // Bons et anniversaire : seulement la collection choisie par VANORA, si elle en a choisi une
     const eligible = eligibleCollection ? fullPrice.filter((i) => i.collections?.includes(eligibleCollection)) : fullPrice
@@ -495,12 +503,12 @@ export function CartCercle({
     const options: Option[] = [{ kind: "none", saving: 0 }]
     if (!hasPublic) {
       // Bons : dès le minimum de produits autorisés, avant le bon et hors port
-      if (eligibleCents >= c.rules.voucher_min_cents) {
+      if (!noVoucher && eligibleCents >= c.rules.voucher_min_cents) {
         for (const v of c.vouchers.filter((x) => isUsable(x) && x.ready)) {
           options.push({ kind: "voucher", voucher: v, saving: Math.min(v.value_cents, eligibleCents) })
         }
       }
-      if (c.birthday && c.birthday.status === "disponible" && c.birthday.ready && new Date(c.birthday.starts_at) <= new Date()) {
+      if (!noVoucher && c.birthday && c.birthday.status === "disponible" && c.birthday.ready && new Date(c.birthday.starts_at) <= new Date()) {
         options.push({ kind: "birthday", code: c.birthday.code, rate: c.birthday.rate, saving: Math.round((eligibleCents * c.birthday.rate) / 100) })
       }
       const vipItems = fullPrice.filter(vipOf)
@@ -515,7 +523,7 @@ export function CartCercle({
     }
     // Articles qui rapportent des points : tout sauf les cartes cadeaux, promotions comprises si la règle le prévoit
     const earning = publicPoints ? items.filter((i) => !i.giftCard) : fullPrice
-    return { hasPublic, earning, eligible, eligibleCents, options, vipOf }
+    return { hasPublic, noVoucher, earning, eligible, eligibleCents, options, vipOf }
   }, [c, vip, publicVariants, eligibleCollection, publicPoints, items])
 
   // Port de chaque offre, chiffré par Shopify au montant après avantage
@@ -645,6 +653,12 @@ export function CartCercle({
           s’appliquent pas à cette commande ; vos bons restent disponibles.
         </p>
       )}
+      {!analysis.hasPublic && analysis.noVoucher && (c.vouchers.some(isUsable) || c.birthday?.status === "disponible") && (
+        <p className="cc-note">
+          Votre panier contient un article en promotion : bons et offre anniversaire ne s’y appliquent pas. Ils restent
+          disponibles pour un prochain achat.
+        </p>
+      )}
       {analysis.options.length > 1 && (
         <div className="cc-options" role="radiogroup" aria-label="Avantage du Cercle">
           {analysis.options.map((o) => (
@@ -665,7 +679,7 @@ export function CartCercle({
         </div>
       )}
       {selected.kind === "none" &&
-        !analysis.hasPublic &&
+        !analysis.noVoucher &&
         c.vouchers.some(isUsable) &&
         analysis.eligibleCents < c.rules.voucher_min_cents && (
           <p className="cc-note">

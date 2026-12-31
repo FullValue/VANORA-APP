@@ -2964,7 +2964,7 @@ html.app-entering #root *, html.app-entering #root *::before, html.app-entering 
 .cc-card-foot b { font-size: 4.6cqw; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-vip .cc-card-foot > span { max-width: 56cqw; }
 .cc-card-foot em { flex: none; font-style: normal; font-size: 4.8cqw; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.is-vip .cc-card-foot em { color: #f1d9a6; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); }
+.is-vip .cc-card-foot em { color: #3a2408; text-shadow: 0 1px 0 rgba(255, 240, 196, .65); }
 .cc-card-pending { margin: 0; font-size: 13px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .cc-rail i { animation: none; } .cc-card { transition: none; } }
 .cc-rule, .cc-fine, .cc-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }

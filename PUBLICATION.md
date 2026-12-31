@@ -87,10 +87,11 @@ Restent aussi :
 L'application Shopify « VANORA App » appartient à l'organisation de la boutique (créée et installée le 30 décembre 2026). Il suffit de renseigner `SHOPIFY_CLIENT_ID` et `SHOPIFY_CLIENT_SECRET` ; `SHOPIFY_ADMIN_TOKEN`, s'il existe, passe avant. Le contrôle quotidien demande l'extension `pg_cron` : l'activer, puis rejouer 034.
 
 Rattachement des achats :
-- **En boutique**, le vendeur scanne la carte, choisit au besoin un bon ou l'offre anniversaire du client (coupé aussitôt dans Shopify) et saisit le montant hors promotions (réglage « Points en boutique avec le scanner »). Les ventes de la caisse Shopify ne comptent alors pas une seconde fois.
+- **En boutique**, le vendeur scanne la carte, choisit au besoin un bon ou l'offre anniversaire du client (coupé aussitôt dans Shopify) et saisit le montant payé, promotions comprises et sans les cartes cadeaux (réglage « Points en boutique avec le scanner »). Les ventes de la caisse Shopify ne comptent alors pas une seconde fois.
 - **Sur le site**, le panier doit envoyer un attribut nommé exactement `Carte VANORA` avec le numéro de carte (`VM` suivi de 10 caractères). Le champ reste à ajouter au thème Shopify. Un numéro inconnu crée une alerte.
 - **Contrôle quotidien** : chaque nuit, les commandes récentes sont relues dans Shopify (application reliée, autorisation `read_orders`). Résultat dans Administration › Le Cercle V2.
-- **Produits éligibles** : créer dans Shopify une collection sans les articles en promotion, puis saisir son identifiant dans les règles. Laissée vide, les bons s'appliquent à toute la boutique.
+- **Prix barré = promotion** (décision du 31 décembre 2026) : l'article rapporte des points, mais bloque les bons et l'offre anniversaire pour tout le panier dans l'app et en boutique. Le tarif VIP, choisi article par article par VANORA, n'est pas concerné.
+- **Produits éligibles** : indispensable pour que le site applique la même règle. Créer dans Shopify une collection automatique sans les articles en prix barré, visible par l'app, puis saisir son identifiant dans les règles. Laissée vide, les bons s'appliquent à toute la boutique.
 
 Hors de l'app (Shopify Basic) : Shopify ne contrôle que le minimum de sous-total du bon. L'app refuse un bon avec une promotion publique ; sur le site et en caisse, la commande passe, puis l'équipe reçoit une alerte (« cumul » ou « minimum_bon »). Les lignes en promotion publique ne rapportent alors aucun point ; les autres lignes gardent les leurs.
 
