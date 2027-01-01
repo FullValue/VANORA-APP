@@ -9,6 +9,9 @@ import {
   eur,
   giftsFor,
   memberPass,
+  levelName,
+  levelsOf,
+  myLevel,
   nextTierText,
   preferOffer,
   preferredOffer,
@@ -16,7 +19,6 @@ import {
   reasonLabel,
   refreshCercle,
   setBirthday,
-  tierLabel,
   useCercle,
   vipCodeFor,
   voucherValueFor,
@@ -56,10 +58,10 @@ export function CercleCard({ c, nextGift, onOpen }: { c: Cercle; nextGift?: stri
   const toChoose = c.gifts.some((g) => g.status === "ouvert")
   return (
     <>
-      <button type="button" className={`cc-card is-${c.tier}`} onClick={onOpen} aria-label="Voir le détail de mon statut">
+      <button type="button" className={`cc-card is-${levelsOf(c)[myLevel(c)].look}`} onClick={onOpen} aria-label="Voir le détail de mon statut">
         <span className="cc-card-top">
           <small>Le Cercle VANORA</small>
-          <b>Membre {tierLabel(c.tier)}</b>
+          <b>Membre {levelName(c)}</b>
         </span>
         <strong className="cc-card-title">
           {usable.length > 1
@@ -96,10 +98,8 @@ export function CercleCard({ c, nextGift, onOpen }: { c: Cercle; nextGift?: stri
   )
 }
 
-// --- Les trois paliers : des plaques de métal à faire glisser. Le reflet suit le doigt, la jauge se remplit d'or,
+// --- Les paliers : des plaques de métal à faire glisser. Le reflet suit le doigt, la jauge se remplit d'or,
 // et les privilèges changent avec la plaque au centre.
-const TIERS = ["bronze", "silver", "vip"] as const
-
 // Nombre qui défile jusqu'à sa valeur quand la section arrive à l'écran
 function Rolling({ value, run }: { value: number; run: boolean }) {
   const [shown, setShown] = useState(0)
@@ -119,32 +119,61 @@ function Rolling({ value, run }: { value: number; run: boolean }) {
   return <>{shown.toLocaleString("fr-FR")}</>
 }
 
+// Le sceau d'un palier atteint : une pièce d'or poli se retourne, son anneau se trace, la coche se grave, puis l'éclat
+const RAYS = Array.from({ length: 16 }, (_, i) => i * 22.5)
+function Seal() {
+  return (
+    <span className="cc-seal" aria-hidden="true">
+      <svg viewBox="0 0 120 120">
+        <circle className="cc-seal-halo" cx="60" cy="60" r="35" />
+        <circle className="cc-seal-ring" cx="60" cy="60" r="41" pathLength={1} transform="rotate(-90 60 60)" />
+        {RAYS.map((a, i) => (
+          <path key={a} className="cc-seal-ray" pathLength={1} d={`M60 ${i % 2 ? 14 : 13}V${i % 2 ? 6 : 1}`} transform={`rotate(${a} 60 60)`} />
+        ))}
+      </svg>
+      <span className="cc-seal-coin">
+        <svg viewBox="0 0 48 48">
+          <path pathLength={1} d="m14.5 24.8 6.6 6.6L34 18.2" />
+        </svg>
+      </span>
+    </span>
+  )
+}
+
 export function CercleTiers({ c, onOpen }: { c: Cercle; onOpen?: () => void }) {
   const r = c.rules
-  const mine = TIERS.indexOf(c.tier)
+  const levels = levelsOf(c)
+  const mine = myLevel(c)
+  const last = levels.length - 1
   const box = useRef<HTMLElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(mine)
   const [seen, setSeen] = useState(false)
   const plural = (n: number, one: string) => `${n.toLocaleString("fr-FR")} ${one}${n > 1 ? "s" : ""}`
-  const goals = [0, r.silver_cents, r.vip_cents]
   const missing = (i: number) => {
-    const points = Math.ceil(Math.max(0, goals[i] - c.status_cents) / 100)
-    const days = i === 2 ? Math.max(0, r.vip_days - c.days) : 0
+    const points = Math.ceil(Math.max(0, levels[i].goal - c.status_cents) / 100)
+    const days = Math.max(0, levels[i].days - c.days)
     const parts = [points > 0 && plural(points, "point"), days > 0 && `${plural(days, "jour")} d’achat`].filter(Boolean)
     return parts.length ? `Encore ${parts.join(" et ")}` : "Bientôt débloqué"
   }
-  // Position sur le parcours : Bronze à 0, Silver à la moitié, VIP au bout
-  const reached = [0, 0.5, 1][mine]
-  const part = c.status_cents < goals[1] ? (c.status_cents / goals[1]) * 0.5 : 0.5 + ((c.status_cents - goals[1]) / (goals[2] - goals[1])) * 0.5
-  const way = Math.max(reached, mine === 2 ? 1 : Math.min(part, mine === 1 ? 0.96 : part < 0.5 ? part : 0.96))
-  const perks: [string, (string | null)[], string][] = [
-    [`Bon tous les ${pts(r.tranche_cents)} points`, [eur(r.voucher_bronze_cents), eur(r.voucher_silver_cents), eur(r.voucher_vip_cents)], ""],
-    ["Pour votre anniversaire", TIERS.map((t) => `−${r.birthday[t]} %`), ""],
-    ["Échantillons au choix", TIERS.map((t) => String(r.samples[t])), ""],
-    ["Cadeau de bienvenue", [null, "Offert", "Offert"], "Dès Silver"],
-    ["Avant-premières", [null, "Oui", "Oui"], "Dès Silver"],
-    ["Sélection privée et soirées", [null, null, "Oui"], "Réservé aux VIP"],
+  // Position sur le parcours : chaque médaille à égale distance, et l'or s'arrête juste avant un palier pas encore obtenu
+  const below = levels.filter((l) => l.goal <= c.status_cents).length - 1
+  const along = below >= last ? last : below + (c.status_cents - levels[below].goal) / (levels[below + 1].goal - levels[below].goal)
+  const way = mine === last ? 1 : Math.max(mine, Math.min(along, mine + 0.92)) / last
+  // Une ligne par privilège : sa valeur à chaque palier, ou à partir duquel il s'ouvre
+  const given = (k: string) => k === "silver" || k === "vip" || Boolean(c.gift_tiers?.includes(k))
+  const perks: [string, string, (string | null)[], string][] = [
+    ["bon", `Bon tous les ${pts(r.tranche_cents)} points`, levels.map((l) => eur(l.voucher)), ""],
+    ["anniversaire", "Pour votre anniversaire", levels.map((l) => `−${l.birthday} %`), ""],
+    ["echantillons", "Échantillons au choix", levels.map((l) => String(l.samples)), ""],
+    ["cadeau", "Cadeau de bienvenue", levels.map((l) => (given(l.key) ? "Offert" : null)), levels[active].goal < r.silver_cents ? "Dès Silver" : "Au passage Silver"],
+    ["avant-premieres", "Avant-premières", levels.map((l) => (l.rights !== "bronze" ? "Oui" : null)), "Dès Silver"],
+    ["selection", "Sélection privée et soirées", levels.map((l) => (l.rights === "vip" ? "Oui" : null)), "Réservé aux VIP"],
+    ...(c.perks ?? []).flatMap((p): [string, string, (string | null)[], string][] => {
+      const from = levels.findIndex((l) => l.key === p.tier)
+      if (from < 0) return []
+      return [[p.id, p.title, levels.map((_, i) => (i === from || (p.above && i > from) ? p.detail || "Oui" : null)), `${p.above ? "Dès" : "Réservé au palier"} ${levels[from].name}`]]
+    }),
   ]
 
   // Chaque plaque connaît sa distance au centre : inclinaison et reflet en découlent, sans rendu React
@@ -202,48 +231,46 @@ export function CercleTiers({ c, onOpen }: { c: Cercle; onOpen?: () => void }) {
           points en douze mois
         </p>
       </header>
-      <div className="cc-way">
+      <div className={`cc-way${levels.length > 4 ? " is-many" : ""}`}>
         <span className="cc-way-line" aria-hidden="true">
           <i style={{ "--way": way } as CSSProperties} />
         </span>
-        {TIERS.map((t, i) => (
+        {mine < last && <span className="cc-way-tip" style={{ "--way": way } as CSSProperties} aria-hidden="true" />}
+        {levels.map((l, i) => (
           <button
-            key={t}
+            key={l.key}
             type="button"
             className={`${i <= mine ? "is-got" : ""}${i === active ? " is-on" : ""}`}
             aria-pressed={i === active}
-            aria-label={`Voir le palier ${tierLabel(t)}`}
+            aria-label={`Voir le palier ${l.name}`}
             style={{ "--i": i } as CSSProperties}
             onClick={() => slide(i)}
           >
-            <img src={`/vanora/cartes/palier-${t}.webp`} alt="" />
-            <span>{tierLabel(t)}</span>
+            <img src={`/vanora/cartes/palier-${l.look}.webp`} alt="" />
+            <span>{l.name}</span>
           </button>
         ))}
       </div>
-      <div className="cc-plaques" ref={track} role="group" aria-label="Les trois paliers">
-        {TIERS.map((t, i) => (
+      <div className="cc-plaques" ref={track} role="group" aria-label="Les paliers">
+        {levels.map((l, i) => (
           <button
-            key={t}
+            key={l.key}
             type="button"
-            className={`cc-plaque is-${t}${i === active ? " is-on" : ""}`}
+            className={`cc-plaque is-${l.look}${i === active ? " is-on" : ""}`}
             style={{ "--i": Math.abs(i - mine) } as CSSProperties}
             onClick={() => (i === active ? onOpen?.() : slide(i))}
           >
             <span className="cc-plaque-body">
               <span className="cc-plaque-light" aria-hidden="true" />
-              <span className="cc-plaque-copy">
-                <b>{tierLabel(t)}</b>
+              <span className={`cc-plaque-copy${l.name.length > 9 ? " is-long" : ""}`}>
+                <b>{l.name}</b>
                 <small>{i === mine ? "Votre statut" : i < mine ? "" : missing(i)}</small>
               </span>
-              {i > mine && <em>{`${pts(Math.min(c.status_cents, goals[i])).toLocaleString("fr-FR")} / ${pts(goals[i]).toLocaleString("fr-FR")}`}</em>}
+              {i > mine && <em>{`${pts(Math.min(c.status_cents, l.goal)).toLocaleString("fr-FR")} / ${pts(l.goal).toLocaleString("fr-FR")}`}</em>}
               {i <= mine && (
                 <span className="cc-plaque-done">
-                  <svg viewBox="0 0 48 48" aria-hidden="true">
-                    <circle cx="24" cy="24" r="22" />
-                    <path d="m15 24.5 6.5 6.5L34 18" />
-                  </svg>
-                  Palier atteint
+                  <Seal />
+                  <span>Palier atteint</span>
                 </span>
               )}
             </span>
@@ -251,10 +278,10 @@ export function CercleTiers({ c, onOpen }: { c: Cercle; onOpen?: () => void }) {
         ))}
       </div>
       <dl className="cc-perks" aria-live="polite">
-        {perks.map(([label, values, from], i) => {
+        {perks.map(([key, label, values, from], i) => {
           const value = values[active]
           return (
-            <div key={label} className={value ? "" : "is-none"}>
+            <div key={key} className={value ? "" : "is-none"}>
               <dt>{label}</dt>
               <dd key={`${active}-${value}`} style={{ "--i": i } as CSSProperties}>
                 {value ?? from}
@@ -334,8 +361,8 @@ export function CercleSpace({
 
       {openRights.map((g) => (
         <section className="cc-gift-banner" key={g.id}>
-          <h2>{g.tier === "vip" ? "Bienvenue dans le Cercle VIP." : "Bienvenue dans le Cercle Silver."}</h2>
-          <p>Pour célébrer votre nouveau statut, choisissez votre cadeau dans la sélection qui vous est réservée.</p>
+          <h2>{g.tier === "bronze" ? "Un cadeau pour votre premier achat." : `Bienvenue au palier ${levelName(c, g.tier)}.`}</h2>
+          <p>{g.tier === "bronze" ? "Pour vous remercier," : "Pour célébrer votre nouveau statut,"} choisissez votre cadeau dans la sélection qui vous est réservée.</p>
           <button type="button" className="cc-primary" disabled={preview} onClick={() => setPicking(g)}>
             Choisir mon cadeau
           </button>
@@ -345,7 +372,7 @@ export function CercleSpace({
         .filter((g) => g.status !== "ouvert")
         .map((g) => (
           <p className="cc-note" key={g.id}>
-            Cadeau {tierLabel(g.tier)} : {g.gift_title}
+            Cadeau {levelName(c, g.tier)} : {g.gift_title}
             {g.status === "remis" ? " · remis" : g.delivery === "boutique" ? " · à retirer en boutique" : " · joint à votre prochain colis"}
           </p>
         ))}
@@ -393,7 +420,7 @@ export function CercleSpace({
       </section>
       {wallet}
 
-      {c.birth_day == null && !preview && <BirthdayForm />}
+      {c.birth_day == null && !preview && <BirthdayForm days={c.rules.birthday_days} />}
 
       <section className="cc-block">
         <h2>Mes achats</h2>
@@ -423,7 +450,7 @@ export function CercleSpace({
       {shopAddress && <p className="cc-fine">Votre carte vaut aussi à la boutique : {shopAddress}.</p>}
 
       {detail && <StatusSheet c={c} onClose={() => setDetail(false)} />}
-      {picking && <GiftPicker right={picking} onClose={() => setPicking(null)} />}
+      {picking && <GiftPicker right={picking} name={levelName(c, picking.tier)} onClose={() => setPicking(null)} />}
     </div>
   )
 }
@@ -433,16 +460,32 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
   const r = c.rules
   const { publicPoints } = useCercle()
   const next = nextTierText(c)
-  const rows: [string, string, string, string][] = [
-    ["Accès sur 12 mois", "À l’inscription", `${pts(r.silver_cents)} points`, `${pts(r.vip_cents)} points et ${r.vip_days} jours d’achat distincts`],
-    [`Bon tous les ${pts(r.tranche_cents)} points`, eur(r.voucher_bronze_cents), eur(r.voucher_silver_cents), eur(r.voucher_vip_cents)],
-    ["Cadeau de passage", "—", "1 au choix", "1 au choix"],
-    ["Échantillons sur demande", `${r.samples.bronze} au choix`, `${r.samples.silver} au choix`, `${r.samples.vip} au choix`],
-    [`Anniversaire · ${r.birthday_days} jours`, `−${r.birthday.bronze} %`, `−${r.birthday.silver} %`, `−${r.birthday.vip} %`],
-    ["Avant-premières", "—", "Oui", "Oui"],
-    ["Précommandes privées", "—", "—", "Bientôt"],
-    ["Événements, masterclasses", "—", "—", "Sur invitation"],
-    ["Sélection privée", "—", "—", "Selon l’offre"],
+  const levels = levelsOf(c)
+  const mine = myLevel(c)
+  // Plus de trois paliers : le tableau défile, ouvert sur la colonne du membre
+  const table = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const own = table.current?.querySelector<HTMLElement>("th.is-mine")
+    if (own) table.current!.scrollLeft = own.offsetLeft - 120
+  }, [])
+  const access = (i: number) => {
+    const { goal, days } = levels[i]
+    return goal === 0 ? "À l’inscription" : `${pts(goal)} points${days > 0 ? ` et ${days} jour${days > 1 ? "s" : ""} d’achat${days > 1 ? " distincts" : ""}` : ""}`
+  }
+  const rows: [string, string[]][] = [
+    ["Accès sur 12 mois", levels.map((_, i) => access(i))],
+    [`Bon tous les ${pts(r.tranche_cents)} points`, levels.map((l) => eur(l.voucher))],
+    ["Cadeau de passage", levels.map((l) => (l.key === "silver" || l.key === "vip" || c.gift_tiers?.includes(l.key) ? "1 au choix" : "—"))],
+    ["Échantillons sur demande", levels.map((l) => `${l.samples} au choix`)],
+    [`Anniversaire · ${r.birthday_days} jours`, levels.map((l) => `−${l.birthday} %`)],
+    ["Avant-premières", levels.map((l) => (l.rights === "bronze" ? "—" : "Oui"))],
+    ["Précommandes privées", levels.map((l) => (l.rights === "vip" ? "Bientôt" : "—"))],
+    ["Événements, masterclasses", levels.map((l) => (l.rights === "vip" ? "Sur invitation" : "—"))],
+    ["Sélection privée", levels.map((l) => (l.rights === "vip" ? "Selon l’offre" : "—"))],
+    ...(c.perks ?? []).flatMap((p): [string, string[]][] => {
+      const from = levels.findIndex((l) => l.key === p.tier)
+      return from < 0 ? [] : [[p.title, levels.map((_, i) => (i === from || (p.above && i > from) ? p.detail || "Oui" : "—"))]]
+    }),
   ]
   return (
     <div className="cc-sheet" role="dialog" aria-modal="true" aria-label="Mon statut" onClick={onClose}>
@@ -451,31 +494,36 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
           ×
         </button>
         <small className="cc-eyebrow">Mon statut</small>
-        <h2>{tierLabel(c.tier)}</h2>
+        <h2>{levelName(c)}</h2>
         <p>
           {pts(c.status_cents)} points de statut sur douze mois · {c.days} jour{c.days > 1 ? "s" : ""} d’achat
         </p>
         {c.review_at && <p>Statut garanti jusqu’au {dateFr(c.review_at)}, date de sa révision.</p>}
         {next && <p className="cc-next">{next}</p>}
-        <table className="cc-table">
-          <thead>
-            <tr>
-              <th>Privilège</th>
-              <th className={c.tier === "bronze" ? "is-mine" : ""}>Bronze</th>
-              <th className={c.tier === "silver" ? "is-mine" : ""}>Silver</th>
-              <th className={c.tier === "vip" ? "is-mine" : ""}>VIP</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row[0]}>
-                {row.map((cell, i) => (
-                  <td key={i}>{cell}</td>
+        <div className={`cc-table-box${levels.length > 3 ? " is-wide" : ""}`} ref={table}>
+          <table className="cc-table" style={levels.length > 3 ? { minWidth: 96 + levels.length * 82 } : undefined}>
+            <thead>
+              <tr>
+                <th>Privilège</th>
+                {levels.map((l, i) => (
+                  <th key={l.key} className={i === mine ? "is-mine" : ""}>
+                    {l.name}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map(([label, cells], i) => (
+                <tr key={`${label}-${i}`}>
+                  <td>{label}</td>
+                  {cells.map((cell, j) => (
+                    <td key={levels[j].key}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <h3>Les conditions</h3>
         <ul className="cc-conditions">
           <li>
@@ -495,8 +543,8 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
             reliquat vers le bon est conservé. Ceux d’un achat retourné sont repris.
           </li>
           <li>
-            Bon utilisable dès {eur(r.voucher_min_cents)} de produits éligibles, un par commande, valable six mois jusqu’à la fin
-            du dernier jour.
+            Bon utilisable dès {eur(r.voucher_min_cents)} de produits éligibles, un par commande, valable {r.voucher_months ?? 6} mois
+            jusqu’à la fin du dernier jour.
           </li>
           <li>Un seul avantage tarifaire par commande. L’anniversaire s’applique sans plafond, une fois par an, pendant {r.birthday_days} jours.</li>
         </ul>
@@ -506,7 +554,7 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
 }
 
 // --- Choisir mon cadeau : retrait en boutique ou ajout au prochain colis
-function GiftPicker({ right, onClose }: { right: CercleGiftRight; onClose: () => void }) {
+function GiftPicker({ right, name, onClose }: { right: CercleGiftRight; name: string; onClose: () => void }) {
   const [gifts, setGifts] = useState<CercleGift[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -534,7 +582,7 @@ function GiftPicker({ right, onClose }: { right: CercleGiftRight; onClose: () =>
         <button type="button" className="cc-close" onClick={onClose} aria-label="Fermer">
           ×
         </button>
-        <small className="cc-eyebrow">Cadeau {tierLabel(right.tier)}</small>
+        <small className="cc-eyebrow">Cadeau {name}</small>
         <h2>Choisir mon cadeau</h2>
         {error && <p className="checkout-error">{error}</p>}
         {gifts === null && <p className="cc-note">Chargement de la sélection…</p>}
@@ -570,7 +618,7 @@ function GiftPicker({ right, onClose }: { right: CercleGiftRight; onClose: () =>
   )
 }
 
-function BirthdayForm() {
+function BirthdayForm({ days }: { days: number }) {
   const [day, setDay] = useState("")
   const [month, setMonth] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -590,7 +638,7 @@ function BirthdayForm() {
   return (
     <section className="cc-block cc-birthday">
       <h2>Mon anniversaire</h2>
-      <p className="cc-note">Le jour et le mois suffisent. Une offre vous attendra chaque année pendant 30 jours.</p>
+      <p className="cc-note">Le jour et le mois suffisent. Une offre vous attendra chaque année pendant {days} jours.</p>
       <div className="cc-birthday-fields">
         <select value={day} onChange={(e) => setDay(e.target.value)} aria-label="Jour">
           <option value="">Jour</option>
@@ -827,7 +875,7 @@ export function CartCercle({
 
   return (
     <section className="cc-cart">
-      <h2>Le Cercle · {tierLabel(c.tier)}</h2>
+      <h2>Le Cercle · {levelName(c)}</h2>
       {analysis.hasPublic && (
         <p className="cc-note">
           Un article de votre panier bénéficie déjà d’une offre{publicPoints ? "" : " et ne rapporte pas de points"}. Bons et tarifs du Cercle ne
@@ -974,7 +1022,7 @@ export function PurchaseRecap({ order, onCard }: { order: string; onCard: () => 
       <button type="button" className="cc-link" onClick={onCard}>
         Voir ma carte du Cercle
       </button>
-      {picking && <GiftPicker right={picking} onClose={() => setPicking(null)} />}
+      {picking && <GiftPicker right={picking} name={levelName(c, picking.tier)} onClose={() => setPicking(null)} />}
     </section>
   )
 }

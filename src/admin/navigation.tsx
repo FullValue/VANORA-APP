@@ -57,7 +57,7 @@ const areas: { id: Area; title: string; groups: { title: string; entries: Entry[
       {
         title: "Fidélité",
         entries: [
-          { tab: "Le Cercle V2", text: "Statuts, bons, cadeaux, échantillons et sélection VIP", words: "bronze silver vip bon cadeau anniversaire regle" },
+          { tab: "Le Cercle V2", text: "Statuts, bons, cadeaux, échantillons et sélection VIP", words: "palier seuil bronze silver vip bon cadeau anniversaire regle" },
           { tab: "Fidélité clients", text: "Le solde de points de chaque client", words: "ajouter retirer points" },
           { tab: "Récompenses", text: "Ce que les points permettent d’obtenir", words: "avoir points" },
           { tab: "Système de points", text: "Points par euro et points en boutique", words: "fidelite euro scanner" },

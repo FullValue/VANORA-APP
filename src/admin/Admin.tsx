@@ -3453,8 +3453,8 @@ function TeamNotifications({
 const searchFields: SearchField[] = [
   ...Object.entries(settingsGroups).flatMap(([tab, g]) => g.fields.map((f) => ({ tab, key: f.key, label: f.label, help: f.help }))),
   ...[
-    "Mise en service et règles", "Aperçu par statut", "Avant-premières Silver et VIP", "Membre : points, bons et achats", "Alertes à vérifier",
-    "Contrôle des commandes Shopify", "Cadeaux de passage", "Échantillons", "Sélection privée VIP", "Campagnes publiques", "Journal des modifications",
+    "Mise en service et règles", "Paliers", "Aperçu par statut", "Avant-premières Silver et VIP", "Membre : points, bons et achats", "Alertes à vérifier",
+    "Contrôle des commandes Shopify", "Échantillons", "Sélection privée VIP", "Campagnes publiques", "Journal des modifications",
   ].map((label) => ({ tab: "Le Cercle V2", key: label, label })),
 ]
 

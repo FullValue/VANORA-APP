@@ -286,6 +286,20 @@ async function watchReturns() {
   }
 }
 
+// Shopify n'écrit pas la commande pareil selon la notification : « order » (demandé, accepté, refusé),
+// « order_id » (annulé, clos, rouvert), ou rien du tout (modifié) : elle est alors demandée à partir du retour
+type ReturnNotice = { admin_graphql_api_id?: string; order_id?: number; order?: { id?: number; admin_graphql_api_id?: string } }
+async function orderOfReturn(notice: ReturnNotice): Promise<number | null> {
+  const known = notice.order?.id ?? notice.order_id ?? Number(notice.order?.admin_graphql_api_id?.split("/").pop())
+  if (known) return known
+  if (!notice.admin_graphql_api_id) return null
+  const data = await admin<{ return: { order: { id: string } } | null }>(
+    `query OrderOfReturn($id: ID!) { return(id: $id) { order { id } } }`,
+    { id: notice.admin_graphql_api_id },
+  )
+  return Number(data.return?.order.id.split("/").pop()) || null
+}
+
 async function readOrder(id: number): Promise<ShopifyOrder> {
   const token = await shopifyAdminToken()
   if (!token) throw new Error("L’application Shopify n’est pas reliée")
@@ -488,8 +502,7 @@ Deno.serve(async (req) => {
     }
     if (topic.startsWith("returns/")) {
       // La notification ne donne que la référence : la commande, ses remboursements et ses retours sont relus ensemble
-      const notice = JSON.parse(body) as { order?: { id?: number; admin_graphql_api_id?: string } }
-      const id = notice.order?.id ?? Number(notice.order?.admin_graphql_api_id?.split("/").pop())
+      const id = await orderOfReturn(JSON.parse(body))
       if (!id) return await done("retour sans commande")
       const order = await readOrder(id)
       await handleOrder(order, true)

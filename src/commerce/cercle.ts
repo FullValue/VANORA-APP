@@ -33,15 +33,25 @@ export type CercleLine = {
 
 export type CercleGiftRight = {
   id: string
-  tier: "silver" | "vip"
+  // bronze, silver, vip ou l’identifiant d’un palier ajouté
+  tier: string
   status: "ouvert" | "choisi" | "remis"
   gift_title: string | null
   delivery: "boutique" | "colis" | null
 }
 
+// Palier ajouté par l'équipe, entre les trois statuts ou au-dessus du VIP
+export type CercleStep = { id: string; name: string; points_cents: number; days: number; voucher_cents: number; birthday: number; samples: number; look: Tier }
+export type CerclePerk = { id: string; tier: string; title: string; detail: string | null; above: boolean }
+
 export type Cercle = {
   enabled: true
   tier: Tier
+  // Renvoyés depuis 039 ; absents d'une base plus ancienne
+  step?: string | null
+  steps?: CercleStep[]
+  perks?: CerclePerk[]
+  gift_tiers?: string[]
   review_at: string | null
   status_cents: number
   days: number
@@ -57,6 +67,8 @@ export type Cercle = {
     vip_days: number
     tranche_cents: number
     voucher_min_cents: number
+    // Renvoyé depuis 039 ; absent d'une base plus ancienne
+    voucher_months?: number
     voucher_bronze_cents: number
     voucher_silver_cents: number
     voucher_vip_cents: number
@@ -157,7 +169,7 @@ export function refreshCercle(): Promise<void> {
         const again = await supabase.rpc("my_cercle")
         if (!again.error && again.data?.enabled) cercle = again.data as Cercle
       }
-      const nextTier = cercle.tier === "bronze" ? "silver" : cercle.tier === "silver" ? "vip" : null
+      const nextTier = levelsOf(cercle)[myLevel(cercle) + 1]?.key
       const [vip, previews, eligible, onPublic, gifts] = await Promise.all([
         supabase.rpc("my_vip_selection"),
         supabase.rpc("my_cercle_previews"),
@@ -198,9 +210,9 @@ export async function setBirthday(day: number, month: number) {
   await refreshCercle()
 }
 
-export type CercleGift = { id: string; tier: "silver" | "vip"; title: string; description: string | null; image: string | null; stock_boutique: number; stock_colis: number }
+export type CercleGift = { id: string; tier: string; title: string; description: string | null; image: string | null; stock_boutique: number; stock_colis: number }
 
-export async function giftsFor(tier: "silver" | "vip"): Promise<CercleGift[]> {
+export async function giftsFor(tier: string): Promise<CercleGift[]> {
   const { data } = await supabase!.from("cercle_gifts").select("*").eq("tier", tier).eq("active", true).order("position")
   return (data ?? []) as CercleGift[]
 }
@@ -259,21 +271,44 @@ export const reasonLabel: Record<string, string> = {
   AJUSTEMENT: "Ajout ou retrait par VANORA",
 }
 
-// Ce qui manque pour le rang suivant
-export function nextTierText(c: Cercle): string | null {
+// Tous les paliers, du plus bas au plus haut : les trois statuts et ceux ajoutés par l'équipe.
+// look : métal de la plaque ; rights : le statut de base qui donne ses droits à un palier ajouté
+export type Level = { key: string; name: string; look: Tier; rights: Tier; goal: number; days: number; voucher: number; birthday: number; samples: number }
+export function levelsOf(c: Pick<Cercle, "rules" | "steps">): Level[] {
   const r = c.rules
-  if (c.tier === "vip") return null
-  if (c.status_cents < r.silver_cents && c.tier === "bronze") {
-    return `Encore ${pts(r.silver_cents - c.status_cents)} points de statut pour devenir Silver.`
+  const base = (["bronze", "silver", "vip"] as Tier[]).map((t): Level => ({
+    key: t, name: tierLabel(t), look: t, rights: t,
+    goal: t === "vip" ? r.vip_cents : t === "silver" ? r.silver_cents : 0,
+    days: t === "vip" ? r.vip_days : 0,
+    voucher: t === "vip" ? r.voucher_vip_cents : t === "silver" ? r.voucher_silver_cents : r.voucher_bronze_cents,
+    birthday: r.birthday[t], samples: r.samples[t],
+  }))
+  const added = (c.steps ?? []).map((s): Level => {
+    const rights: Tier = s.points_cents >= r.vip_cents ? "vip" : s.points_cents >= r.silver_cents ? "silver" : "bronze"
+    return { key: s.id, name: s.name, look: s.look, rights, goal: s.points_cents, days: Math.max(s.days, rights === "vip" ? r.vip_days : 0), voucher: s.voucher_cents, birthday: s.birthday, samples: s.samples }
+  })
+  return [...base, ...added].sort((a, b) => a.goal - b.goal)
+}
+export const myLevel = (c: Cercle) => {
+  const levels = levelsOf(c)
+  const i = c.step ? levels.findIndex((l) => l.key === c.step) : -1
+  return i >= 0 ? i : levels.findIndex((l) => l.key === c.tier)
+}
+export const levelName = (c: Cercle, key: string = c.step ?? c.tier) =>
+  levelsOf(c).find((l) => l.key === key)?.name ?? (key === "bronze" || key === "silver" || key === "vip" ? tierLabel(key) : "du Cercle")
+
+// Ce qui manque pour le palier suivant
+export function nextTierText(c: Cercle): string | null {
+  const next = levelsOf(c)[myLevel(c) + 1]
+  if (!next) return null
+  const missing = Math.ceil(Math.max(0, next.goal - c.status_cents) / 100)
+  const days = Math.max(0, next.days - c.days)
+  if (missing === 0 && days > 0) {
+    return days === 1
+      ? `Pour devenir ${next.name}, effectuez un achat un autre jour.`
+      : `Pour devenir ${next.name}, effectuez des achats sur ${days} autres jours.`
   }
-  if (c.status_cents >= r.vip_cents && c.days < r.vip_days) {
-    return c.days === r.vip_days - 1
-      ? "Pour devenir VIP, effectuez un achat un autre jour."
-      : `Pour devenir VIP, effectuez des achats sur ${r.vip_days - c.days} autres jours.`
-  }
-  const missing = pts(r.vip_cents - c.status_cents)
-  const days = Math.max(0, r.vip_days - c.days)
-  return `Encore ${missing} points de statut${days > 0 ? ` et ${days} jour${days > 1 ? "s" : ""} d’achat distinct${days > 1 ? "s" : ""}` : ""} pour devenir VIP.`
+  return `Encore ${missing} points de statut${days > 0 ? ` et ${days} jour${days > 1 ? "s" : ""} d’achat distinct${days > 1 ? "s" : ""}` : ""} pour devenir ${next.name}.`
 }
 
 export const voucherValueFor = (c: Cercle, tier: Tier) =>

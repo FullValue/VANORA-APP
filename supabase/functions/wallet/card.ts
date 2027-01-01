@@ -13,7 +13,7 @@ export type Card = {
   nextReward: { title: string; points: number } | null
   updatedAt: string
   // Le Cercle V2 : statut, jauge vers le prochain bon et bon à utiliser ; null tant qu'il n'est pas en service
-  cercle: { tier: "bronze" | "silver" | "vip"; points: number; goal: number; reward: string; voucher: string | null } | null
+  cercle: { tier: "bronze" | "silver" | "vip"; name: string | null; points: number; goal: number; reward: string; voucher: string | null } | null
 }
 
 export type Look = {
@@ -81,7 +81,9 @@ const euros = (cents: number) =>
 async function loadCercle(db: SupabaseClient, userId: string): Promise<Card["cercle"]> {
   const { data: rules } = await db.from("cercle_rules").select("*").eq("id", 1).maybeSingle()
   if (!rules?.enabled) return null
-  const [tier, member, vouchers] = await Promise.all([
+  const [level, tier, member, vouchers] = await Promise.all([
+    // Palier ajouté par l'équipe : son nom et son bon. Absent avant 039, la carte garde alors les montants du statut
+    db.rpc("cercle_level", { p_user: userId }),
     db.rpc("cercle_tier", { p_user: userId }),
     db.from("cercle_members").select("voucher_cents").eq("user_id", userId).maybeSingle(),
     db.from("cercle_vouchers").select("value_cents").eq("user_id", userId).eq("status", "disponible")
@@ -95,7 +97,8 @@ async function loadCercle(db: SupabaseClient, userId: string): Promise<Card["cer
     tier: t,
     points: Math.floor(Number(member.data?.voucher_cents ?? 0) / 100),
     goal: Math.round(Number(rules.tranche_cents) / 100),
-    reward: `Bon de ${euros(Number(rules[`voucher_${t}_cents`]))}`,
+    name: level.data?.step ? String(level.data.name) : null,
+    reward: `Bon de ${euros(Number(level.data?.voucher_cents ?? rules[`voucher_${t}_cents`]))}`,
     voucher: ready ? euros(Number(ready)) : null,
   }
 }

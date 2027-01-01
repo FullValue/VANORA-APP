@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     name: who.name,
     nextReward: null,
     updatedAt: new Date().toISOString(),
-    cercle: { tier, points, goal: 200, reward: `Bon de ${who.reward}`, voucher: m[2] === "bon" ? who.reward : null },
+    cercle: { tier, name: null, points, goal: 200, reward: `Bon de ${who.reward}`, voucher: m[2] === "bon" ? who.reward : null },
   }
   try {
     return new Response(await buildPkpass(card, look, null), {

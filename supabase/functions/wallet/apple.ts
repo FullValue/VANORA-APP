@@ -124,7 +124,7 @@ async function stoneCard(c: NonNullable<Card["cercle"]>, card: Card, backFields:
   const reward = c.voucher
     ? { ...points, textAlignment: "PKTextAlignmentRight" }
     : { key: "reward", label: "À débloquer", value: c.reward, textAlignment: "PKTextAlignmentRight" }
-  const tier = { key: "tier", value: look.name }
+  const tier = { key: "tier", value: c.name ?? look.name }
   return {
     pass: {
       backgroundColor: look.background,
