@@ -33,7 +33,7 @@ const areas: { id: Area; title: string; groups: { title: string; entries: Entry[
       {
         title: "Offres et cartes cadeaux",
         entries: [
-          { tab: "Promotions", text: "Les prix réduits, parfum par parfum", words: "remise solde reduction" },
+          { tab: "Promotions", text: "Créer, programmer et arrêter plusieurs promotions", words: "remise solde reduction prix barre maison" },
           { tab: "Cartes cadeaux", text: "Vérifier, créer ou ajuster une carte", words: "solde code bon cadeau" },
           { tab: "Vente de cartes", text: "Les montants proposés et la validité", words: "carte cadeau montant" },
         ],

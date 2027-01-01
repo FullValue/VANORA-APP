@@ -20,6 +20,7 @@ import {
 } from "./navigation"
 import { HomeCarousel } from "../HomeCarousel"
 import CercleAdmin from "./CercleAdmin"
+import Promotions from "./Promotions"
 import NotificationsAdmin from "./NotificationsAdmin"
 import { shopifyConfigured } from "../commerce/shopify"
 import { HistoryView, OrdersView, ScannerView } from "../seller/Seller"
@@ -2205,8 +2206,8 @@ function LoyaltyMembers() {
   return (
     <>
       <p className="adm-intro">
-        Scannez la carte du client ou cherchez-le par numéro de membre ou e-mail, pour ajouter les points d’un achat
-        en boutique ou remettre une récompense.
+        Scannez la carte du client ou cherchez-le par numéro de membre ou e-mail. Ajoutez des points, ou retirez-les après un
+        retour : le client est prévenu, et les bons gagnés ou perdus se mettent à jour.
       </p>
       {error && <p className="adm-error">{error}</p>}
       <form
@@ -2564,198 +2565,6 @@ const basePriceOf = (handle: string) => {
   const variants = (productByHandle.get(handle)?.variants ?? []) as { price: number; basePrice?: number }[]
   const prices = variants.map((v) => v.basePrice ?? v.price)
   return prices.length ? Math.min(...prices) : 0
-}
-
-function PromotionEditor({
-  handle,
-  title,
-  current,
-  onDone,
-  onCancel,
-}: {
-  handle: string
-  title: string
-  current?: ProductPromotion
-  onDone: () => Promise<void>
-  onCancel: () => void
-}) {
-  const base = basePriceOf(handle)
-  const [percent, setPercent] = useState(current ? String(Math.round(Number(current.percent) * 100) / 100) : "")
-  const [price, setPrice] = useState(current ? (base * (100 - Number(current.percent)) / 100).toFixed(2) : "")
-  const [endsAt, setEndsAt] = useState(toLocalInput(current?.ends_at))
-  const [active, setActive] = useState(current?.active ?? true)
-  const [vipOnly, setVipOnly] = useState(current?.vip_only ?? false)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const value = Number(percent.replace(",", "."))
-  const valid = value > 0 && value < 100
-  const onPrice = (next: string) => {
-    setPrice(next)
-    const amount = Number(next.replace(",", "."))
-    if (amount > 0 && amount < base) setPercent(String(Math.round((1 - amount / base) * 100000) / 1000))
-  }
-  const onPercent = (next: string) => {
-    setPercent(next)
-    const amount = Number(next.replace(",", "."))
-    if (amount > 0 && amount < 100) setPrice((Math.round(base * (100 - amount)) / 100).toFixed(2))
-  }
-  return (
-    <form
-      className="adm-panel adm-form"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        if (!valid) {
-          setError("Indiquez une réduction entre 1 et 99 %, ou un nouveau prix plus bas.")
-          return
-        }
-        setBusy(true)
-        setError(null)
-        try {
-          await adminSave("product_promotions", {
-            handle,
-            title,
-            percent: value,
-            active,
-            vip_only: vipOnly,
-            ends_at: endsAt ? new Date(endsAt).toISOString() : null,
-          })
-          await onDone()
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "L’enregistrement a échoué.")
-        } finally {
-          setBusy(false)
-        }
-      }}
-    >
-      <h2>{title}</h2>
-      <p className="adm-intro">Prix actuel : {euros(Math.round(base * 100))} pour la plus petite contenance.</p>
-      <label className="adm-field">
-        <span>Réduction (%)</span>
-        <input inputMode="decimal" value={percent} onChange={(e) => onPercent(e.target.value)} />
-      </label>
-      <label className="adm-field">
-        <span>Ou nouveau prix (€)</span>
-        <input inputMode="decimal" value={price} onChange={(e) => onPrice(e.target.value)} />
-        <small>La même réduction s’applique à toutes les contenances.</small>
-      </label>
-      <label className="adm-field">
-        <span>Fin de la promotion (facultatif)</span>
-        <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
-      </label>
-      <label className="adm-check">
-        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-        Promotion active
-      </label>
-      <label className="adm-check">
-        <input type="checkbox" checked={vipOnly} onChange={(e) => setVipOnly(e.target.checked)} />
-        Réservée aux membres du Cercle
-      </label>
-      <p className="adm-intro">
-        Les clients qui ont ce parfum en favori reçoivent aussitôt une notification, au lancement et si la réduction
-        augmente.
-      </p>
-      {error && <p className="adm-error">{error}</p>}
-      <div className="adm-actions">
-        <button className="adm-primary" disabled={busy}>
-          {busy ? "Enregistrement…" : "Enregistrer la promotion"}
-        </button>
-        <button type="button" className="adm-secondary" onClick={onCancel}>
-          Annuler
-        </button>
-        {current && (
-          <button
-            type="button"
-            className="adm-danger"
-            onClick={async () => {
-              if (!window.confirm("Supprimer cette promotion ? Le prix normal revient aussitôt.")) return
-              await adminRemove("product_promotions", handle)
-              await onDone()
-            }}
-          >
-            Supprimer
-          </button>
-        )}
-      </div>
-    </form>
-  )
-}
-
-function Promotions() {
-  useCatalogueVersion()
-  const { rows, error, reload } = useRows<ProductPromotion>("product_promotions")
-  const [query, setQuery] = useState("")
-  const [editing, setEditing] = useState<{ handle: string; title: string } | null>(null)
-  const clean = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-  const found = query.trim()
-    ? [...productByHandle.values()]
-        .filter((p) => clean(`${p.name} ${p.brand}`).includes(clean(query.trim())))
-        .slice(0, 25)
-    : []
-  if (editing) {
-    return (
-      <PromotionEditor
-        {...editing}
-        current={rows?.find((r) => r.handle === editing.handle)}
-        onCancel={() => setEditing(null)}
-        onDone={async () => {
-          await reload()
-          setEditing(null)
-        }}
-      />
-    )
-  }
-  const isLive = (r: ProductPromotion) => r.active && (!r.ends_at || r.ends_at > new Date().toISOString())
-  return (
-    <>
-      <p className="adm-intro">
-        {shopifyConfigured
-          ? "Les prix se décident dans Shopify : sur la fiche du produit, indiquez le prix réduit dans « Prix » et l’ancien prix dans « Prix comparé ». L’app les affiche aussitôt, et le client paie ce prix. Les promotions créées auparavant ici ne changent plus aucun prix : vous pouvez les supprimer."
-          : "Cherchez un parfum pour le mettre en promotion : l’ancien prix barré et la réduction s’affichent partout dans l’app, et le client paie ce nouveau prix."}
-      </p>
-      {error && <p className="adm-error">{error}</p>}
-      {!shopifyConfigured && (
-        <div className="adm-panel adm-form">
-          <label className="adm-field">
-            <span>Rechercher un parfum ou une maison</span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-        </div>
-      )}
-      {found.length > 0 && (
-        <div className="adm-panel adm-list">
-          {found.map((p) => (
-            <button key={p.handle} onClick={() => setEditing({ handle: p.handle, title: p.name })}>
-              <span>
-                <b>{p.name}</b>
-                <small>
-                  {p.brand} · {euros(Math.round(basePriceOf(p.handle) * 100))}
-                </small>
-              </span>
-              <span aria-hidden="true">›</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="adm-panel adm-list">
-        <h2>Promotions</h2>
-        {rows?.length === 0 && <p className="adm-empty">Aucune promotion pour le moment.</p>}
-        {rows?.map((r) => (
-          <button key={r.handle} onClick={() => setEditing({ handle: r.handle, title: r.title })}>
-            <span>
-              <b>
-                {r.title} · −{Math.round(Number(r.percent))} %
-              </b>
-              <small>
-                {r.ends_at ? `Jusqu’au ${dateTime(r.ends_at)} · ` : ""}
-                {r.notified_count} client{r.notified_count > 1 ? "s" : ""} prévenu{r.notified_count > 1 ? "s" : ""}
-              </small>
-            </span>
-            <em className={isLive(r) && !shopifyConfigured ? "is-on" : ""}>{shopifyConfigured ? "Sans effet" : isLive(r) ? "En cours" : "Arrêtée"}</em>
-          </button>
-        ))}
-      </div>
-    </>
-  )
 }
 
 function Participants() {
@@ -3644,7 +3453,7 @@ function TeamNotifications({
 const searchFields: SearchField[] = [
   ...Object.entries(settingsGroups).flatMap(([tab, g]) => g.fields.map((f) => ({ tab, key: f.key, label: f.label, help: f.help }))),
   ...[
-    "Mise en service et règles", "Aperçu par statut", "Avant-premières Silver et VIP", "Membre : contrôle et lignes", "Alertes à vérifier",
+    "Mise en service et règles", "Aperçu par statut", "Avant-premières Silver et VIP", "Membre : points, bons et achats", "Alertes à vérifier",
     "Contrôle des commandes Shopify", "Cadeaux de passage", "Échantillons", "Sélection privée VIP", "Campagnes publiques", "Journal des modifications",
   ].map((label) => ({ tab: "Le Cercle V2", key: label, label })),
 ]

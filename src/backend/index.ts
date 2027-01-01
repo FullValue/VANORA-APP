@@ -252,6 +252,17 @@ export type ProductPromotion = {
   notified_at: string | null
   vip_only?: boolean
 }
+// Promotion créée dans l'admin et appliquée par Shopify, sur les formats choisis ou toute la boutique
+export type ShopPromotion = {
+  id: string
+  title: string
+  percent: number
+  everything: boolean
+  variants: string[]
+  starts_at: string
+  ends_at: string | null
+  active: boolean
+}
 export type VisualOverride = {
   key: string
   image: string | null
@@ -369,6 +380,7 @@ export type TableName =
   | "gift_card_movements"
   | "reward_redemptions"
   | "home_cards"
+  | "promotions"
 
 export type Row = Record<string, unknown> & { id?: string | number }
 
@@ -481,6 +493,7 @@ export type Content = {
   productOverrides: ProductOverride[]
   maisonOverrides: MaisonOverride[]
   promotions: ProductPromotion[]
+  shopPromotions?: ShopPromotion[]
   visualOverrides: VisualOverride[]
   coffretFormats: CoffretFormat[]
   homeCards: HomeCard[]
@@ -549,7 +562,7 @@ export async function refreshContent() {
     return
   }
   try {
-    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats, homeCards, creatorOverrides] =
+    const [settings, experiences, launches, vipEvents, announcements, rewards, articles, slots, productOverrides, maisonOverrides, promotions, visualOverrides, coffretFormats, homeCards, creatorOverrides, shopPromotions] =
       await Promise.all([
         publicTable<Settings>("settings", "id"),
         publicTable<Experience>("experiences"),
@@ -572,6 +585,7 @@ export async function refreshContent() {
         publicTable<HomeCard>("home_cards").catch(() => []),
         // Table ajoutée par 028 : absente d'une base plus ancienne, l'app garde simplement les créateurs d'origine
         publicTable<CreatorOverride>("creator_overrides", "name").catch(() => []),
+        publicTable<ShopPromotion>("promotions", "starts_at").catch(() => []),
       ])
     const now = new Date().toISOString()
     applyArticles(byPosition(articles))
@@ -590,6 +604,7 @@ export async function refreshContent() {
       productOverrides,
       maisonOverrides,
       promotions,
+      shopPromotions,
       visualOverrides,
       coffretFormats: byPosition(coffretFormats),
       homeCards: byPosition(homeCards),
@@ -1401,6 +1416,29 @@ export async function adminRemove(table: TableName, id: string) {
     }
   }
   await refreshContent()
+}
+
+// Promotions : la fonction serveur prévient Shopify, puis enregistre. L'app n'affiche que ce que Shopify applique.
+type PromotionDraft = Omit<ShopPromotion, "id"> & { id?: string }
+const overlap = (a: PromotionDraft, b: PromotionDraft) =>
+  (a.everything || b.everything || a.variants.some((v) => b.variants.includes(v))) &&
+  a.starts_at < (b.ends_at ?? "9") && b.starts_at < (a.ends_at ?? "9")
+export async function savePromotion(draft: PromotionDraft) {
+  if (backendMode === "local") {
+    const other = localRead<ShopPromotion>("promotions").find((p) => p.id !== draft.id && p.active && draft.active && overlap(p, draft))
+    await adminSave("promotions", { ...draft, active: draft.active && !other })
+    if (other) throw new Error(`Un de ces articles est déjà dans la promotion « ${other.title} » aux mêmes dates. Elle est enregistrée, mais arrêtée.`)
+    return
+  }
+  await invokeFunction("promotions", { action: "enregistrer", ...draft }).finally(refreshContent)
+}
+export async function setPromotion(promotion: ShopPromotion, active: boolean) {
+  if (backendMode === "local") return savePromotion({ ...promotion, active })
+  await invokeFunction("promotions", { action: active ? "lancer" : "arreter", id: promotion.id }).finally(refreshContent)
+}
+export async function removePromotion(id: string) {
+  if (backendMode === "local") return adminRemove("promotions", id)
+  await invokeFunction("promotions", { action: "supprimer", id }).finally(refreshContent)
 }
 
 export async function adminUpload(file: File): Promise<string> {

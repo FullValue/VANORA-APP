@@ -13,7 +13,7 @@ export type CercleVoucher = {
   tier: Tier
   issued_at: string
   expires_at: string
-  status: "disponible" | "utilise" | "annule" | "expire"
+  status: "disponible" | "utilise" | "annule" | "expire" | "suspendu"
   ready: boolean
 }
 
@@ -27,6 +27,8 @@ export type CercleLine = {
   status_cents: number
   voucher_cents: number
   returned: boolean
+  // Points en pause pendant un retour Shopify
+  suspended_cents?: number
 }
 
 export type CercleGiftRight = {
@@ -254,6 +256,7 @@ export const reasonLabel: Record<string, string> = {
   CARTE_CADEAU: "Carte cadeau, sans points",
   ECHANTILLON: "Échantillon",
   A_VERIFIER: "En cours de vérification",
+  AJUSTEMENT: "Ajout ou retrait par VANORA",
 }
 
 // Ce qui manque pour le rang suivant

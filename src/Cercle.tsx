@@ -89,10 +89,186 @@ export function CercleCard({ c, nextGift, onOpen }: { c: Cercle; nextGift?: stri
       {c.pending.voucher_cents + c.pending.status_cents > 0 && (
         <p className="cc-card-pending">
           {pts(Math.max(c.pending.voucher_cents, c.pending.status_cents))} points en attente de validation
-          {c.pending.next_validation ? `, prévue le ${dateFr(c.pending.next_validation)}` : ", après la remise de votre commande"}
+          {c.pending.next_validation ? `, prévue le ${dateFr(c.pending.next_validation)}` : ""}
         </p>
       )}
     </>
+  )
+}
+
+// --- Les trois paliers : des plaques de métal à faire glisser. Le reflet suit le doigt, la jauge se remplit d'or,
+// et les privilèges changent avec la plaque au centre.
+const TIERS = ["bronze", "silver", "vip"] as const
+
+// Nombre qui défile jusqu'à sa valeur quand la section arrive à l'écran
+function Rolling({ value, run }: { value: number; run: boolean }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (!run) return
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(value)
+    let frame = 0
+    const start = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 1300)
+      setShown(Math.round(value * (1 - Math.pow(1 - t, 4))))
+      if (t < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [value, run])
+  return <>{shown.toLocaleString("fr-FR")}</>
+}
+
+export function CercleTiers({ c, onOpen }: { c: Cercle; onOpen?: () => void }) {
+  const r = c.rules
+  const mine = TIERS.indexOf(c.tier)
+  const box = useRef<HTMLElement>(null)
+  const track = useRef<HTMLDivElement>(null)
+  const [active, setActive] = useState(mine)
+  const [seen, setSeen] = useState(false)
+  const plural = (n: number, one: string) => `${n.toLocaleString("fr-FR")} ${one}${n > 1 ? "s" : ""}`
+  const goals = [0, r.silver_cents, r.vip_cents]
+  const missing = (i: number) => {
+    const points = Math.ceil(Math.max(0, goals[i] - c.status_cents) / 100)
+    const days = i === 2 ? Math.max(0, r.vip_days - c.days) : 0
+    const parts = [points > 0 && plural(points, "point"), days > 0 && `${plural(days, "jour")} d’achat`].filter(Boolean)
+    return parts.length ? `Encore ${parts.join(" et ")}` : "Bientôt débloqué"
+  }
+  // Position sur le parcours : Bronze à 0, Silver à la moitié, VIP au bout
+  const reached = [0, 0.5, 1][mine]
+  const part = c.status_cents < goals[1] ? (c.status_cents / goals[1]) * 0.5 : 0.5 + ((c.status_cents - goals[1]) / (goals[2] - goals[1])) * 0.5
+  const way = Math.max(reached, mine === 2 ? 1 : Math.min(part, mine === 1 ? 0.96 : part < 0.5 ? part : 0.96))
+  const perks: [string, (string | null)[], string][] = [
+    [`Bon tous les ${pts(r.tranche_cents)} points`, [eur(r.voucher_bronze_cents), eur(r.voucher_silver_cents), eur(r.voucher_vip_cents)], ""],
+    ["Pour votre anniversaire", TIERS.map((t) => `−${r.birthday[t]} %`), ""],
+    ["Échantillons au choix", TIERS.map((t) => String(r.samples[t])), ""],
+    ["Cadeau de bienvenue", [null, "Offert", "Offert"], "Dès Silver"],
+    ["Avant-premières", [null, "Oui", "Oui"], "Dès Silver"],
+    ["Sélection privée et soirées", [null, null, "Oui"], "Réservé aux VIP"],
+  ]
+
+  // Chaque plaque connaît sa distance au centre : inclinaison et reflet en découlent, sans rendu React
+  const place = () => {
+    const el = track.current
+    if (!el) return
+    const middle = el.scrollLeft + el.clientWidth / 2
+    let best = 0
+    let nearest = Infinity
+    Array.from(el.children).forEach((node, i) => {
+      const card = node as HTMLElement
+      const o = (card.offsetLeft + card.offsetWidth / 2 - middle) / card.offsetWidth
+      card.style.setProperty("--o", Math.max(-1.2, Math.min(1.2, o)).toFixed(3))
+      if (Math.abs(o) < nearest) [nearest, best] = [Math.abs(o), i]
+    })
+    setActive(best)
+  }
+  const slide = (i: number, smooth = true) => {
+    const el = track.current
+    const card = el?.children[i] as HTMLElement | undefined
+    if (!el || !card) return
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    el.scrollTo({ left: card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2, behavior: smooth && !calm ? "smooth" : "instant" })
+  }
+  useEffect(() => {
+    slide(mine, false)
+    place()
+    const el = track.current!
+    let frame = 0
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(place)
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    const size = new ResizeObserver(onScroll)
+    size.observe(el)
+    const view = new IntersectionObserver(([e]) => e.isIntersecting && setSeen(true), { threshold: 0.35 })
+    view.observe(box.current!)
+    return () => {
+      cancelAnimationFrame(frame)
+      el.removeEventListener("scroll", onScroll)
+      size.disconnect()
+      view.disconnect()
+    }
+  }, [mine])
+
+  return (
+    <section className={`cc-tiers${seen ? " is-seen" : ""}`} ref={box}>
+      <header className="cc-tiers-head">
+        <h2>Mes paliers</h2>
+        <p>
+          <b>
+            <Rolling value={pts(c.status_cents)} run={seen} />
+          </b>{" "}
+          points en douze mois
+        </p>
+      </header>
+      <div className="cc-way">
+        <span className="cc-way-line" aria-hidden="true">
+          <i style={{ "--way": way } as CSSProperties} />
+        </span>
+        {TIERS.map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            className={`${i <= mine ? "is-got" : ""}${i === active ? " is-on" : ""}`}
+            aria-pressed={i === active}
+            aria-label={`Voir le palier ${tierLabel(t)}`}
+            style={{ "--i": i } as CSSProperties}
+            onClick={() => slide(i)}
+          >
+            <img src={`/vanora/cartes/palier-${t}.webp`} alt="" />
+            <span>{tierLabel(t)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="cc-plaques" ref={track} role="group" aria-label="Les trois paliers">
+        {TIERS.map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            className={`cc-plaque is-${t}${i === active ? " is-on" : ""}`}
+            style={{ "--i": Math.abs(i - mine) } as CSSProperties}
+            onClick={() => (i === active ? onOpen?.() : slide(i))}
+          >
+            <span className="cc-plaque-body">
+              <span className="cc-plaque-light" aria-hidden="true" />
+              <span className="cc-plaque-copy">
+                <b>{tierLabel(t)}</b>
+                <small>{i === mine ? "Votre statut" : i < mine ? "" : missing(i)}</small>
+              </span>
+              {i > mine && <em>{`${pts(Math.min(c.status_cents, goals[i])).toLocaleString("fr-FR")} / ${pts(goals[i]).toLocaleString("fr-FR")}`}</em>}
+              {i <= mine && (
+                <span className="cc-plaque-done">
+                  <svg viewBox="0 0 48 48" aria-hidden="true">
+                    <circle cx="24" cy="24" r="22" />
+                    <path d="m15 24.5 6.5 6.5L34 18" />
+                  </svg>
+                  Palier atteint
+                </span>
+              )}
+            </span>
+          </button>
+        ))}
+      </div>
+      <dl className="cc-perks" aria-live="polite">
+        {perks.map(([label, values, from], i) => {
+          const value = values[active]
+          return (
+            <div key={label} className={value ? "" : "is-none"}>
+              <dt>{label}</dt>
+              <dd key={`${active}-${value}`} style={{ "--i": i } as CSSProperties}>
+                {value ?? from}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      {onOpen && (
+        <button type="button" className="cc-link" onClick={onOpen}>
+          Ouvrir ma carte et mes bons
+        </button>
+      )}
+    </section>
   )
 }
 
@@ -149,7 +325,7 @@ export function CercleSpace({
   return (
     <div className="cc-space">
       <CercleCard c={c} nextGift={preview ? "Coffret découverte" : nextGift} onOpen={() => setDetail(true)} />
-      <p className="cc-rule">{publicPoints ? "1 € payé = 1 point." : "1 € au prix hors remise = 1 point."}</p>
+      <CercleTiers c={c} />
       {onVip && (
         <button type="button" className="cc-link" onClick={onVip}>
           {c.tier === "vip" ? "Voir ma sélection privée VIP" : "La sélection privée VIP et ses conditions"}
@@ -227,13 +403,15 @@ export function CercleSpace({
             <div>
               <b>{h.title || h.order_ref}</b>
               <small>
-                {h.order_ref} · {reasonLabel[h.reason] ?? h.reason}
+                {h.order_ref && `${h.order_ref} · `}
+                {reasonLabel[h.reason] ?? h.reason}
                 {h.returned ? " · retourné" : ""}
+                {(h.suspended_cents ?? 0) > 0 ? ` · retour en cours, ${pts(h.suspended_cents!)} points en pause` : ""}
               </small>
             </div>
             <span>
-              {h.status_cents > 0 ? `+${pts(h.status_cents)}` : "0"}
-              <small>{h.state === "valide" ? "validés" : h.validate_after ? `le ${dateFr(h.validate_after)}` : "en attente"}</small>
+              {h.status_cents > 0 ? `+${pts(h.status_cents)}` : h.status_cents < 0 ? `−${pts(-h.status_cents)}` : "0"}
+              <small>{h.state === "valide" ? (h.status_cents < 0 ? "retirés" : "crédités") : h.validate_after ? `le ${dateFr(h.validate_after)}` : "en attente"}</small>
             </span>
           </article>
         ))}
@@ -312,7 +490,10 @@ function StatusSheet({ c, onClose }: { c: Cercle; onClose: () => void }) {
             Un bon ou l’offre anniversaire ne s’applique pas à un achat contenant un article en promotion, prix barré compris.
           </li>
           <li>Un achat au tarif VIP compte uniquement pour le maintien du statut.</li>
-          <li>Les points sont validés {r.return_days} jours après la remise de la commande ; le reliquat vers le bon est conservé.</li>
+          <li>
+            {r.return_days > 0 ? `Les points sont crédités ${r.return_days} jours après le paiement` : "Les points sont crédités dès le paiement"} ; le
+            reliquat vers le bon est conservé. Ceux d’un achat retourné sont repris.
+          </li>
           <li>
             Bon utilisable dès {eur(r.voucher_min_cents)} de produits éligibles, un par commande, valable six mois jusqu’à la fin
             du dernier jour.
@@ -690,7 +871,7 @@ export function CartCercle({
       <p className="cc-projection">
         {selected.kind === "vip" && `${eur(selected.saving)} économisés grâce à votre tarif VIP. `}
         {selected.kind !== "vip" && selected.saving > 0 && `${eur(selected.saving)} d’économie immédiate. `}
-        Après validation, {pts(p.status)} points pour votre statut et {pts(p.voucher)} points vers votre bon.
+        Dès le paiement, {pts(p.status)} points pour votre statut et {pts(p.voucher)} points vers votre bon.
       </p>
       <p className="cc-note">
         Solde prévisionnel :{" "}
@@ -777,7 +958,7 @@ export function PurchaseRecap({ order, onCard }: { order: string; onCard: () => 
         <p className="cc-note">
           {date
             ? `Validation prévue le ${dateFr(date)}.`
-            : `Validation prévue ${c.rules.return_days} jours après la remise de votre commande.`}
+            : "Vos points arrivent dans quelques instants."}
         </p>
       )}
       <p className="cc-note">

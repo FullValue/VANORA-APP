@@ -7,19 +7,25 @@
 // Déploiement : supabase functions deploy shopify-orders --no-verify-jwt
 // Le Cercle VANORA : chaque ligne payée est rangée dans le registre de fidélité avec son motif ; ajouter aussi
 // le webhook « Création de remboursement » pour inverser les lignes retournées.
+// Retours : chaque nuit, la fonction s'abonne elle-même aux notifications de retour (autorisation read_returns) ; les points
+// des articles en cours de retour sont suspendus, puis rendus ou repris. Base nécessaire : 039_points_immediats_promotions.sql.
 // Rattachement au membre : compte de l'app, numéro de carte saisi au panier (attribut « Carte VANORA »),
 // compte Shopify connu, puis e-mail. Base nécessaire : supabase/034_cercle_rattachement.sql.
 // Contrôle quotidien : appelée par la base avec l'en-tête « x-vanora-controle », la fonction relit les commandes
 // récentes chez Shopify (autorisation read_orders) et rattrape celles dont la notification s'est perdue.
 import { createClient } from "npm:@supabase/supabase-js@2"
-import { cutOffer, syncMemberCodes } from "../_shared/cercle.ts"
+import { admin, cutOffer, syncMemberCodes } from "../_shared/cercle.ts"
 import { shopifyAdminToken } from "../_shared/order.ts"
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
 
 // Signature Shopify : HMAC-SHA256 du corps brut, encodé en base64, avec la clé des webhooks
-async function signedByShopify(body: string, signature: string) {
-  const secret = Deno.env.get("SHOPIFY_WEBHOOK_SECRET")
+// ou, pour les notifications de retour auxquelles l'application s'abonne elle-même, avec le secret de l'application
+const signedByShopify = async (body: string, signature: string) =>
+  await signedWith(Deno.env.get("SHOPIFY_WEBHOOK_SECRET"), body, signature) ||
+  await signedWith(Deno.env.get("SHOPIFY_CLIENT_SECRET"), body, signature)
+
+async function signedWith(secret: string | undefined, body: string, signature: string) {
   if (!secret || !signature) return false
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)))
@@ -205,6 +211,91 @@ async function refundToCercle(refund: Refund) {
   for (const u of users) await syncMemberCodes(db, u).catch((e) => console.error("codes du Cercle", e))
 }
 
+// --- Retours en cours : demandés par le client ou ouverts par l'équipe, pas encore remboursés
+type ReturnsOf = {
+  order: {
+    returns: {
+      nodes: {
+        status: string
+        returnLineItems: { nodes: { quantity?: number; refundedQuantity?: number; fulfillmentLineItem?: { lineItem: { id: string } } }[] }
+      }[]
+    }
+  } | null
+}
+const RETURNING = ["REQUESTED", "OPEN"]
+// Renseigné quand l'application n'a pas le droit de lire les retours : affiché dans le résultat du contrôle
+let returnsProblem: string | null = null
+
+async function syncReturns(order: ShopifyOrder) {
+  // Un retour ne porte que sur un article déjà expédié ou remis
+  if (!(order.fulfillments ?? []).length) return
+  const { count, error: countError } = await db.from("cercle_lines").select("id", { count: "exact", head: true }).eq("order_ref", order.name)
+  if (countError) throw new Error(countError.message)
+  if (!count) return
+  let data: ReturnsOf
+  try {
+    data = await admin<ReturnsOf>(
+      `query Returns($id: ID!) { order(id: $id) { returns(first: 20, reverse: true) { nodes {
+        status
+        returnLineItems(first: 100) { nodes { ... on ReturnLineItem { quantity refundedQuantity fulfillmentLineItem { lineItem { id } } } } }
+      } } } }`,
+      { id: `gid://shopify/Order/${order.id}` },
+    )
+    returnsProblem = null
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    if (!/access denied|read_returns|non configurée/i.test(message)) throw e
+    returnsProblem = "retours non suivis, l’autorisation « read_returns » manque dans Shopify"
+    console.error("retours Shopify", message)
+    return
+  }
+  const lines: Record<string, number> = {}
+  for (const r of data.order?.returns.nodes ?? []) {
+    if (!RETURNING.includes(r.status)) continue
+    for (const item of r.returnLineItems.nodes) {
+      const line = item.fulfillmentLineItem?.lineItem.id.split("/").pop()
+      const left = (item.quantity ?? 0) - (item.refundedQuantity ?? 0)
+      if (line && left > 0) lines[line] = (lines[line] ?? 0) + left
+    }
+  }
+  const { data: user, error } = await db.rpc("cercle_sync_returns", { p_order: order.name, p_lines: lines })
+  // 039 n'est pas encore installé
+  if (error?.code === "PGRST202") return
+  if (error) throw new Error(error.message)
+  if (user) await syncMemberCodes(db, user as string).catch((e) => console.error("codes du Cercle", e))
+}
+
+// Abonnement aux notifications de retour : créé une seule fois, celles déjà en place ne sont pas touchées
+const RETURN_TOPICS = ["RETURNS_REQUEST", "RETURNS_APPROVE", "RETURNS_DECLINE", "RETURNS_CANCEL", "RETURNS_CLOSE", "RETURNS_REOPEN", "RETURNS_UPDATE"]
+async function watchReturns() {
+  const uri = `${Deno.env.get("SUPABASE_URL")}/functions/v1/shopify-orders`
+  const found = await admin<{ webhookSubscriptions: { nodes: { topic: string; uri: string }[] } }>(
+    `query Hooks($topics: [WebhookSubscriptionTopic!]) { webhookSubscriptions(first: 100, topics: $topics) { nodes { topic uri } } }`,
+    { topics: RETURN_TOPICS },
+  )
+  for (const topic of RETURN_TOPICS) {
+    if (found.webhookSubscriptions.nodes.some((w) => w.topic === topic && w.uri === uri)) continue
+    const made = await admin<{ webhookSubscriptionCreate: { userErrors: { message: string }[] } }>(
+      `mutation Watch($topic: WebhookSubscriptionTopic!, $hook: WebhookSubscriptionInput!) {
+        webhookSubscriptionCreate(topic: $topic, webhookSubscription: $hook) { userErrors { message } }
+      }`,
+      { topic, hook: { uri, format: "JSON" } },
+    )
+    const errors = made.webhookSubscriptionCreate.userErrors
+    if (errors.length) throw new Error(errors.map((e) => e.message).join(" ; "))
+  }
+}
+
+async function readOrder(id: number): Promise<ShopifyOrder> {
+  const token = await shopifyAdminToken()
+  if (!token) throw new Error("L’application Shopify n’est pas reliée")
+  const res = await fetch(`https://${Deno.env.get("SHOPIFY_STORE_DOMAIN")}/admin/api/2026-10/orders/${id}.json`, {
+    headers: { "X-Shopify-Access-Token": token },
+  })
+  if (!res.ok) throw new Error(`Shopify ${res.status}`)
+  return ((await res.json()) as { order: ShopifyOrder }).order
+}
+
 // Enregistre une commande, nouvelle ou connue, et renvoie ce qui a été fait
 async function handleOrder(order: ShopifyOrder, reread = false): Promise<string> {
   const member = await memberOf(order)
@@ -323,6 +414,11 @@ async function control(since: string | null) {
       await save("Impossible : l’application Shopify n’est pas reliée.", false)
       return
     }
+    // Sans l'autorisation, les retours ne sont pas suivis ; le reste du contrôle continue
+    const watching = await watchReturns().then(() => null, (e) => {
+      console.error("abonnement aux retours", e)
+      return "notifications de retour non installées"
+    })
     // Une journée de recouvrement ; Shopify ne donne pas accès aux commandes de plus de soixante jours
     const from = new Date(Math.max(
       since ? new Date(since).getTime() - 86_400_000 : Date.now() - 3 * 86_400_000,
@@ -340,6 +436,7 @@ async function control(since: string | null) {
         read++
         try {
           if (await handleOrder(order, true) === "enregistrée") added++
+          await syncReturns(order)
         } catch (e) {
           console.error("contrôle", order.name, e)
           failed.push(order.name)
@@ -349,7 +446,7 @@ async function control(since: string | null) {
     }
     // Une commande en échec sera relue au prochain contrôle
     await save(
-      `${read} commande(s) relue(s), ${added} rattrapée(s)${failed.length ? `, en échec : ${failed.slice(0, 10).join(", ")}` : ""}.`,
+      `${read} commande(s) relue(s), ${added} rattrapée(s)${failed.length ? `, en échec : ${failed.slice(0, 10).join(", ")}` : ""}${returnsProblem ?? watching ? `. Attention : ${returnsProblem ?? watching}` : ""}.`,
       failed.length === 0,
     )
   } catch (e) {
@@ -389,7 +486,20 @@ Deno.serve(async (req) => {
       await refundToCercle(JSON.parse(body))
       return await done("remboursement pris en compte")
     }
-    return await done(await handleOrder(JSON.parse(body) as ShopifyOrder))
+    if (topic.startsWith("returns/")) {
+      // La notification ne donne que la référence : la commande, ses remboursements et ses retours sont relus ensemble
+      const notice = JSON.parse(body) as { order?: { id?: number; admin_graphql_api_id?: string } }
+      const id = notice.order?.id ?? Number(notice.order?.admin_graphql_api_id?.split("/").pop())
+      if (!id) return await done("retour sans commande")
+      const order = await readOrder(id)
+      await handleOrder(order, true)
+      await syncReturns(order)
+      return await done("retour pris en compte")
+    }
+    const order = JSON.parse(body) as ShopifyOrder
+    const result = await handleOrder(order)
+    await syncReturns(order)
+    return await done(result)
   } catch (e) {
     // Shopify renverra la notification
     console.error("commande Shopify", e)

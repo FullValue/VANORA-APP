@@ -3178,3 +3178,65 @@ html:has(.sheet-backdrop, .cc-sheet, .lightbox, .ticket-reveal) { overflow: hidd
 .adm-main .sl-action { position: sticky; bottom: 0; margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .gift-ticket .qr-code { width: 148px; height: 148px; padding: 0; margin: 4px 0; }
 @media (prefers-reduced-motion: reduce) { .sl-main { transition: none; } }
+
+/* Les trois paliers du Cercle : plaques de pierre et de métal. --o : distance de la plaque au centre, de -1 à 1 */
+.cc-tiers { --ease-out: cubic-bezier(.16,1,.3,1); display: grid; gap: 18px; min-width: 0; }
+.account-page .cc-tiers { margin: 30px 0 26px; }
+.cc-tiers-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.cc-tiers-head h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.035em; }
+.cc-tiers-head p { margin: 0; font-size: 13px; color: var(--muted); }
+.cc-tiers-head p b { font-size: 17px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* Le parcours : l'or avance jusqu'à la position du membre */
+.cc-way { position: relative; display: flex; justify-content: space-between; }
+.cc-way-line { position: absolute; top: 21px; left: 24px; right: 24px; height: 3px; border-radius: 9px; background: rgba(139,120,91,.22); overflow: hidden; }
+.cc-way-line i { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #a5672f, #c9a35a 55%, #f0cf78); transform: scaleX(0); transform-origin: 0 50%; }
+.is-seen .cc-way-line i { transform: scaleX(var(--way)); transition: transform 1.5s var(--ease-out) .15s; }
+.cc-way button { position: relative; display: grid; justify-items: center; gap: 6px; min-width: 48px; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--muted); opacity: 0; }
+.is-seen .cc-way button { opacity: 1; animation: cc-medal .7s var(--ease-out) calc(var(--i) * 170ms + 120ms) backwards; }
+@keyframes cc-medal { from { opacity: 0; transform: scale(.6) rotate(-14deg); } }
+.cc-way img { width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 0 0 4px var(--paper, #fff), 0 6px 12px -6px rgba(48,39,31,.5); transition: transform .5s var(--ease-out), filter .5s, box-shadow .5s; filter: saturate(.55) opacity(.62); }
+.cc-way .is-got img { filter: none; }
+.cc-way .is-on { color: var(--ink); }
+.cc-way .is-on img { transform: scale(1.06); filter: none; box-shadow: 0 0 0 4px var(--paper, #fff), 0 0 0 5.5px var(--bronze), 0 10px 16px -8px rgba(48,39,31,.55); }
+/* Les plaques : elles pivotent en glissant, et la lumière court sur le métal à l'inverse du doigt */
+.cc-plaques { position: relative; display: flex; gap: 12px; margin: -20px -20px -26px; padding: 28px 9% 56px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.cc-plaques::-webkit-scrollbar { display: none; }
+.cc-plaque { --o: 0; flex: 0 0 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; background: none; color: #46341f; font: inherit; text-align: left; scroll-snap-align: center; scroll-snap-stop: always; perspective: 620px; opacity: 0; }
+.is-seen .cc-plaque { opacity: 1; animation: cc-plaque-in .95s var(--ease-out) calc(var(--i) * 110ms + 80ms) backwards; }
+@keyframes cc-plaque-in { from { opacity: 0; transform: translateY(44px) scale(.94); } }
+.cc-plaque-body { position: relative; display: block; width: 100%; height: 100%; border-radius: 4.5%/8%; container-type: inline-size; background: center / 100% 100% no-repeat; box-shadow: 0 2px 2px rgba(48,39,31,.14), 0 22px 28px -18px rgba(48,39,31,.6); transform: rotateY(calc(var(--o) * -46deg)) scale(calc(1 - .12 * max(var(--o), -1 * var(--o)))); transform-origin: calc(50% - var(--o) * 50%) 50%; will-change: transform; }
+.cc-plaque.is-bronze .cc-plaque-body { background-image: url(/vanora/cartes/plaque-bronze.webp); }
+.cc-plaque.is-silver .cc-plaque-body { background-image: url(/vanora/cartes/plaque-silver.webp); }
+.cc-plaque.is-vip .cc-plaque-body { background-image: url(/vanora/cartes/plaque-vip.webp); }
+.cc-plaque:active .cc-plaque-body { filter: brightness(.97); }
+.cc-plaque-light { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; clip-path: polygon(71% 0, 100% 0, 100% 100%, 52% 100%); mix-blend-mode: soft-light; }
+.cc-plaque-light::before { content: ""; position: absolute; inset: -20% 0; background: linear-gradient(112deg, transparent 38%, rgba(255,255,255,.95) 50%, transparent 62%); transform: translateX(calc(24% + var(--o) * -95%)); }
+.cc-plaque-light::after { content: ""; position: absolute; inset: -20% 0; background: linear-gradient(112deg, transparent 42%, rgba(255,252,240,1) 50%, transparent 58%); transform: translateX(-70%); }
+.is-seen .cc-plaque.is-on .cc-plaque-light::after { animation: cc-shine 1.5s var(--ease-out) .35s; }
+@keyframes cc-shine { from { transform: translateX(-20%); } to { transform: translateX(75%); } }
+.cc-plaque-copy { position: absolute; left: 6.4%; top: 11%; width: 52%; display: grid; gap: 1.2cqw; text-shadow: 0 1px 0 rgba(255,252,244,.85); }
+.cc-plaque-copy b { font-size: 10.4cqw; font-weight: 600; line-height: 1; letter-spacing: -.045em; }
+.cc-plaque-copy small { font-size: 4.5cqw; font-weight: 600; line-height: 1.22; letter-spacing: -.015em; text-wrap: balance; }
+.cc-plaque em { position: absolute; left: 6.4%; top: 64%; font-style: normal; font-size: 4.5cqw; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 0 rgba(255,252,244,.85); }
+.cc-plaque-done { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 2.4cqw; overflow: hidden; border-radius: inherit; background: rgba(250,245,236,.34); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); font-size: 5cqw; font-weight: 600; letter-spacing: -.02em; color: #3b2b1a; }
+.cc-plaque-done svg { width: 15cqw; fill: rgba(255,252,246,.9); stroke: #a87b2c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.cc-plaque-done path { fill: none; stroke-width: 3.6; stroke-dasharray: 30; stroke-dashoffset: 30; }
+.is-seen .cc-plaque.is-on .cc-plaque-done path { stroke-dashoffset: 0; transition: stroke-dashoffset .6s var(--ease-out) .5s; }
+.cc-plaque-copy { z-index: 1; }
+/* Les privilèges : mêmes lignes d'un palier à l'autre, seules les valeurs changent */
+.cc-perks { margin: -14px 0 0; display: grid; }
+.cc-perks > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--soft-line); }
+.cc-perks > div:last-child { border-bottom: 0; }
+.cc-perks dt { font-size: 14.5px; color: var(--ink); transition: color .4s; }
+.cc-perks dd { margin: 0; flex: none; font-size: 17px; font-weight: 600; letter-spacing: -.025em; color: var(--brown); font-variant-numeric: tabular-nums; animation: cc-perk .55s var(--ease-out) calc(var(--i) * 45ms) backwards; }
+.cc-perks .is-none dt { color: var(--muted); }
+.cc-perks .is-none dd { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+@keyframes cc-perk { from { opacity: 0; transform: translateY(9px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cc-tiers *, .cc-tiers *::before, .cc-tiers *::after { animation: none !important; transition: none !important; }
+  .cc-plaque-body { transform: none; }
+}
+
+/* Promotions de l'admin : un interrupteur et deux actions par ligne */
+.adm-promo { display: grid; gap: 12px; }
+.adm-promo .ad-switch { padding: 0; border: 0; }

@@ -18,6 +18,7 @@ const errorText = (e: unknown) => {
   const m = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e)
   if (m.includes("CONFLIT_OFFRES")) return "Une autre offre active couvre déjà une de ces références sur la même période."
   if (m.includes("OFFRE_ACTIVE_A_SUSPENDRE") || m.includes("ETAT_OFFRE_INTERDIT")) return "Ce changement d’état n’est pas autorisé (une offre active ne se modifie pas : suspendez-la d’abord)."
+  if (m.includes("PALIERS_INCOHERENTS")) return "Le seuil VIP doit être plus haut que le seuil Silver, et aucun seuil ne peut être à zéro."
   if (m.includes("ACCES_REFUSE")) return "Accès réservé à l’équipe."
   return m || "L’opération a échoué."
 }
@@ -76,7 +77,7 @@ const RULE_FIELDS: [string, string, "cents" | "int"][] = [
   ["samples_bronze", "Échantillons Bronze", "int"],
   ["samples_silver", "Échantillons Silver", "int"],
   ["samples_vip", "Échantillons VIP", "int"],
-  ["return_days", "Délai de retour avant validation (jours)", "int"],
+  ["return_days", "Délai avant de créditer les points (0 : dès le paiement)", "int"],
 ]
 
 function RulesPanel() {
@@ -502,12 +503,13 @@ function VipOffersPanel() {
 
 // Articles choisis par leur nom : l'équipe n'a jamais à recopier un identifiant Shopify
 type Reference = { id: string; name: string; label: string; crossed: boolean }
-function References({ value, onChange, crossedPrices = false }: { value: string[]; onChange: (ids: string[]) => void; crossedPrices?: boolean }) {
+export function References({ value, onChange, crossedPrices = false, maisons = false }: { value: string[]; onChange: (ids: string[]) => void; crossedPrices?: boolean; maisons?: boolean }) {
   useCatalogueVersion()
   const [query, setQuery] = useState("")
   const [showAll, setShowAll] = useState(false)
   const clean = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-  const products = [...productByHandle.values()].map((p) => ({
+  const products = [...productByHandle.values()].filter((p) => !(maisons && (p as unknown as { isGiftCard?: boolean }).isGiftCard)).map((p) => ({
+    brand: p.brand,
     name: `${p.name} · ${p.brand}`,
     variants: (p.variants as { id?: string; label: string; price: number; compareAt?: number | null }[])
       .filter((v) => v.id)
@@ -517,6 +519,13 @@ function References({ value, onChange, crossedPrices = false }: { value: string[
   const known = new Map(all.map((r) => [r.id, r]))
   const words = clean(query.trim()).split(/\s+/).filter(Boolean)
   const found = words.length ? products.filter((p) => p.variants.length && words.every((w) => clean(p.name).includes(w))).slice(0, 12) : []
+  // Une maison entière d'un toucher
+  const brands = maisons && words.length
+    ? [...new Set(products.map((p) => p.brand).filter((b) => b && words.every((w) => clean(b).includes(w))))].slice(0, 4).map((b) => ({
+        name: b,
+        ids: products.filter((p) => p.brand === b).flatMap((p) => p.variants.map((v) => v.id)),
+      })).filter((b) => b.ids.length)
+    : []
   const crossed = all.filter((r) => r.crossed && !value.includes(r.id))
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id])
   return (
@@ -532,6 +541,19 @@ function References({ value, onChange, crossedPrices = false }: { value: string[
         />
       </label>
       {words.length > 0 && found.length === 0 && <p className="adm-empty">Aucun article trouvé.</p>}
+      {brands.map((b) => {
+        const on = b.ids.every((id) => value.includes(id))
+        return (
+          <div className="adm-ref" key={`maison-${b.name}`}>
+            <span>Toute la maison {b.name}</span>
+            <div>
+              <button type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((id) => !b.ids.includes(id)) : [...new Set([...value, ...b.ids])])}>
+                {b.ids.length} formats
+              </button>
+            </div>
+          </div>
+        )
+      })}
       {found.map((p) => (
         <div className="adm-ref" key={p.name}>
           <span>{p.name}</span>
@@ -661,10 +683,53 @@ type MemberView = {
   vouchers: { id: string; code: string; value_cents: number; status: string; expires_at: string }[]
   gifts: { id: string; tier: string; status: string; gift_title: string | null; delivery: string | null }[]
   birthday: { day: number | null; month: number | null } | null
-  lines: { id: string; order_ref: string; title: string; reason: string; state: string; channel: string; net_cents: number; status_cents: number; voucher_cents: number; quantity: number; returned_quantity: number; paid_at: string; validate_after: string | null }[]
+  lines: { id: string; order_ref: string; title: string; reason: string; state: string; channel: string; net_cents: number; status_cents: number; voucher_cents: number; quantity: number; returned_quantity: number; suspended_quantity?: number; paid_at: string; validate_after: string | null }[]
   alerts: { id: string; message: string; created_at: string }[]
+  adjustments?: { id: string; note: string; voucher_cents: number; status_cents: number; created_at: string }[]
 }
 const REASONS = ["HORS_REMISE", "PUBLIC", "TARIF_VIP", "BON", "ANNIVERSAIRE", "CADEAU", "CARTE_CADEAU", "ECHANTILLON"]
+
+// Ajouter ou retirer des points : les bons gagnés ou devenus indus suivent aussitôt
+function AdjustPoints({ userId, onDone }: { userId: string; onDone: () => Promise<void> }) {
+  const [points, setPoints] = useState("")
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+  const n = Math.trunc(Number(points))
+  const apply = async (sign: 1 | -1) => {
+    if (!(n > 0) || !note.trim()) return setResult("Indiquez un nombre de points et un motif.")
+    if (!window.confirm(sign > 0 ? `Ajouter ${n} points à ce client ?` : `Retirer ${n} points à ce client ? Un bon gagné avec ces points sera annulé s’il n’a pas servi.`)) return
+    setBusy(true)
+    const { data, error } = await db().rpc("admin_cercle_adjust", { p_user: userId, p_points: sign * n, p_note: note })
+    setBusy(false)
+    if (error) return setResult(errorText(error))
+    const r = data as { bons_annules: number; deja_utilises: number }
+    if (r.deja_utilises > 0) window.alert(`${r.deja_utilises} points avaient déjà servi à un bon utilisé : le compteur est à zéro, sans dette.`)
+    // Un bon annulé ne doit plus passer sur le site : Shopify est mis à jour tout de suite
+    if (r.bons_annules > 0) {
+      await invokeFunction("cercle", { action: "membre", user: userId }).catch(() => window.alert("Points retirés. Le bon annulé n’a pas encore été coupé dans Shopify : il le sera à la prochaine ouverture de l’app par le client."))
+    }
+    await onDone()
+  }
+  return (
+    <form className="adm-form" onSubmit={(e) => e.preventDefault()}>
+      <h4>Ajouter ou retirer des points</h4>
+      <label className="adm-field">
+        <span>Nombre de points</span>
+        <input inputMode="numeric" value={points} onChange={(e) => setPoints(e.target.value.replace(/\D/g, "").slice(0, 5))} />
+      </label>
+      <label className="adm-field">
+        <span>Motif, visible par le client</span>
+        <input maxLength={200} placeholder="Par exemple : retour de la commande 1234" value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {result && <p className="adm-error" role="alert">{result}</p>}
+      <div className="adm-actions">
+        <button type="button" className="adm-primary" disabled={busy} onClick={() => void apply(1)}>Ajouter</button>
+        <button type="button" className="adm-danger" disabled={busy} onClick={() => void apply(-1)}>Retirer</button>
+      </div>
+    </form>
+  )
+}
 
 function MemberPanel() {
   const [query, setQuery] = useState("")
@@ -744,6 +809,7 @@ function MemberPanel() {
               </button>
             </div>
           ))}
+          <AdjustPoints key={`${who.user_id}/${m.adjustments?.length ?? 0}`} userId={who.user_id} onDone={() => load(who.user_id)} />
           <h4>Bons</h4>
           {m.vouchers.length === 0 && <p className="adm-empty">Aucun bon.</p>}
           {m.vouchers.map((v) => (
@@ -776,6 +842,13 @@ function MemberPanel() {
               )}
             </div>
           ))}
+          {(m.adjustments?.length ?? 0) > 0 && <h4>Points ajoutés ou retirés</h4>}
+          {m.adjustments?.map((a) => (
+            <p key={a.id}>
+              {a.voucher_cents > 0 ? "+" : ""}
+              {a.voucher_cents / 100} points · {a.note} · {day(a.created_at)}
+            </p>
+          ))}
           <h4>Lignes d’achat</h4>
           {m.lines.length === 0 && <p className="adm-empty">Aucun achat depuis la mise en service.</p>}
           {m.lines.map((l) => (
@@ -788,6 +861,7 @@ function MemberPanel() {
                   {l.channel} · payé {eur(l.net_cents)} · {l.reason} · statut +{Math.floor(l.status_cents / 100)} / bon +
                   {Math.floor(l.voucher_cents / 100)} · {l.state === "valide" ? "validé" : `en attente${l.validate_after ? ` (${day(l.validate_after)})` : ""}`}
                   {l.returned_quantity > 0 ? ` · ${l.returned_quantity}/${l.quantity} retourné` : ""}
+                  {(l.suspended_quantity ?? 0) > 0 ? ` · retour en cours : points de ${l.suspended_quantity}/${l.quantity} en pause` : ""}
                 </small>
               </div>
               {l.order_ref.startsWith("BOUTIQUE-") && l.returned_quantity < l.quantity && (
@@ -934,7 +1008,7 @@ export function sampleCercle(tier: Tier): Cercle {
     rules: {
       silver_cents: 50000, vip_cents: 110000, vip_days: 3, tranche_cents: 20000, voucher_min_cents: 15000,
       voucher_bronze_cents: 1000, voucher_silver_cents: 2000, voucher_vip_cents: 2000, birthday_days: 30,
-      birthday: { bronze: 10, silver: 15, vip: 20 }, samples: { bronze: 2, silver: 3, vip: 4 }, return_days: 14,
+      birthday: { bronze: 10, silver: 15, vip: 20 }, samples: { bronze: 2, silver: 3, vip: 4 }, return_days: 0,
     },
     pending: tier === "silver" ? { status_cents: 9000, voucher_cents: 9000, next_validation: at(9) } : { status_cents: 0, voucher_cents: 0, next_validation: null },
     vouchers: [{ id: "x", code: "EXEMPLE-BON", value_cents: value, tier, issued_at: at(-20), expires_at: at(160), status: "disponible", ready: true }],
@@ -1026,7 +1100,7 @@ export default function CercleAdmin() {
       <Section title="Avant-premières Silver et VIP">
         <PreviewsPanel />
       </Section>
-      <Section title="Membre : contrôle et lignes">
+      <Section title="Membre : points, bons et achats">
         <MemberPanel />
       </Section>
       <Section title="Alertes à vérifier">

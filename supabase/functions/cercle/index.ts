@@ -45,6 +45,18 @@ Deno.serve(async (req) => {
       return reply({ error: "Shopify n’a pas confirmé la coupure de tous les codes. Réessayez." }, 503)
     }
   }
+  // Équipe : des points retirés ont annulé un bon, son code est coupé dans Shopify sans attendre le client
+  if (body.action === "membre") {
+    const { data: member } = await db.from("admins").select("user_id").eq("user_id", data.user.id).maybeSingle()
+    if (!member) return reply({ error: "Accès réservé à l’équipe." }, 403)
+    try {
+      await syncMemberCodes(db, String(body.user ?? ""))
+      return reply({ synced: true })
+    } catch (e) {
+      console.error(e)
+      return reply({ error: "Shopify n’a pas confirmé la mise à jour des bons." }, 503)
+    }
+  }
   // Vendeur : achat en boutique réglé avec un bon ou l'offre anniversaire du client. La base vérifie le rôle et les règles.
   if (body.action === "boutique") {
     const purchase = async (final: boolean) => {

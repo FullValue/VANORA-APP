@@ -1,5 +1,5 @@
 import { HomeCarousel } from "./HomeCarousel"
-import { CartCercle, CercleSpace, ProductCercleNote, PurchaseRecap, VipSelection, type CercleCheckout, type CercleTotals } from "./Cercle"
+import { CartCercle, CercleSpace, CercleTiers, ProductCercleNote, PurchaseRecap, VipSelection, type CercleCheckout, type CercleTotals } from "./Cercle"
 import { joinEventWaitlist, onEventWaitlist } from "./backend"
 import { clearCercle, eur, pts, refreshCercle, refreshPublicVariants, useCercle } from "./commerce/cercle"
 import { FamiliesRail } from "./FamiliesRail"
@@ -3912,11 +3912,10 @@ function Product({
   const variant = product.variants[variantIndex] ?? product.variants[0]
   const onSale = Boolean(variant.compareAt && variant.compareAt > variant.price)
   const promoEndsAt = (product as unknown as { promoEndsAt?: string | null }).promoEndsAt
-  // Estimation sur le prix affiché : le serveur compte les points entiers sur le total réellement payé
-  // (006_cartes_cadeaux_et_points.sql), et seulement pour un client connecté
-  const earnedPoints = settings.loyalty_enabled
-    ? Math.floor(variant.price * Number(settings.loyalty_points_per_euro ?? 0))
-    : 0
+  // 1 € payé = 1 point, sur le prix affiché. Une carte cadeau ne rapporte pas de points.
+  const earnedPoints = (product as unknown as { isGiftCard?: boolean }).isGiftCard
+    ? 0
+    : Math.floor(variant.price * (Number(settings.loyalty_points_per_euro) || 1))
   const traits = [
     ["Concentration", concentrationOf(product)],
     ["Famille", product.family ?? ""],
@@ -4213,14 +4212,14 @@ function Product({
             </div>
             <ProductCercleNote variantId={(variant as { id?: string }).id} />
           </div>
-          {/* Programme de fidélité activé dans l'admin : les points que rapporte cet achat */}
-          {earnedPoints > 0 && variant.available && (
+          {/* Toujours visible, connecté ou non : les points que rapporte cet achat. Sans compte, un toucher ouvre la connexion */}
+          {earnedPoints > 0 && (
             <button type="button" className="pdp-loyalty" onClick={() => go(customer ? "loyalty" : "auth")}>
               <span className="pdp-loyalty-ico">
                 <img className="engraved-logo" src="/vanora/logo-mark.png" alt="" />
               </span>
               <span className="pdp-loyalty-copy">
-                <small>{customer ? "Avec cet achat" : "Connectez-vous pour en profiter"}</small>
+                <small>{customer ? "Avec cet achat" : "Connectez-vous ou créez votre compte"}</small>
                 <b>
                   Gagnez <em>+{earnedPoints} points</em> de fidélité
                 </b>
@@ -6365,6 +6364,8 @@ function Account({
             />
           </div>
         )}
+
+        {signedIn && cercle && <CercleTiers c={cercle} onOpen={() => go("loyalty")} />}
 
         {(ordersState.status === "signedOut" || (backendMode === "local" && !signedIn)) && (
           <div className="account-auth">
@@ -9161,7 +9162,7 @@ function useAutoCarousels() {
 function App() {
   // Réaffiche l'app quand Shopify a mis le catalogue à jour
   useCatalogueVersion()
-  const { productOverrides, maisonOverrides, promotions, visualOverrides, creatorOverrides: creatorRows } = useContent()
+  const { productOverrides, maisonOverrides, promotions, shopPromotions, visualOverrides, creatorOverrides: creatorRows } = useContent()
   const isVip = Boolean(useOrders().vip?.vip)
   // Carte du Cercle relue à chaque connexion ; à la déconnexion, les données privées sont vidées aussitôt, où que l'on soit
   const cercleEmail = useOrders().customer?.email
@@ -9176,8 +9177,8 @@ function App() {
   setNewBadgeDays(appSettings.new_badge_days)
   useEffect(() => {
     applyVisualOverrides(visualOverrides)
-    setCatalogueOverrides(productOverrides, maisonOverrides, promotions, isVip)
-  }, [productOverrides, maisonOverrides, promotions, visualOverrides, isVip])
+    setCatalogueOverrides(productOverrides, maisonOverrides, promotions, isVip, shopPromotions)
+  }, [productOverrides, maisonOverrides, promotions, shopPromotions, visualOverrides, isVip])
   // « #inscription » dans l'adresse ouvre directement le parcours d'inscription
   const [screen, setScreen] = useState<Screen>(() =>
     window.location.hash === "#admin"

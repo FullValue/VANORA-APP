@@ -7,7 +7,7 @@ import {
 } from "./mergeCatalogue"
 import { shopifyConfigured, storefront } from "./shopify"
 import { readCache, writeCache } from "./localCache"
-import type { MaisonOverride, ProductOverride, ProductPromotion } from "../backend"
+import type { MaisonOverride, ProductOverride, ProductPromotion, ShopPromotion } from "../backend"
 
 type CatalogueData = typeof catalogue
 export type CatalogueProduct = CatalogueData["products"][number]
@@ -20,6 +20,7 @@ export const productByHandle = new Map(catalogue.products.map((p) => [p.handle, 
 let productOverrides: ProductOverride[] = []
 let maisonOverrides: MaisonOverride[] = []
 let promotions: ProductPromotion[] = []
+let shopPromotions: ShopPromotion[] = []
 let viewerIsVip = false
 
 type PricedVariant = { price: number; compareAt?: number | null; basePrice?: number; baseCompareAt?: number | null }
@@ -39,21 +40,29 @@ function applyPromotions() {
         (!p.vip_only || viewerIsVip) &&
         (!p.ends_at || new Date(p.ends_at).getTime() > now),
     )
-    const percent = promo ? Number(promo.percent) : 0
-    const variants = product.variants as PricedVariant[]
+    // Promotions créées dans l'admin : Shopify applique la même remise, l'app peut donc montrer le prix réduit
+    const live = (product as unknown as { isGiftCard?: boolean }).isGiftCard ? [] : shopPromotions.filter(
+      (p) => p.active && new Date(p.starts_at).getTime() <= now && (!p.ends_at || new Date(p.ends_at).getTime() > now),
+    )
+    let shopPromo: ShopPromotion | undefined
+    const variants = product.variants as (PricedVariant & { id?: string })[]
     for (const v of variants) {
       if (v.basePrice === undefined) {
         v.basePrice = v.price
         v.baseCompareAt = v.compareAt ?? null
       }
+      const own = live.find((p) => p.everything || (v.id && p.variants.includes(v.id)))
+      const percent = Number(own?.percent ?? promo?.percent ?? 0)
+      shopPromo ??= own
       v.price = percent ? promoUnitPrice(v.basePrice, percent) : v.basePrice
       v.compareAt = percent ? Math.max(v.basePrice, v.baseCompareAt ?? 0) : v.baseCompareAt
     }
     const prices = variants.map((v) => v.price)
     if (prices.length) product.price = Math.min(...prices)
     const fields = product as unknown as PromoFields
-    fields.promoPercent = percent || null
-    fields.promoEndsAt = promo?.ends_at ?? null
+    // Une promotion peut ne toucher qu'un format : la remise affichée est alors calculée sur les prix
+    fields.promoPercent = promo ? Number(promo.percent) : null
+    fields.promoEndsAt = (shopPromo ?? promo)?.ends_at ?? null
   }
 }
 
@@ -127,11 +136,13 @@ export function setCatalogueOverrides(
   maisons: MaisonOverride[],
   promos: ProductPromotion[],
   vip = false,
+  shop: ShopPromotion[] = [],
 ) {
   productOverrides = products
   maisonOverrides = maisons
   promotions = promos
   viewerIsVip = vip
+  shopPromotions = shop
   applyOverrides()
   version += 1
   listeners.forEach((listener) => listener())

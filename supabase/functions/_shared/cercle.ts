@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2"
 import { shopifyAdminToken } from "./order.ts"
 
-async function admin<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+export async function admin<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const token = await shopifyAdminToken()
   if (!token) throw new Error("API Admin Shopify non configurée")
   const res = await fetch(`https://${Deno.env.get("SHOPIFY_STORE_DOMAIN")}/admin/api/2026-10/graphql.json`, {
@@ -108,14 +108,14 @@ export async function giveBack(id: string) {
   if (errors.length) throw new Error(errors.map((e) => e.message).join(" ; "))
 }
 
-// Met Shopify à jour pour un membre : nouveaux bons et anniversaire à créer, bons annulés à couper
+// Met Shopify à jour pour un membre : nouveaux bons et anniversaire à créer, bons annulés ou en pause à couper
 export async function syncMemberCodes(db: SupabaseClient, userId: string) {
   await cutIfNotVip(db, userId)
   const { data: rules } = await db.from("cercle_rules").select("voucher_min_cents").eq("id", 1).single()
   const [{ data: vouchers }, { data: birthdays }, { data: cancelled }] = await Promise.all([
     db.from("cercle_vouchers").select("*").eq("user_id", userId).eq("status", "disponible").is("shopify_discount_id", null),
     db.from("cercle_birthdays").select("*").eq("user_id", userId).eq("status", "disponible").is("shopify_discount_id", null),
-    db.from("cercle_vouchers").select("id, shopify_discount_id").eq("user_id", userId).eq("status", "annule")
+    db.from("cercle_vouchers").select("id, shopify_discount_id").eq("user_id", userId).in("status", ["annule", "suspendu"])
       .not("shopify_discount_id", "is", null).eq("shopify_deactivated", false),
   ])
   const now = new Date()
@@ -153,7 +153,7 @@ export async function syncMemberCodes(db: SupabaseClient, userId: string) {
     })
     await db.from("cercle_birthdays").update({ shopify_discount_id: id }).eq("id", b.id)
   }
-  // Bon annulé après un retour : il ne doit plus passer nulle part
+  // Bon annulé, ou en pause pendant un retour : il ne doit plus passer nulle part. Rétabli, il recevra un nouveau code
   for (const c of cancelled ?? []) {
     await deactivate(c.shopify_discount_id)
     await db.from("cercle_vouchers").update({ shopify_deactivated: true }).eq("id", c.id)
